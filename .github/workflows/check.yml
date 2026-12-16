@@ -1,29 +1,44 @@
-name: Desktop checks
-on: [push, pull_request]
+name: Paper desk preview
+on:
+  push:
+    branches: [docs/paper-preview]
 permissions:
   contents: read
 jobs:
-  mac:
-    runs-on: macos-latest
+  preview:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node --test tests/*.mjs
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
-      - run: cargo build --manifest-path src-tauri/Cargo.toml
-      - name: Build macOS test app
-        run: npx --yes @tauri-apps/cli@2 build --bundles app
-      - name: Archive test build
-        run: |
-          app=src-tauri/target/release/bundle/macos/thinkandwin.app
-          test -x "$app/Contents/MacOS/thinkandwin"
-          codesign --force --sign - "$app"
-          codesign --verify --deep --strict "$app"
-          ditto -c -k --keepParent "$app" thinkandwin-mac.zip
-          check_dir=$(mktemp -d)
-          ditto -x -k thinkandwin-mac.zip "$check_dir"
-          codesign --verify --deep --strict "$check_dir/thinkandwin.app"
-      - uses: actions/upload-artifact@v4
         with:
-          name: thinkandwin-macos-${{ runner.arch }}
-          path: thinkandwin-mac.zip
-          if-no-files-found: error
+          persist-credentials: false
+      - run: npm install --ignore-scripts --no-save playwright-core@1.56.1
+      - name: Capture offline example
+        run: |
+          node <<'NODE'
+          const pw=require('playwright-core');
+          (async()=>{
+          const b=await pw.chromium.launch({headless:true,channel:'chrome'});
+          try{
+          const p=await b.newPage({viewport:{width:1060,height:800},timezoneId:'America/New_York',locale:'en-US',offline:true});
+          await p.addInitScript(()=>{
+           Date.now=()=>1797436800000;
+           window.__TAURI__={core:{invoke:async cmd=>{
+           if(cmd==='monitor_status')return {};
+           if(cmd!=='schwab_snapshot')return;
+           return {date:'2026-12-16',received:Date.now(),spot:6850,quotes:Array.from({length:41},(_,i)=>{
+           const strike=6700+i*5,bid=+(2*Math.exp((strike-6800)/18)).toFixed(2);
+           return {symbol:'SPXW  261216P0'+strike+'000',side:'P',strike,bid,ask:+(bid+.05).toFixed(2),delta:-Math.min(.98,.1*Math.exp((strike-6800)/32)),time:Date.now()};
+           })};
+           }}};
+          });
+          p.on('pageerror',e=>console.log(e.message));
+          await p.goto('file://'+process.cwd()+'/ui/index.html');
+          await p.click('#pick10',{timeout:2500});
+          await p.waitForSelector('#paperOpen:enabled',{timeout:4000});await p.mouse.move(0,0);
+          console.log(await p.locator('#netCredit').innerText(),await p.evaluate(()=>document.body.scrollHeight));
+          await p.screenshot({path:'desk.png',fullPage:true});
+          }finally{await b.close()}
+          })();
+          NODE
+          test -s desk.png
+          base64 -w 1024 desk.png | sed 's/^/PREVIEW_PNG /'

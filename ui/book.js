@@ -1,6 +1,12 @@
 'use strict';
 // All monetary results in cents. One point of premium per spread is $100.
-function paperPair(snapshot, shortId, longId, now) {
+function validExecution({model='Natural',slip=0}) {
+  return ['Natural','Midpoint','Custom'].includes(model) &&
+    Number.isSafeInteger(slip) && slip>=0 && slip%100===0 && (model==='Custom'||slip===0);
+}
+function paperPair(snapshot, shortId, longId, now, execution={}) {
+  if(!validExecution(execution)) throw Error('Invalid fill model or slippage.');
+  const {model='Natural',slip=0}=execution;
   const get = id => {
     const matches = snapshot?.quotes.filter(q => q.symbol === id);
     if (matches?.length !== 1) throw Error('Refresh both legs.');
@@ -21,14 +27,18 @@ function paperPair(snapshot, shortId, longId, now) {
   const width = (long.strike - short.strike) * (short.side === 'P' ? -1 : 1);
   if (width <= 0) throw Error('Choose a further OTM long strike.');
   const cents = v => Math.round(v * 100) * 100;
-  return {shortId, longId, shortTime:short.time, longTime:long.time, width:width * 10000, credit:cents(short.bid) - cents(long.ask),
-    debit:cents(short.ask) - cents(long.bid)};
+  const bid=cents(short.bid)-cents(long.ask), ask=cents(short.ask)-cents(long.bid);
+  const mid=(bid+ask)/2;
+  const credit=model==='Natural'?bid:mid-slip;
+  const debit=model==='Natural'?ask:mid+slip;
+  return {shortId,longId,shortTime:short.time,longTime:long.time,width:width*10000,
+    credit,debit,model,slip};
 }
 
 function createBook(storage, key = 'thinkandwin.paper.v1') {
   let raw = storage?.getItem(key) ?? null;
   let state = raw === null ? {version:1, position:null, closed:[]} : JSON.parse(raw);
-  const valid = p => p && /^SPXW  \d{6}[CP]\d{8}$/.test(p.shortId) &&
+  const valid = p => p && validExecution(p) && /^SPXW  \d{6}[CP]\d{8}$/.test(p.shortId) &&
     /^SPXW  \d{6}[CP]\d{8}$/.test(p.longId) &&
     [p.width,p.credit,p.fee,p.opened,p.received,p.shortTime,p.longTime,p.risk,p.target,p.stop].every(Number.isSafeInteger) &&
     p.credit > p.fee && p.fee >= 0 && p.width > p.credit && p.risk === p.width-p.credit+p.fee &&
@@ -56,7 +66,7 @@ function createBook(storage, key = 'thinkandwin.paper.v1') {
     if (!p || !data || !Number.isSafeInteger(data.received) || data.received > now ||
         data.received <= p.received || data.received < p.opened)
       throw Error('Fetch a newer snapshot to close.');
-    const pair = paperPair(data,p.shortId,p.longId,now);
+    const pair = paperPair(data,p.shortId,p.longId,now,p);
     if (pair.shortTime <= p.shortTime || pair.longTime <= p.longTime ||
         Math.min(pair.shortTime,pair.longTime) < p.opened)
       throw Error('Waiting for two updated leg quotes.');
@@ -76,20 +86,20 @@ function createBook(storage, key = 'thinkandwin.paper.v1') {
   return {
     get position() { return state.position; },
     get history() { return state.closed.slice(); },
-    open(data,a,b,now,fee,cap,rules=null) {
+    open(data,a,b,now,fee,cap,rules=null,execution={}) {
       if (state.position) throw Error('Close the open paper spread first.');
       if (!Number.isSafeInteger(data?.received) || data.received > now) throw Error('Invalid snapshot.');
-      const pair = paperPair(data,a,b,now);
+      const pair = paperPair(data,a,b,now,execution);
       const risk = pair.width - pair.credit + fee;
       if (![cap,fee].every(v=>Number.isSafeInteger(v) && v >= 0) ||
-          pair.credit <= fee || pair.credit >= pair.width || pair.credit % 500 !== 0)
+          pair.credit <= fee || pair.credit >= pair.width || (pair.model==="Natural" && pair.credit % 500 !== 0))
         throw Error('Invalid limits or no eligible net credit.');
       if (risk > cap) throw Error('Paper risk exceeds the selected cap.');
       let target = 0, stop = 0;
       if (rules) {
         if (![25,50,75].includes(rules.take) || ![1.5,2,3].includes(rules.multiple))
           throw Error('Invalid paper exit settings.');
-        target = pair.credit * (100-rules.take) / 100;
+        target = Math.floor(pair.credit * (100-rules.take) / 100);
         stop = pair.credit * rules.multiple;
         if (stop > pair.width) throw Error('Stop exceeds width. Choose a lower multiple or manual exits.');
       }

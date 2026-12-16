@@ -122,3 +122,43 @@ test('after expiration manual settlement is bounded and distinct from a fill',()
   assert.equal(t.reason,'Settlement');
   assert.equal(t.pnl,-t.risk);
 });
+
+for(const [model,slip,credit,debit] of [
+  ['Natural',0,2000,3500],['Midpoint',0,2500,3000],['Custom',200,2300,3200]
+]) test(model+' synthetic spread, reload and fee accounting',()=>{
+  const store=memory();
+  function sample(time,bid) {
+    const d=fixture('P',time);
+    d.quotes=[6800,6790].map((strike,i)=>({
+      symbol:'SPXW  261216P0'+strike+'000',side:'P',strike,time,
+      bid:i ? 1.20 : bid, ask:i ? 1.25 : bid+.05
+    }));
+    return d;
+  }
+  const entry=sample(100000,1.45), later=sample(110000,1.50);
+  create(store).open(entry,...entry.quotes.map(q=>q.symbol),100001,250,100000,
+    {take:50,multiple:2},{model,slip});
+  const b=create(store);
+  assert.equal(b.position.credit,credit);
+  assert.equal(b.position.risk,100000-credit+250);
+  assert.equal(b.position.stop,2*credit);
+  assert.equal(b.mark(later,110001),debit);
+  assert.throws(()=>b.mark(later,125000));
+  const closed=b.close(later,110001);
+  assert.equal(closed.pnl,credit-debit-250);
+  assert.equal(create(store).history[0].model,model);
+});
+test('Custom adjusts both automated target and stop fills and rejects negative slippage',()=>{
+  for(const [bid,reason] of [[1.30,'Target'],[2.85,'Stop']]){
+    const b=create(),d=fixture();
+    const enter=slip=>b.open(d,...d.quotes.map(q=>q.symbol),100001,0,200000,
+      {take:50,multiple:2},{model:'Custom',slip});
+    assert.throws(()=>enter(-100));
+    enter(500);
+    const later=fixture('P',110000);
+    later.quotes[0].bid=bid;later.quotes[0].ask=bid+.1;
+    const row=b.evaluate(later,110001);
+    assert.equal(row.reason,reason);
+    assert.equal(row.debit,Math.round((bid-1+.05)*10000));
+  }
+});

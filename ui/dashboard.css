@@ -15,3 +15,26 @@
 #history,#paperHistory{max-height:260px;overflow:auto}
 @media(max-width:700px){.stats{grid-template-columns:repeat(2,1fr)}.deskBottom svg{width:100%}}
 #watch{width:auto}
+.ticketGrid,.ticketMetrics{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(0,1fr));margin:12px 0}
+.ticketGrid label{width:auto;min-width:0;font-size:13px}
+#paper .ticketGrid select{max-width:none}
+.ticketMetrics{grid-template-columns:repeat(5,minmax(0,1fr));background:#0a1521;padding:14px;border-radius:10px;border:1px solid #294256;color:#a6b8ca;font-size:12px}
+.ticketMetrics b{display:block;font:650 19px system-ui;font-variant-numeric:tabular-nums;margin-top:4px;overflow-wrap:anywhere}
+#stopDebit{color:#ffb397}
+#paperLong{color:#80e6ca;background:#132a36}
+#market #paper #paperOpen:enabled{background:#69e1bc;color:#082326}
+#paper small,.watchRow{display:block;font-size:13px;width:auto;margin:8px 0}
+#market #watchState{color:#aac4d9}
+@media(max-width:780px){.ticketGrid,.ticketMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fills{display:flex;align-items:center;gap:14px;flex-wrap:wrap;border-top:1px solid #304253;padding-top:12px}
+.fills label{width:190px;max-width:100%;font-size:13px}
+.fills small{flex:1;min-width:180px}
+.markGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;font-size:13px;color:#b8cede}
+.markGrid strong{display:block;font:650 clamp(17px,2.2vw,25px) system-ui;font-variant-numeric:tabular-nums;color:#e3f2ff;overflow-wrap:anywhere}
+#liveMark{padding:14px;background:#0b1722;border:1px solid #385369;border-radius:10px;margin:12px 0}
+#markTime{display:block;margin-top:6px;font-size:12px}
+.markGrid .gain{color:#78edce}.markGrid .loss{color:#ffac93}
+.deltaBar{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:14px}
+.deltaBar strong{margin-right:8px}
+#market .deltaBar button[aria-pressed=true]{background:#69e1bc;color:#062924}
+#paper #deltaInfo{flex:1;min-width:180px;margin-left:6px}

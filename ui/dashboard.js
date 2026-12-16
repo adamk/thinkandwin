@@ -11,6 +11,17 @@ function summary(rows) {
   return {net,fees,wins,count:rows.length,curve};
 }
 
+function exitSummary(p,fmt) {
+  if (!p) return 'Flat · No open paper spreads';
+  if (!p.stop) return 'Open · Manual exit';
+  function at(debit) {
+    const points=(debit/10000).toFixed(4).replace(/(\.\d{2}\d*?)0+$/, '$1');
+    const net=p.credit-debit-p.fee;
+    return points+' ('+(net>0?'+':'')+fmt(net)+')';
+  }
+  return 'TP '+at(p.target)+' · SL '+at(p.stop);
+}
+
 function dashboard(book,fmt,mode) {
   const get = id => document.getElementById(id);
   const p=book.position;
@@ -21,8 +32,8 @@ function dashboard(book,fmt,mode) {
   get('tradeCount').textContent=totals.count;
   get('feesPaid').textContent=fmt(totals.fees);
   get('riskNow').textContent=fmt(p?.risk || 0);
-  get('guard').textContent = !p ? 'Flat · No open paper spreads' : !p.stop ? 'Open · Manual exit' :
-    'Open · Target debit ≤ '+fmt(p.target)+' · Stop debit ≥ '+fmt(p.stop);
+  get('guard').textContent=exitSummary(p,fmt);
+  get('guard').title='Closing debit in points and estimated P&L after fees at each trigger. Actual fills may differ.';
   for (const id of ['take','multiple']) get(id).disabled=!!p;
   if (p) {
     get('take').value=String(p.stop?Math.round(100*(1-p.target/p.credit)):0);
@@ -45,8 +56,10 @@ function dashboard(book,fmt,mode) {
   };
 }
 function journalCSV(rows) {
-  const columns=['opened','closed','shortId','longId','credit','debit','fee','risk','target','stop','reason','levelCents','pnl'];
+  const columns=['opened','closed','shortId','longId','credit','debit','fee','risk','target','stop','reason','levelCents','pnl','model','slippagePointsPerFill'];
   return [columns.join(',').replace('levelCents','settlementLevel'),...rows.map(t=>columns.map(k=>{
+    if(k==='model') return t.model || 'Natural';
+    if(k==='slippagePointsPerFill') return ((t.slip||0)/10000).toFixed(2);
     if (['opened','closed'].includes(k)) return new Date(t[k]).toISOString();
     return typeof t[k]==='number'?(t[k]/100).toFixed(2):t[k];
   }).join(','))].join('\r\n')+'\r\n';

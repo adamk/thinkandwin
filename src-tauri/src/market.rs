@@ -13,6 +13,7 @@ pub struct Quote {
     bid: f64,
     ask: f64,
     time: i64,
+    delta: Option<f64>,
 }
 
 #[derive(Serialize, Debug)]
@@ -20,6 +21,7 @@ pub struct Snapshot {
     date: String,
     received: i64,
     quotes: Vec<Quote>,
+    spot: Option<f64>,
 }
 
 fn quote(row: &Value, side: char, date: NaiveDate, strike: u32, now: i64) -> Option<Quote> {
@@ -39,7 +41,9 @@ fn quote(row: &Value, side: char, date: NaiveDate, strike: u32, now: i64) -> Opt
     {
         return None;
     }
-    Some(Quote { symbol, strike, side, bid, ask, time })
+    let delta = row["delta"].as_f64().filter(|d| d.abs() <= 1.0 &&
+        (if side == 'P' { *d < 0.0 } else { *d > 0.0 }));
+    Some(Quote { symbol, strike, side, bid, ask, time, delta })
 }
 
 fn parse(data: &Value, date: NaiveDate, now: i64) -> Result<Snapshot, String> {
@@ -64,7 +68,8 @@ fn parse(data: &Value, date: NaiveDate, now: i64) -> Result<Snapshot, String> {
     if quotes.is_empty() {
         return Err("No eligible same-day PM quotes within 60 seconds. Check market hours and data access.".into());
     }
-    Ok(Snapshot { date: date.to_string(), received: now, quotes })
+    let spot = data["underlyingPrice"].as_f64().filter(|x| *x > 0.0);
+    Ok(Snapshot { date: date.to_string(), received: now, quotes, spot })
 }
 
 #[tauri::command]
@@ -120,6 +125,13 @@ mod tests {
         let mut data = json!({"status":"SUCCESS","symbol":"$SPX","isDelayed":false,
             "putExpDateMap":{"2026-12-16:0":{"6800.0":[row.clone()]}}});
         assert_eq!(parse(&data,date,now).unwrap().quotes.len(),1);
+        data["underlyingPrice"] = json!(6825.0);
+        data["putExpDateMap"]["2026-12-16:0"]["6800.0"][0]["delta"] = json!(-0.15);
+        let snapshot = parse(&data,date,now).unwrap();
+        assert_eq!(snapshot.spot,Some(6825.0));
+        assert_eq!(snapshot.quotes[0].delta,Some(-0.15));
+        data["putExpDateMap"]["2026-12-16:0"]["6800.0"][0]["delta"] = json!(0.15);
+        assert_eq!(parse(&data,date,now).unwrap().quotes[0].delta,None);
         assert!(parse(&data,date,now+60001).is_err());
         assert!(parse(&data,date,now-1).is_err());
         for (key,value) in [("symbol",json!("SPX   261216P06800000")),

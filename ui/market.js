@@ -33,7 +33,7 @@
     for (const q of rows) {
       deadline = Math.min(deadline, q.time + 60000);
       const tr = document.createElement('tr');
-      for (const value of [q.symbol, q.bid.toFixed(2), q.ask.toFixed(2), clock.format(q.time)]) {
+      for (const value of [q.symbol, q.bid.toFixed(2), q.ask.toFixed(2), Number.isFinite(q.delta)?q.delta.toFixed(3):"—", clock.format(q.time)]) {
         const td = document.createElement('td');
         td.textContent = value;
         tr.append(td);

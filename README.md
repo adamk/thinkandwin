@@ -8,6 +8,14 @@ A Rust and Tauri desktop app for same-day SPXW credit spreads. Practice offline,
 
 **Live on Windows and macOS can submit real Schwab orders.** Live monitoring can continue across tabs and previously authorized exits can resume on restart. Keep account access disconnected for simulation only. This experimental software has not been validated end to end with real fills.
 
+### Download [v0.1.0-beta.1](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.1)
+
+[![Download for Windows x64](https://img.shields.io/badge/Windows_x64-Download_EXE-1267a3?style=for-the-badge)](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.1/thinkandwin-windows-x64-setup.exe) [![Download for macOS Apple Silicon](https://img.shields.io/badge/macOS_Apple_Silicon-Download_ZIP-136a60?style=for-the-badge)](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.1/thinkandwin-macos-arm64.zip)
+
+[SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.1/SHA256SUMS.txt) · [All releases](https://github.com/adamk/thinkandwin/releases) · [Schwab setup](#schwab-api-setup)
+
+The Windows installer is unsigned. The Mac app is ad hoc signed and has not been notarized by Apple.
+
 ![thinkandwin Paper desk showing a simulated 6800/6790 SPXW bull put spread, entry credit and maximum risk](docs/paper-desk.png)
 
 *Paper desk with synthetic quotes. No brokerage account is connected.*
@@ -102,7 +110,7 @@ Monitoring runs locally across tabs. Keep the computer awake and the app running
 
 ## Run on Windows
 
-**Windows 10 or 11, x64.** Open [Desktop checks](https://github.com/adamk/thinkandwin/actions/workflows/check.yml) while signed in to GitHub. Select a successful main branch run, download **thinkandwin-windows-x64** under Artifacts, extract the ZIP and launch the NSIS setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Practice or Shadow. Neither the installer test nor simulated fills validate real broker execution.
+**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.1/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Practice or Shadow. Neither the installer test nor simulated fills validate real broker execution.
 
 The Windows app includes the same public Paper desk, Practice, Shadow, Live, risk limits, order management and local exits as the Mac build. **Use only one computer at a time for live management.** Positions are held at Schwab, but journals, pending actions, daily limits and exit monitoring are local. They do not sync across machines. Check open orders and disarm local exits on the original computer before switching. Never assume that sleep, logout, or switching computers cancels an order.
 
@@ -143,7 +151,7 @@ MIT licensed. Independent project with no broker affiliation.
 
 ## macOS test build
 
-Open the **Actions** tab and select a successful Desktop checks run. Download the macOS artifact matching your architecture and unzip both archives. This is a development build without Apple notarization. If macOS blocks it, use the source instructions above. The workflow tests only the runner's architecture.
+[Download the Apple Silicon ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.1/thinkandwin-macos-arm64.zip), extract it and move thinkandwin.app to Applications. This development build is ad hoc signed and has not been notarized by Apple. If macOS blocks it, use the source instructions above.
 
 ## Expiration payoff
 

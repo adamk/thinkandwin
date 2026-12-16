@@ -14,3 +14,6 @@ svg{display:block;width:100%;margin:7px auto}
 #profit{text-align:right;font:600 21px monospace;padding-bottom:8px}
 input:focus,select:focus{outline:2px solid #65e3bc}
 footer{line-height:1.25}
+#choices{max-height:180px;overflow:auto;margin:8px 0}
+#choices button{display:block;width:100%;padding:10px 4px;border:0;border-bottom:1px solid #34485a;background:#0b131d;color:#d9f1ff;font:13px monospace;white-space:pre-wrap;cursor:pointer}
+#choices button:hover,#choices button:focus{background:#214747;color:white}

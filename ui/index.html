@@ -10,6 +10,11 @@
 <label>Width in points<input type=number id=width value=20></label>
 <label>Net credit ($)<input type=number id=credit step=.05 value=1></label>
 <label>Spreads<input type=number id=qty value=1></label>
+<details><summary>Choose a simulated spread</summary>
+<small>Short / long · Short bid · Long ask · Net credit</small>
+<div id=choices></div>
+<small>Select a row to copy its short strike and credit. Re-select after edits. Prices are invented.</small>
+</details>
 <h2>02 &nbsp; Risk limits</h2>
 <label>Trade cap ($)<input id=cap type=number value=2000></label>
 <label>Total cap ($)<input id=total type=number value=3000></label>
@@ -27,4 +32,4 @@
 </g></svg>
 <label>SPX settlement<input type=number step=.01 min=0 id=spot value=6800></label>
 <strong id=profit aria-live=polite></strong>
-</div></article></section><footer><small>¹ Enter estimated total fees per spread. Limits are illustrative and reset on reload. No live chain, buying power, fills or exit monitoring. Strikes are generated for testing and may not be listed. No orders can be sent.</small></footer><script src="payoff.js"></script><script src="app.js"></script></html>
+</div></article></section><footer><small>¹ Enter estimated total fees per spread. Limits are illustrative and reset on reload. No live chain, buying power, fills or exit monitoring. Strikes are generated for testing and may not be listed. No orders can be sent.</small></footer><script src="payoff.js"></script><script src="app.js"></script><script src="chain.js"></script><script src="picker.js"></script></html>

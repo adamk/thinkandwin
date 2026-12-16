@@ -21,34 +21,109 @@ function paperPair(snapshot, shortId, longId, now) {
   const width = (long.strike - short.strike) * (short.side === 'P' ? -1 : 1);
   if (width <= 0) throw Error('Choose a further OTM long strike.');
   const cents = v => Math.round(v * 100) * 100;
-  return {shortId, longId, width:width * 10000, credit:cents(short.bid) - cents(long.ask),
+  return {shortId, longId, shortTime:short.time, longTime:long.time, width:width * 10000, credit:cents(short.bid) - cents(long.ask),
     debit:cents(short.ask) - cents(long.bid)};
 }
 
-function createBook() {
-  let position = null;
-  const closed = [];
+function createBook(storage, key = 'thinkandwin.paper.v1') {
+  let raw = storage?.getItem(key) ?? null;
+  let state = raw === null ? {version:1, position:null, closed:[]} : JSON.parse(raw);
+  const valid = p => p && /^SPXW  \d{6}[CP]\d{8}$/.test(p.shortId) &&
+    /^SPXW  \d{6}[CP]\d{8}$/.test(p.longId) &&
+    [p.width,p.credit,p.fee,p.opened,p.received,p.shortTime,p.longTime,p.risk,p.target,p.stop].every(Number.isSafeInteger) &&
+    p.credit > p.fee && p.fee >= 0 && p.width > p.credit && p.risk === p.width-p.credit+p.fee &&
+    p.target >= 0 && p.target < p.credit && (!p.stop || (p.stop > p.credit && p.stop <= p.width));
+  if (state?.version !== 1 || !Array.isArray(state.closed) ||
+      (state.position !== null && !valid(state.position)) ||
+      state.closed.some(t => !valid(t) || !Number.isSafeInteger(t.closed) ||
+        !['Manual','Target','Stop','Settlement'].includes(t.reason) || !Number.isSafeInteger(t.debit) ||
+        t.debit < 0 || t.debit > t.width || t.pnl !== t.credit-t.debit-t.fee))
+    throw Error('Invalid journal. Original data preserved.');
+  if (state.position) Object.freeze(state.position);
+  state.closed.forEach(Object.freeze);
+  function commit(position, closed) {
+    const next = {version:1, position, closed};
+    if (storage) {
+      const json = JSON.stringify(next);
+      if (storage.getItem(key) !== raw) throw Error('Journal changed elsewhere. Reload before continuing.');
+      storage.setItem(key,json);
+      raw = json;
+    }
+    state = next;
+  }
+  function mark(data, now) {
+    const p = state.position;
+    if (!p || !data || !Number.isSafeInteger(data.received) || data.received > now ||
+        data.received <= p.received || data.received < p.opened)
+      throw Error('Fetch a newer snapshot to close.');
+    const pair = paperPair(data,p.shortId,p.longId,now);
+    if (pair.shortTime <= p.shortTime || pair.longTime <= p.longTime ||
+        Math.min(pair.shortTime,pair.longTime) < p.opened)
+      throw Error('Waiting for two updated leg quotes.');
+    if (pair.debit < 0 || pair.debit > p.width) throw Error('Close quote outside spread bounds.');
+    return pair.debit;
+  }
+  function exit(data, now, auto) {
+    const p = state.position;
+    if (auto && (!p || !p.stop)) return null;
+    const debit = mark(data,now);
+    const reason = !auto ? 'Manual' : debit <= p.target ? 'Target' : debit >= p.stop ? 'Stop' : null;
+    if (!reason) return null;
+    const row = Object.freeze({...p,debit,closed:now,reason,pnl:p.credit-debit-p.fee});
+    commit(null,[...state.closed,row]);
+    return row;
+  }
   return {
-    get position() { return position; },
-    get history() { return closed.slice(); },
-    open(data, a, b, now, fee, cap) {
-      if (position) throw Error('Close the open paper spread first.');
+    get position() { return state.position; },
+    get history() { return state.closed.slice(); },
+    open(data,a,b,now,fee,cap,rules=null) {
+      if (state.position) throw Error('Close the open paper spread first.');
+      if (!Number.isSafeInteger(data?.received) || data.received > now) throw Error('Invalid snapshot.');
       const pair = paperPair(data,a,b,now);
       const risk = pair.width - pair.credit + fee;
       if (![cap,fee].every(v=>Number.isSafeInteger(v) && v >= 0) ||
           pair.credit <= fee || pair.credit >= pair.width || pair.credit % 500 !== 0)
         throw Error('Invalid limits or no eligible net credit.');
       if (risk > cap) throw Error('Paper risk exceeds the selected cap.');
-      position = Object.freeze({...pair, risk, fee, opened:now, received:data.received});
+      let target = 0, stop = 0;
+      if (rules) {
+        if (![25,50,75].includes(rules.take) || ![1.5,2,3].includes(rules.multiple))
+          throw Error('Invalid paper exit settings.');
+        target = pair.credit * (100-rules.take) / 100;
+        stop = pair.credit * rules.multiple;
+        if (stop > pair.width) throw Error('Stop exceeds width. Choose a lower multiple or manual exits.');
+      }
+      const p = Object.freeze({...pair,risk,fee,cap,opened:now,received:data.received,target,stop});
+      if (!valid(p)) throw Error('Invalid spread.');
+      commit(p,state.closed);
     },
-    close(data, now) {
-      if (!position || !data || !(data.received > position.received) ||
-          !(data.received >= position.opened)) throw Error('Fetch a newer snapshot to close.');
-      const p = position;
-      const {debit} = paperPair(data,p.shortId,p.longId,now);
-      if (debit < 0 || debit > p.width) throw Error('Close quote outside spread bounds.');
-      closed.push({...p, debit, closed:now, pnl:p.credit - debit - p.fee});
-      position = null;
-    }
+    settle(levelCents,now) {
+      const p = state.position;
+      if (!p || !Number.isSafeInteger(levelCents) || levelCents <= 0 || levelCents > 9999999)
+        throw Error('Enter a valid simulated settlement level.');
+      const date = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'})
+        .format(new Date(now)).replaceAll('-','').slice(2);
+      if (date <= p.shortId.slice(6,12)) throw Error('Settlement is available after the expiration date.');
+      const strike = Number(p.shortId.slice(13))/10;
+      const debit = Math.min(p.width,Math.max(0,(levelCents-strike)*(p.shortId[12]==='C'?100:-100)));
+      const row = Object.freeze({...p,debit,closed:now,reason:'Settlement',levelCents,pnl:p.credit-debit-p.fee});
+      commit(null,[...state.closed,row]);
+      return row;
+    },
+    mark,
+    close:(data,now)=>exit(data,now,false),
+    evaluate:(data,now)=>exit(data,now,true)
   };
+}
+
+function localBook(mode) {
+  try {
+    const storage = globalThis.localStorage;
+    if (!storage) throw Error('Storage unavailable');
+    return createBook(storage,'thinkandwin.'+mode+'.v1');
+  } catch {
+    const warning = document.getElementById('journalNote');
+    if (warning) warning.textContent = 'Journal unavailable. Session only. Saved data was not changed.';
+    return createBook();
+  }
 }

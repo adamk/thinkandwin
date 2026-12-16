@@ -54,3 +54,71 @@ test('unusable close leaves paper position intact',()=>{
   assert.ok(b.position);
   assert.equal(b.history.length,0);
 });
+
+function memory() {
+  const values = new Map();
+  return {getItem:k=>values.get(k)??null, setItem:(k,v)=>values.set(k,v)};
+}
+function armed(b,side='P') {
+  const d=fixture(side);
+  b.open(d,d.quotes[0].symbol,d.quotes[1].symbol,100000,250,200000,{take:50,multiple:2});
+}
+function update(ask,side='P') {
+  const d=fixture(side,102000);
+  d.quotes[0].ask=ask;
+  d.quotes[0].bid=ask-0.05;
+  return d;
+}
+test('reload restores rules, target at equality closes once and preserves fees',()=>{
+  const store=memory();
+  armed(create(store));
+  const b=create(store);
+  assert.equal(b.position.target,4500);
+  assert.equal(b.evaluate(update(1.46),102001),null);
+  const t=b.evaluate(update(1.45),102001);
+  assert.equal(t.reason,'Target');
+  assert.equal(t.pnl,4250);
+  assert.equal(b.evaluate(update(1.45),102002),null);
+  assert.equal(create(store).history.length,1);
+  assert.equal(create(store,'other').history.length,0);
+});
+test('stop fills at observed debit through threshold, not the trigger',()=>{
+  const b=create();
+  armed(b,'C');
+  const t=b.evaluate(update(3.10,'C'),102001);
+  assert.equal(t.reason,'Stop');
+  assert.equal(t.debit,21000);
+  assert.equal(t.pnl,-12250);
+});
+test('manual mode, stale or unchanged legs cannot trigger automatic close',()=>{
+  const manual=create();
+  open(manual,fixture());
+  assert.equal(manual.evaluate(update(3),102001),null);
+  const b=create();
+  armed(b);
+  const d=update(3);
+  assert.throws(()=>b.evaluate(d,117000));
+  d.quotes[1].time=100000;
+  assert.throws(()=>b.evaluate(d,102001));
+  assert.ok(b.position);
+});
+test('failed storage or competing writer never silently loses an open position',()=>{
+  const store=memory();
+  const stale=create(store), b=create(store);
+  armed(b);
+  assert.throws(()=>armed(stale),/elsewhere/);
+  store.setItem=()=>{throw Error('full');};
+  assert.throws(()=>b.evaluate(update(3),102001),/full/);
+  assert.equal(b.history.length,0);
+  assert.ok(b.position);
+  assert.ok(create(store).position);
+  assert.throws(()=>create({getItem:()=>'{'}));
+});
+test('after expiration manual settlement is bounded and distinct from a fill',()=>{
+  const b=create();
+  armed(b);
+  assert.throws(()=>b.settle(679000,Date.UTC(2026,11,17,2)));
+  const t=b.settle(670000,Date.UTC(2026,11,17,6));
+  assert.equal(t.reason,'Settlement');
+  assert.equal(t.pnl,-t.risk);
+});

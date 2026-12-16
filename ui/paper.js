@@ -1,9 +1,31 @@
 'use strict';
 (() => {
-  const book = createBook();
+  const book = localBook('snapshots');
   const short = el('paperShort'), long = el('paperLong');
   const msg = el('paperStatus');
-  let data;
+  let data, interval;
+  const watch = el('watch');
+  watch.checked = false;
+  watch.disabled = true;
+  function monitor() {
+    clearInterval(interval);
+    if (!book.position) watch.checked = false;
+    watch.disabled = !book.position;
+    el('watchState').textContent = watch.checked ? 'Monitoring while this page is running.' :
+      'Polling off. Fetch manually to evaluate exits.';
+    if (watch.checked) interval = setInterval(() => {
+      if (!book.position || !watch.checked) return;
+      const fetch = el('fetchChain');
+      if (!fetch.disabled) fetch.click();
+    },10000);
+  }
+  watch.onchange = monitor;
+  window.stopPaperMonitor = () => { watch.checked = false; monitor(); };
+  if (book.position) {
+    el('paperCap').value = String(book.position.cap/100);
+    el('paperFee').value = String(book.position.fee/100);
+    el('market').open = el('paper').open = true;
+  }
   function options(select, rows) {
     const last = select.value;
     select.replaceChildren(new Option('Choose contract',''));
@@ -20,13 +42,17 @@
   }
   function paint() {
     const p = book.position;
+    dashboard(book,dollars,'snapshots');
+    el('expiry').hidden = !p;
+    el('paperCap').disabled = el('paperFee').disabled = !!p;
+    if (!p || watch.disabled) monitor();
     short.disabled = long.disabled = !!p;
     el('paperOpen').disabled = !!p || !long.value;
     el('paperClose').disabled = !p || !data?.quotes.length;
     el('paperActive').textContent = p ? 'Open · ' + p.shortId + ' / ' + p.longId +
       ' · Credit ' + dollars(p.credit) + ' · Risk ' + dollars(p.risk) : 'No open paper spread';
     el('paperHistory').textContent = book.history.map(h =>
-      h.shortId + ' / ' + h.longId + '\n' + dollars(h.credit) + ' credit − ' +
+      new Date(h.closed).toLocaleString() + ' · ' + h.reason + ' · ' + h.shortId + ' / ' + h.longId + '\n' + dollars(h.credit) + ' credit − ' +
       dollars(h.debit) + ' debit − ' + dollars(h.fee) + ' fees = ' + dollars(h.pnl)
     ).reverse().join('\n');
   }
@@ -43,10 +69,21 @@
   short.onchange = () => { wings(); paint(); };
   long.onchange = paint;
   el('paperOpen').onclick = () => action(() =>
-    book.open(data,short.value,long.value,Date.now(),cents('paperFee'),cents('paperCap')));
+    book.open(data,short.value,long.value,Date.now(),cents('paperFee'),cents('paperCap'),selectedRules()));
+  el('settle').onclick = () => action(() => book.settle(cents('finalLevel'),Date.now()));
   el('paperClose').onclick = () => action(() => book.close(data,Date.now()));
   window.paperDesk = {update(snapshot) {
     data = snapshot;
+    if (data && book.position) {
+      try {
+        const closed = book.evaluate(data,Date.now());
+        if (closed) msg.textContent = closed.reason + ' exit · ' + dollars(closed.pnl);
+        else {
+          const debit = book.mark(data,Date.now());
+          msg.textContent = 'Snapshot exit P&L · ' + dollars(book.position.credit-debit-book.position.fee);
+        }
+      } catch(err) { msg.textContent = err.message; }
+    } else if (book.position) msg.textContent = 'No current quotes. Position remains open.';
     options(short,data?.quotes || []);
     wings();
     paint();

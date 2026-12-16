@@ -11,6 +11,7 @@
   let generation = 0;
   window.clearMarket = () => {
     generation++;
+    window.stopPaperMonitor?.();
     clear();
     status.textContent = 'Disconnected';
     window.paperDesk?.update(null);
@@ -57,6 +58,7 @@
     } catch (error) {
       if (generation !== request) return;
       clear();
+      window.stopPaperMonitor?.();
       status.textContent = typeof error === 'string' ? error : 'Snapshot unavailable.';
     } finally {
       button.disabled = false;

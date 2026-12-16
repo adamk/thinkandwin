@@ -1,9 +1,18 @@
 'use strict';
 (() => {
   const $ = id => document.getElementById(id);
-  const book = createBook();
+  const book = localBook('replay');
   const fmt = v => (v/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
-  let tick = 0, movement = 0;
+  const prior = book.position;
+  const start = Date.UTC(2026,11,16,16);
+  let tick = Math.max(0,Math.round(((prior?.opened ?? book.history.at(-1)?.closed ?? start)-start)/5000));
+  let movement = 0;
+  if (prior) {
+    $('side').value = prior.shortId[12];
+    $('width').value = String(prior.width/10000);
+    $('fees').value = String(prior.fee/100);
+    $('cap').value = String(prior.cap/100);
+  }
   function snapshot() {
     const side = $('side').value;
     const width = Number($('width').value);
@@ -22,6 +31,7 @@
     return Math.round(Number(v)*100);
   }
   function draw() {
+    dashboard(book,fmt,"replay");
     const d = snapshot();
     const [s,l] = d.quotes;
     const p = book.position;
@@ -36,7 +46,7 @@
     for (const [id,price] of Object.entries({sb:s.bid,sa:s.ask,lb:l.bid,la:l.ask}))
       $(id).textContent = price.toFixed(2);
     $('history').textContent = book.history.map((t,i) =>
-      '#' + (i+1) + '  ' + t.shortId + ' / ' + t.longId + '\n' +
+      '#' + (i+1) + ' · ' + t.reason + ' · ' + t.shortId + ' / ' + t.longId + '\n' +
       fmt(t.credit) + ' credit − ' + fmt(t.debit) + ' debit − ' + fmt(t.fee) + ' fees = ' + fmt(t.pnl)
     ).reverse().join('\n\n') || 'No trades yet.';
     $('result').className = '';
@@ -61,7 +71,7 @@
   $('enter').onclick = () => {
     const d = snapshot();
     try {
-      book.open(d,d.quotes[0].symbol,d.quotes[1].symbol,d.received,cents('fees'),cents('cap'));
+      book.open(d,d.quotes[0].symbol,d.quotes[1].symbol,d.received,cents('fees'),cents('cap'),selectedRules());
       draw();
     } catch (err) { $('result').textContent = err.message; }
   };
@@ -69,7 +79,13 @@
     const width = Number($('width').value);
     movement = Math.max(5-width*5,Math.min(width*95-20,movement+delta));
     tick++;
-    draw();
+    const d = snapshot();
+    try {
+      const closed = book.evaluate(d,d.received);
+      if (closed) movement = 0;
+      draw();
+      if (closed) $('result').textContent = closed.reason + ' exit · ' + fmt(closed.pnl);
+    } catch (err) { draw(); $('result').textContent = err.message; }
   }
   $('better').onclick = () => advance(-25);
   $('worse').onclick = () => advance(25);

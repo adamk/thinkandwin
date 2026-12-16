@@ -1,8 +1,21 @@
 <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>thinkandwin • Spread lab</title>
 <link rel="stylesheet" href="style.css">
-<header><strong>thinkandwin</strong><b>●  SIMULATION</b></header>
-<p><a href="replay.html">Practice a paper spread offline →</a> · Leaving this page clears the paper ledger.</p>
+<link rel="stylesheet" href="dashboard.css">
+<header><strong>thinkandwin</strong><b>●  SIMULATION</b></header><section class="desk">
+<div class="deskTop"><h2>Schwab paper desk · All trades</h2><button id="export" disabled>Export CSV</button></div>
+<div class="stats">
+<div>Net realized P&amp;L<strong id="realized"></strong></div>
+<div>Open risk<strong id="riskNow"></strong></div>
+<div>Closed<strong id="tradeCount"></strong></div>
+<div>Win rate<strong id="winRate"></strong></div>
+<div>Fees paid<strong id="feesPaid"></strong></div>
+</div>
+<div class="deskBottom"><span id="guard"></span>
+<svg viewBox="0 0 400 64" role="img" aria-label="Cumulative net P&amp;L by closed spread"><path id="baseline" stroke="#526e82" stroke-dasharray="5 4"/><polyline id="netLine" fill="none" stroke="#78edce" stroke-width="3"/></svg></div>
+<small id="journalNote">Local journal · Open position and closed trades saved on this device.</small>
+</section>
+<p><a href="replay.html">Practice a paper spread offline →</a> · Replay has a separate journal. Leaving pauses snapshot monitoring.</p>
 <details id=market>
 <summary>Schwab · Read-only SPXW chain</summary>
 <p>Independent of the simulator. Fetch once using a dedicated market-data token. Quotes expire after 60 seconds.</p>
@@ -19,12 +32,22 @@
 <output id=chainStatus aria-live="polite">Disconnected</output>
 <details id=paper>
 <summary>Paper trade · One spread</summary>
-<p>Uses the short bid and long ask to open, then the short ask and long bid to close. Refresh before closing. Quotes must be under 15 seconds old. No broker orders. Reload clears this ledger.</p>
+<p>Uses the short bid and long ask to open, then the short ask and long bid to close. Refresh before closing. Quotes must be under 15 seconds old. No broker orders. Exits run only on new snapshots.</p>
 <label>Sell <select id=paperShort></select></label>
 <label>Buy <select id=paperLong></select></label>
 <label>Maximum paper risk ($)<input id=paperCap type=number value=2000></label>
 <label>Round-trip fees ($)<input id=paperFee type=number step=.01 value=0></label>
-<button id=paperOpen disabled>Simulate entry</button><button id=paperClose disabled>Simulate exit</button>
+<div class="exitSettings">
+<label>Profit target<select id="take"><option value="0">Manual exits</option><option value="25">25% of credit</option><option value="50">50% of credit</option><option value="75">75% of credit</option></select></label>
+<label>Stop debit<select id="multiple"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
+<small>Choose a profit target to enable both paper exits. Triggers use the closing debit before fees. The fill uses the observed debit, which can cross the threshold.</small>
+</div><label><input type="checkbox" id="watch" > Refresh every 10 seconds while a paper spread is open</label>
+<output id="watchState"></output><button id=paperOpen disabled>Simulate entry</button><button id=paperClose disabled>Simulate exit</button>
+<details id="expiry" hidden>
+<summary>Record a simulated settlement after expiration day</summary>
+<label>Final SPX level (manual)<input id="finalLevel" type="number" step="0.01" min="0"></label>
+<button id="settle">Record paper settlement</button>
+</details>
 <output id=paperStatus aria-live=polite></output>
 <output id=paperActive></output><pre id=paperHistory></pre>
 </details>
@@ -61,4 +84,4 @@
 </g></svg>
 <label>SPX settlement<input type=number step=.01 min=0 id=spot value=6800></label>
 <strong id=profit aria-live=polite></strong>
-</div></article></section><footer><small>¹ Enter estimated total fees per spread. Limits are illustrative and reset on reload. The simulated ticket is independent of the Schwab panel. No buying power or exit monitoring. Strikes are generated for testing and may not be listed. No orders can be sent.</small></footer><script src="payoff.js"></script><script src="app.js"></script><script src="chain.js"></script><script src="picker.js"></script><script src="market.js"></script><script src="auth.js"></script><script src="book.js"></script><script src="paper.js"></script></html>
+</div></article></section><footer><small>¹ Enter estimated total fees per spread. Limits are illustrative and reset on reload. The simulated ticket is independent of the Schwab panel. No buying power or exit monitoring. Strikes are generated for testing and may not be listed. No orders can be sent.</small></footer><script src="payoff.js"></script><script src="app.js"></script><script src="chain.js"></script><script src="picker.js"></script><script src="market.js"></script><script src="auth.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script></html>

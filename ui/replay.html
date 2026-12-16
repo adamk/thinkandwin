@@ -4,12 +4,25 @@
 <title>thinkandwin · Practice desk</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="replay.css">
-</head><body>
+<link rel="stylesheet" href="dashboard.css"></head><body>
 <header><strong>thinkandwin</strong><b>OFFLINE REPLAY</b></header>
 <main>
 <a href="index.html">← Spread lab</a>
 <h1>Practice a credit spread</h1>
 <p>SPXW · Dec 16, 2026 · Invented quotes · No brokerage connection</p>
+<section class="desk">
+<div class="deskTop"><h2>Replay · All trades</h2><button id="export" disabled>Export CSV</button></div>
+<div class="stats">
+<div>Net realized P&amp;L<strong id="realized"></strong></div>
+<div>Open risk<strong id="riskNow"></strong></div>
+<div>Closed<strong id="tradeCount"></strong></div>
+<div>Win rate<strong id="winRate"></strong></div>
+<div>Fees paid<strong id="feesPaid"></strong></div>
+</div>
+<div class="deskBottom"><span id="guard"></span>
+<svg viewBox="0 0 400 64" role="img" aria-label="Cumulative net P&amp;L by closed spread"><path id="baseline" stroke="#526e82" stroke-dasharray="5 4"/><polyline id="netLine" fill="none" stroke="#78edce" stroke-width="3"/></svg></div>
+<small id="journalNote">Local journal · Open position and closed trades saved on this device.</small>
+</section>
 <section>
 <article>
 <h2>01 &nbsp; Build one spread</h2>
@@ -17,7 +30,11 @@
 <label>Width<select id="width"><option>20</option><option>10</option><option>5</option></select></label>
 <label>Risk cap ($)<input type="number" id="cap" value="2000" min="0" step=".01"></label>
 <label>Round-trip fees ($)<input type="number" id="fees" value="2.50" min="0" step=".01"></label>
-<table><thead><tr><th>Leg</th><th>Bid</th><th>Ask</th></tr></thead>
+<div class="exitSettings">
+<label>Profit target<select id="take"><option value="0">Manual exits</option><option value="25">25% of credit</option><option value="50">50% of credit</option><option value="75">75% of credit</option></select></label>
+<label>Stop debit<select id="multiple"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
+<small>Choose a profit target to enable both paper exits. Triggers use the closing debit before fees. The fill uses the observed debit, which can cross the threshold.</small>
+</div><table><thead><tr><th>Leg</th><th>Bid</th><th>Ask</th></tr></thead>
 <tbody><tr><th id="short"></th><td id="sb"></td><td id="sa"></td></tr>
 <tr><th id="long"></th><td id="lb"></td><td id="la"></td></tr></tbody></table>
 <button id="enter">Simulate entry</button>
@@ -33,7 +50,7 @@
 </section>
 <h2>Closed spreads</h2>
 <pre id="history">No trades yet.</pre>
-<footer>One contract per leg. Sell at the bid and buy at the ask. Advance a quote before closing. The demo clock advances only on clicks. Fees apply once per round trip. Leaving this page clears the ledger.</footer>
+<footer>One contract per leg. Sell at the bid and buy at the ask. Advance a quote before closing. The demo clock advances only on clicks. Fees apply once per round trip. Reload restores the ledger. An open replay restarts at its entry quote.</footer>
 </main>
-<script src="book.js"></script><script src="replay.js"></script>
+<script src="book.js"></script><script src="dashboard.js"></script><script src="replay.js"></script>
 </body></html>

@@ -10,3 +10,15 @@ jobs:
       - run: node --test tests/*.mjs
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: cargo build --manifest-path src-tauri/Cargo.toml
+      - name: Build macOS test app
+        run: npx --yes @tauri-apps/cli@2 build --bundles app
+      - name: Archive test build
+        run: |
+          app=src-tauri/target/release/bundle/macos/thinkandwin.app
+          test -x "$app/Contents/MacOS/thinkandwin"
+          ditto -c -k --keepParent "$app" thinkandwin-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thinkandwin-macos-${{ runner.arch }}
+          path: thinkandwin-mac.zip
+          if-no-files-found: error

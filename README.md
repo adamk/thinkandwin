@@ -25,3 +25,11 @@ The session is fixed at December 16, 2026. The scenario selector simulates inval
 Keep calculations in src-tauri/src/risk.rs and add regression tests for boundary cases. Use synthetic fixtures only. Keep private data, brokerage credentials and account exports out of issues and commits. Before any live integration, validate contract metadata, session hours, quotes and order reconciliation independently.
 
 MIT licensed. Independent project with no broker affiliation.
+
+## macOS test build
+
+Open the **Actions** tab and select a successful Desktop checks run. Download the macOS artifact matching your architecture and unzip both archives. This is a development build without Apple notarization. If macOS blocks it, use the source instructions above. The workflow tests only the runner's architecture.
+
+## Expiration payoff
+
+Enter a hypothetical SPX settlement to inspect the simulated net P&L. The chart shows the two strike boundaries and the linear transition between them. It assumes both legs settle together and deducts the entered fee once per spread. It does not estimate intraday marks, fill prices or stop execution.

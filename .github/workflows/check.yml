@@ -39,5 +39,6 @@ jobs:
           await p.screenshot({path:'desk.png',fullPage:true});
           }finally{await b.close()}
           })();
+          NODE
           test -s desk.png
           base64 -w 1024 desk.png | sed 's/^/PREVIEW_PNG /'

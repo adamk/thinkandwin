@@ -19,7 +19,7 @@ jobs:
           (async()=>{
           const b=await pw.chromium.launch({headless:true,channel:'chrome'});
           try{
-          const p=await b.newPage({viewport:{width:1060,height:865},timezoneId:'America/New_York',locale:'en-US',offline:true});
+          const p=await b.newPage({viewport:{width:1060,height:800},timezoneId:'America/New_York',locale:'en-US',offline:true});
           await p.addInitScript(()=>{
            Date.now=()=>1797436800000;
            window.__TAURI__={core:{invoke:async cmd=>{
@@ -34,7 +34,7 @@ jobs:
           p.on('pageerror',e=>console.log(e.message));
           await p.goto('file://'+process.cwd()+'/ui/index.html');
           await p.click('#pick10',{timeout:2500});
-          await p.waitForFunction(()=>document.querySelector('#netCredit').textContent.includes('0.80'),null,{timeout:3000}).catch(()=>{});await p.mouse.move(0,0);
+          await p.waitForSelector('#paperOpen:enabled',{timeout:4000});await p.mouse.move(0,0);
           console.log(await p.locator('#netCredit').innerText(),await p.evaluate(()=>document.body.scrollHeight));
           await p.screenshot({path:'desk.png',fullPage:true});
           }finally{await b.close()}

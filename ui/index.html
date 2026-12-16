@@ -1,0 +1,18 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>thinkandwin • Spread lab</title>
+<link rel="stylesheet" href="style.css">
+<header><strong>thinkandwin</strong><b>OFFLINE · 01</b></header>
+<h1>SPXW credit spread</h1><p>Synthetic PM contracts · Session replay, Dec 16, 2026 at 11:00 a.m. ET · No broker connection</p>
+<section><article><h2>Build a vertical</h2>
+<label>Strategy<select id=side><option value=P>Bull put</option><option value=C>Bear call</option></select></label>
+<label>Test scenario<select id=scenario><option value=ok>Same day</option><option value=mix>Mixed roots</option><option value=next>Next day</option><option value=am>AM settlement</option><option value=closed>Session closed</option></select></label>
+<label>Short strike<input type=number id=strike value=6800></label>
+<label>Width in points<input type=number id=width value=20></label>
+<label>Net credit ($)<input type=number id=credit step=.05 value=1></label>
+<label>Spreads<input type=number id=qty value=1></label>
+<h2>Simulated limits</h2>
+<label>Trade cap ($)<input id=cap type=number value=2000></label>
+<label>Total cap ($)<input id=total type=number value=3000></label>
+<label>Open risk ($)<input id=used type=number value=0></label>
+<label>Fees per spread ($)¹<input id=fee type=number value=0 step=.01></label>
+</article><article><h2>Spread preview</h2><output id=status aria-live=polite></output><pre id=legs></pre><pre id=metrics></pre></article></section><footer><small>¹ Enter estimated total fees per spread. Limits are illustrative and reset on reload. No live chain, buying power, fills or exit monitoring. Strikes are generated for testing and may not be listed. No orders can be sent.</small></footer><script src="app.js"></script></html>

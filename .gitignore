@@ -1,0 +1,6 @@
+target/
+gen/schemas/
+.env*
+.DS_Store
+*.db
+*.pem

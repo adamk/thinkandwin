@@ -1,0 +1,44 @@
+'use strict';
+const el = id => document.getElementById(id);
+const dollars = cents => (cents / 100).toLocaleString('en-US', {
+  style: 'currency', currency: 'USD'
+});
+function readTicket() {
+  const t = {side: el('side').value, scenario: el('scenario').value};
+  for (const key of ['strike','width','qty','credit','cap','total','used','fee']) {
+    const value = el(key).value;
+    const whole = ['strike','width','qty'].includes(key);
+    if (!(whole ? /^\d+$/ : /^\d+(\.\d{1,2})?$/).test(value))
+      throw Error('Check ' + key + ' input');
+    const [units, fraction = ''] = value.split('.');
+    t[key] = whole ? Number(units) : Number(units + fraction.padEnd(2, '0'));
+    if (t[key] > 4294967295) throw Error('Value too large');
+  }
+  return t;
+}
+let revision = 0;
+async function render() {
+  const current = ++revision;
+  const status = el('status');
+  status.className = 'bad';
+  status.textContent = 'Checking…';
+  el('legs').textContent = el('metrics').textContent = '';
+  try {
+    if (!window.__TAURI__) throw Error('Open in the desktop app');
+    const ticket = readTicket();
+    const p = await window.__TAURI__.core.invoke('preview', {ticket});
+    if (current !== revision) return;
+    el('legs').textContent = 'SELL × ' + ticket.qty + '  ' + p.short + '\nBUY  × ' + ticket.qty + '  ' + p.long;
+    el('metrics').textContent = [
+      ['Max loss before fees', dollars(p.gross)], ['Risk incl. fees', dollars(p.risk)],
+      ['Max gain incl. fees', dollars(p.gain)], ['Break-even', (p.breakeven / 10000).toFixed(4)],
+      ['Total cap remaining', dollars(p.remaining)]
+    ].map(([key,value]) => key.padEnd(23) + value).join('\n');
+    status.textContent = p.blocks.join(' · ') || 'Within simulated limits';
+    if (!p.blocks.length) status.className = '';
+  } catch (error) {
+    if (current === revision) status.textContent = 'Blocked · ' + String(error);
+  }
+}
+document.addEventListener('input', render);
+render();

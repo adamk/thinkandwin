@@ -1,0 +1,27 @@
+# thinkandwin
+
+An offline SPXW credit spread simulator built with Rust and Tauri 2.
+This early source preview has no brokerage connection, live quotes or order submission.
+
+## Run on macOS
+
+Install [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) including Xcode command line tools and stable Rust. From the repository root run
+
+```sh
+cargo test --manifest-path src-tauri/Cargo.toml
+cargo run --manifest-path src-tauri/Cargo.toml
+```
+
+The static interface is embedded at build time. Run the interface test separately with Node 20 or newer using `node --test tests/*.mjs`. It uses a mock Tauri bridge. No frontend package install is needed. The first Cargo build needs network access. Review and commit Cargo.lock after the first successful build.
+
+## Try a spread
+
+Start with the synthetic 6800/6780 bull put at a $1.00 credit. One spread shows $100 maximum gain and $1,900 maximum loss before fees. Change quantity to two to exceed both sample caps. Change the scenario to mixed roots to see the preview clear.
+
+The session is fixed at December 16, 2026. The scenario selector simulates invalid contracts and closed hours. It does not validate real exchange calendars, listings, roots or settlement metadata. The nickel grid and 20-spread ceiling are simulator assumptions. Fees are a flat amount per spread. Open risk is manual. No inputs persist.
+
+## Contributing
+
+Keep calculations in src-tauri/src/risk.rs and add regression tests for boundary cases. Use synthetic fixtures only. Keep private data, brokerage credentials and account exports out of issues and commits. Before any live integration, validate contract metadata, session hours, quotes and order reconciliation independently.
+
+MIT licensed. Independent project with no broker affiliation.

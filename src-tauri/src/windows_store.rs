@@ -89,7 +89,9 @@ impl Entry {
     }
     fn at(dir: PathBuf, service: &str, name: &str) -> Self {
         let context = format!("{service}\0{name}");
-        let path = dir.join(format!("{:x}.bin", Sha256::digest(context.as_bytes())));
+        let digest = Sha256::digest(context.as_bytes());
+        let name: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        let path = dir.join(format!("{name}.bin"));
         Self { path, context }
     }
     pub fn get_password(&self) -> Result<String, Error> {

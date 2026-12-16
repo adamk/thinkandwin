@@ -27,3 +27,46 @@ jobs:
           name: thinkandwin-macos-${{ runner.arch }}
           path: thinkandwin-mac.zip
           if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test interface
+        run: node --test (Get-ChildItem tests/*.mjs).FullName
+      - name: Test Rust and Windows secure storage
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build Windows x64 installer
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis -- --locked
+      - name: Test installation and desktop startup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($bundle.Count -ne 1) { throw 'Expected one installer' }
+          $folder = Join-Path $env:RUNNER_TEMP 'thinkandwin-test'
+          $setup = Start-Process -FilePath $bundle[0].FullName -ArgumentList "/S /D=$folder" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw 'Installation failed' }
+          $app = Start-Process -FilePath (Join-Path $folder 'thinkandwin.exe') -PassThru
+          try {
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) { throw 'Unexpected app exit' }
+              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -like '*thinkandwin*' -and $app.Responding) { break }
+            }
+            if ($i -eq 60) { throw 'Desktop window did not appear' }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+          }
+          Get-FileHash -Algorithm SHA256 $bundle[0].FullName | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thinkandwin-windows-x64
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error

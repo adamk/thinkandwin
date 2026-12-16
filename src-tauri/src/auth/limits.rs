@@ -1,3 +1,5 @@
+#[cfg(windows)]
+use crate::windows_store as keyring;
 // Gross cash flows in cents of account currency. One premium cent is $1 per spread.
 use super::{account_entry, STORE_ERROR};
 use chrono::Utc;

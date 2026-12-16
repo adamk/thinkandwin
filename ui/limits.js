@@ -37,7 +37,7 @@
       await call('set_limits',{loss:Math.round(x),trades:n,resume:paused&&code.value==='RESUME',confirmation:code.value});
       code.value='';
       await window.loadPortfolio();
-    }catch{status.textContent='Limits not saved. Check values and Keychain.';}
+    }catch{status.textContent='Limits not saved. Check values and secure storage.';}
   };
   window.riskActions=(data,monitor)=>{
     el('quickCancel').hidden=!data?.management?.cancel?.length;

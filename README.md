@@ -6,7 +6,7 @@ Developed by [Foxchase Trading](https://foxchasetrading.com/). The software is M
 
 A Rust and Tauri desktop app for same-day SPXW credit spreads. Practice offline, paper trade with option quotes, or rehearse multi-spread execution in Shadow.
 
-**Live on macOS can submit real Schwab orders.** Live monitoring can continue across tabs and previously authorized exits can resume on restart. Keep account access disconnected for simulation only. This experimental software has not been validated end to end with real fills.
+**Live on Windows and macOS can submit real Schwab orders.** Live monitoring can continue across tabs and previously authorized exits can resume on restart. Keep account access disconnected for simulation only. This experimental software has not been validated end to end with real fills.
 
 ![thinkandwin Paper desk showing a simulated 6800/6790 SPXW bull put spread, entry credit and maximum risk](docs/paper-desk.png)
 
@@ -40,31 +40,20 @@ New tickets use 10 points. Live and Shadow use an editable illustrative $0.65 pe
 3. Enter exactly `https://127.0.0.1:8182` for the callback URL. Include the port. Submit the app and wait for **Ready For Use**.
 4. Open the app details to find the **Client ID** (App Key) and **Client Secret** (App Secret). Keep credentials, tokens and redirect URLs out of source files, screenshots and issues.
 
-### 2. Launch on macOS
+### 2. Launch on Windows or macOS
 
-Install the [build prerequisites](#run-on-macos). The public build reads environment variables and does not load a `.env` file. Run this in zsh from the repository root. Enter your Market Data credentials at the hidden prompts so the values stay out of shell history.
+Follow the [Windows](#run-on-windows) or [macOS](#run-on-macos) instructions below. Open **Paper desk → Connection details → Connect to Schwab** and enter the Market Data client ID and secret. Leave both blank on subsequent sign-ins. The app saves them on this computer when you start sign-in.
 
-```zsh
-(
-  read -rs 'THINKANDWIN_APP_KEY?Market Data client ID: ' || exit 1
-  echo
-  read -rs 'THINKANDWIN_APP_SECRET?Market Data client secret: ' || exit 1
-  echo
-  export THINKANDWIN_APP_KEY THINKANDWIN_APP_SECRET
-  cargo run --locked --manifest-path src-tauri/Cargo.toml
-)
-```
-
-Use this launch method each time or supply both variables through a secure launcher. Opening the app from Finder won't inherit these Terminal values.
+Existing users can still supply `THINKANDWIN_APP_KEY` and `THINKANDWIN_APP_SECRET` in the app process environment. Saved settings take priority. The app does not load a `.env` file.
 
 ### 3. Sign in and verify quotes
 
-1. In **Paper desk → Connection details → Connect on macOS**, choose **Open Schwab sign-in**. Sign in and authorize access in the browser.
+1. In **Paper desk → Connection details → Connect to Schwab**, choose **Open Schwab sign-in**. Sign in and authorize access in the browser.
 2. A connection error at the callback address is expected because the app has no local web server. Copy the **entire redirected URL**, including everything after the question mark.
 3. Within five minutes of starting sign-in, paste it into the masked field in thinkandwin, choose **Complete sign-in**, and clear your clipboard. If it expires, start again.
 4. During market hours, select **Fetch snapshot**. Look for a contract count and timestamp before simulating a trade.
 
-OAuth tokens are kept in macOS Keychain for that client ID. A snapshot request refreshes the access token when fewer than 90 seconds remain. Refresh is only attempted during a data request, including optional polling. Sign in again if refresh authorization expires. **Forget local tokens** removes this app’s stored tokens for the configured client ID. Revoke authorization separately at Schwab if needed.
+OAuth tokens are stored per client ID. macOS uses Keychain. Windows uses current-user DPAPI encryption under `%LOCALAPPDATA%\app.thinkandwin.desktop\secure`. A snapshot request refreshes the access token when fewer than 90 seconds remain. Refresh is only attempted during a data request, including optional polling. Sign in again if refresh authorization expires. **Forget market sign-in** removes the saved Market Data application settings and its local tokens. Revoke authorization separately at Schwab if needed.
 
 ### 4. Optional account access for Live
 
@@ -73,13 +62,13 @@ OAuth tokens are kept in macOS Keychain for that client ID. A snapshot request r
 1. Create a separate **Accounts and Trading Production** app with the same callback URL. Keep Market Data on the first app. Wait for **Ready For Use**.
 2. In **Paper desk → Schwab account**, enter the second app’s client ID and secret. Select **Save & sign in** and authorize the intended account at Schwab.
 3. Copy the full redirect URL as in step 3, paste it into the account sign-in field, select **Complete & check**, and clear your clipboard.
-4. Choose **Check linked accounts**. Verify the account suffix in **Live** and configure daily limits before reviewing an order. Account credentials and tokens are stored separately in macOS Keychain.
+4. Choose **Check linked accounts**. Verify the account suffix in **Live** and configure daily limits before reviewing an order. Account credentials and tokens are stored separately from market data credentials.
 
-## Live trading on macOS
+## Live trading on Windows and macOS
 
 ### Live risk controls
 
-Set a daily loss budget in dollars and a maximum count of filled opening orders in Live → Daily limits. Limits persist in macOS Keychain for the app on this Mac. Both are initially unset. Entry reviews may be previewed but cannot be confirmed without saved limits.
+Set a daily loss budget in dollars and a maximum count of filled opening orders in Live → Daily limits. Limits are stored locally for this operating system user. Both are initially unset. Entry reviews may be previewed but cannot be confirmed without saved limits.
 
 The app uses completed SPXW vertical fills expiring on the current Eastern date in the linked account. One opening order counts once regardless of quantity. When flat, the remaining budget is the configured loss budget less any net realized loss before fees. Realized gains never increase it. New entries and opening replacements must fit the entire maximum loss of all spreads in that budget and the ticket cap. Missing or inconsistent fills can block entries. Other products, fees and overnight exposure are outside this calculation. This entry check cannot guarantee a maximum account loss.
 
@@ -99,7 +88,7 @@ Close spread requires a typed confirmation matching the account suffix and maxim
 
 ### Live order management
 
-The local Keychain journal records one outstanding operation before submission and stores authorized exit settings. Only one app process may manage orders on the Mac. Reopening the app checks the journal against Schwab. A verified matching position can resume previously authorized same-day exits and submit a closing order without another prompt. No monitoring runs while the app is closed. Check the status banner after restarting and use Refresh account to retry a failed read.
+The encrypted local journal records one outstanding operation before submission and stores authorized exit settings. Only one app process may manage orders per desktop user. Reopening the app checks the journal against Schwab. A verified matching position can resume previously authorized same-day exits and submit a closing order without another prompt. No monitoring runs while the app is closed. Check the status banner after restarting and use Refresh account to retry a failed read.
 
 Replace limit is available for a tracked, unfilled, editable working vertical. The typed confirmation includes the original ID and new price. Only the limit changes. Entry replacements preserve the original loss cap. Schwab may fill the original before processing the replacement. The app requires the original to show replaced without execution and tracks the new ID. Working partial entries block exits until the remainder fills or cancellation is confirmed. After cancellation, a verified matching pair can use previously authorized exits for the final filled quantity at its weighted average credit. Partial closes, ambiguous executions and unresolved responses block further submissions. Confirm exposure and handle any residual legs at Schwab. Missing acknowledgements can be matched only to a unique recent order with matching details. Such matches do not automatically arm exits. An unresolved DAY order can remain locked until a later day with a confirmed flat account.
 
@@ -109,7 +98,25 @@ Manual exits are the default. The ticket prefills the midpoint rounded up to a n
 
 Alternatively, after a fill, refresh and separately arm one confirmed same-day SPXW vertical. Closings use the full confirmed quantity. The app requires exactly two matching position legs and a unique filled order with leg execution prices. Existing working orders or incomplete order data block arming. The target uses gross premium captured, rounded down to a nickel debit. The stop uses a multiple of the actual entry credit rounded up to a nickel. Check the maximum stop debit before arming. For a 0.70 credit at 50% and 2×, the trigger levels are 0.35 and 1.40.
 
-Monitoring runs locally across tabs. Keep the Mac awake and the app running. It samples short ask minus long bid about every ten seconds plus request time. Missing, delayed, zero-bid or stale quotes can prevent detection. After a trigger, the app rechecks the account, position and quote before attempting one DAY net-debit limit. A stop can be skipped between samples or remain unfilled beyond the cap. Neither a submission acknowledgement nor the displayed loss at the limit guarantees a fill. Confirm fills directly at Schwab. A submitted close ends the plan even if the order is later canceled. Disarming does not cancel submitted orders. Quitting pauses monitoring until restart. Session end, sign-in changes or failed account checks can end monitoring. Do not manage the same position concurrently elsewhere.
+Monitoring runs locally across tabs. Keep the computer awake and the app running. It samples short ask minus long bid about every ten seconds plus request time. Missing, delayed, zero-bid or stale quotes can prevent detection. After a trigger, the app rechecks the account, position and quote before attempting one DAY net-debit limit. A stop can be skipped between samples or remain unfilled beyond the cap. Neither a submission acknowledgement nor the displayed loss at the limit guarantees a fill. Confirm fills directly at Schwab. A submitted close ends the plan even if the order is later canceled. Disarming does not cancel submitted orders. Quitting pauses monitoring until restart. Session end, sign-in changes or failed account checks can end monitoring. Do not manage the same position concurrently elsewhere.
+
+## Run on Windows
+
+**Windows 10 or 11, x64.** Open [Desktop checks](https://github.com/adamk/thinkandwin/actions/workflows/check.yml) while signed in to GitHub. Select a successful main branch run, download **thinkandwin-windows-x64** under Artifacts, extract the ZIP and launch the NSIS setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Practice or Shadow. Neither the installer test nor simulated fills validate real broker execution.
+
+The Windows app includes the same public Paper desk, Practice, Shadow, Live, risk limits, order management and local exits as the Mac build. **Use only one computer at a time for live management.** Positions are held at Schwab, but journals, pending actions, daily limits and exit monitoring are local. They do not sync across machines. Check open orders and disarm local exits on the original computer before switching. Never assume that sleep, logout, or switching computers cancels an order.
+
+### Build from source on Windows
+
+Install the [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/), including Visual Studio C++ Build Tools with Desktop development with C++, the Windows SDK, WebView2, stable Rust for x64 MSVC and Node.js 22+. In PowerShell at the repository root run
+
+```powershell
+node --test (Get-ChildItem tests/*.mjs).FullName
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo run --locked --manifest-path src-tauri/Cargo.toml
+```
+
+After closing the app, run `npx --yes @tauri-apps/cli@2 build --bundles nsis -- --locked` to create the installer under `src-tauri/target/release/bundle/nsis/`.
 
 ## Run on macOS
 
@@ -148,7 +155,7 @@ Open **Choose a simulated spread** with Same day selected. Each row uses the sho
 
 ## Market data notes
 
-On other platforms only the developer-provided THINKANDWIN_MARKET_TOKEN process variable is supported. Native sign-in is macOS-only. The callback and provider-specific fields still need verification with an approved app.
+On other platforms only the developer-provided THINKANDWIN_MARKET_TOKEN process variable is supported. Native sign-in is available on Windows and macOS. The callback and provider-specific fields still need verification with an approved app.
 
 On the **Paper desk**, click **Fetch snapshot**. Each click requests the current Eastern date from the fixed Schwab market-data chains endpoint. The snapshot command only requests market data. Optional polling is described below. The Rust command returns only normalized quotes to the webview. The simulator remains synthetic and cannot submit orders.
 

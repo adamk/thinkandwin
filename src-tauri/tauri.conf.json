@@ -3,5 +3,5 @@
  "build":{"frontendDist":"../ui"},
  "app":{"withGlobalTauri":true,"windows":[{"title":"thinkandwin · Spread lab","width":1060,"height":830,"minWidth":520,"minHeight":540}],
  "security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'"}},
- "bundle":{"active":true,"targets":["app"],"publisher":"Foxchase Trading","icon":["icons/thinkandwin.icns","icons/icon.png"]}
+ "bundle":{"active":true,"targets":["app"],"publisher":"Foxchase Trading","icon":["icons/thinkandwin.icns","icons/icon.ico","icons/icon.png"]}
 }

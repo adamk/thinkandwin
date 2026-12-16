@@ -49,10 +49,10 @@
 <small>Same-day SPXW spreads · Eastern time · Gross before fees. Each filled opening order counts once. New entries must fit their maximum loss within the remaining budget. Profits don’t enlarge it. This cannot cap actual losses.</small>
 <div class="ticketGrid"><label>Daily loss budget ($)<input id="dayLoss" type="number" min=".01" step=".01"></label><label>Max entries per day<input id="dayTrades" type="number" min="1" step="1"></label>
 <label id="resumeLabel" hidden>Type RESUME to unlock<input id="resumeCode" autocomplete="off"></label><button id="saveLimits">Save limits</button></div>
-<small>Applies to this Mac. Pausing blocks new entries and entry replacements. Existing orders and exit monitors remain active.</small></details>
+<small>Applies to this computer. Pausing blocks new entries and entry replacements. Existing orders and exit monitors remain active.</small></details>
 <div id="liveReceipt" role="alert"></div><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
 <details id="liveTicket"><summary>New SPXW credit spread · DAY</summary>
-<small>Real account · Optional exits run locally after a confirmed fill. Keep this app open and your Mac awake.</small>
+<small>Real account · Optional exits run locally after a confirmed fill. Keep this app open and your computer awake.</small>
 <div class="ticketGrid">
 <label>Strategy<select id="ltSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
 <label>Width (pts)<input id="ltWidth" type="number" min="1" value="10"></label>
@@ -141,7 +141,7 @@
 <pre id=paperHistory></pre></details>
 <details class="drawer" id="accounts">
 <summary>Schwab account · Live trading sign-in</summary>
-<p>Use your thinkandwin Accounts and Trading app. Credentials stay in macOS Keychain. Leave both fields blank for later sign-ins. Paper trading stays active.</p>
+<p>Use your thinkandwin Accounts and Trading app. Credentials use the operating system’s secure storage. Leave both fields blank for later sign-ins. Paper trading stays active.</p>
 <div class="accountFields">
 <label>Client ID<input id="accountId" type="password" autocomplete="off" spellcheck="false"></label>
 <label>Client Secret<input id="accountSecret" type="password" autocomplete="off" spellcheck="false"></label>
@@ -158,12 +158,17 @@
 </details>
 <details class="drawer"><summary>Connection details</summary><p id="feedMode">Read-only market data. Quotes expire after 60 seconds.</p>
 <details id=auth>
-<summary>Connect on macOS</summary>
+<summary>Connect to Schwab</summary>
 <p>Use your own market-data app. Sign in at Schwab in your browser. After redirect, copy the full loopback address into this field within five minutes, even if the local page does not load. Never share that address. Clear your clipboard afterward.</p>
+<div class="accountFields">
+<label>Market Data client ID<input id="marketClient" type="password" autocomplete="off" spellcheck="false"></label>
+<label>Market Data client secret<input id="marketSecret" type="password" autocomplete="off" spellcheck="false"></label>
+</div>
+<small>Saved on this computer. Leave both blank to reuse your settings.</small>
 <button id=login>Open Schwab sign-in</button>
 <input type=password id=callback autocomplete=off spellcheck=false aria-label="Schwab redirect URL" placeholder="Paste the full redirect URL here" disabled>
 <button id=finish disabled>Complete sign-in</button>
-<button id=forget>Forget local tokens</button>
+<button id=forget>Forget market sign-in</button>
 <output id=authStatus aria-live=polite></output>
 </details>
 

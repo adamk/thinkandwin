@@ -1,5 +1,7 @@
-// Independent OAuth sessions and Keychain namespaces for quotes and accounts.
+// Independent OAuth sessions and storage namespaces for quotes and accounts.
 use chrono::Utc;
+#[cfg(windows)]
+use crate::windows_store as keyring;
 use keyring::Entry;
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
@@ -8,7 +10,7 @@ use tokio::sync::Mutex;
 
 const CALLBACK: &str = "https://127.0.0.1:8182";
 const TOKEN: &str = "https://api.schwabapi.com/v1/oauth/token";
-const STORE_ERROR: &str = "Keychain unavailable. Check access and try again.";
+const STORE_ERROR: &str = "Secure storage unavailable. Check access and try again.";
 const AUTH_ERROR: &str = "Authorization failed. Start a new sign-in.";
 static SESSION: Mutex<Option<Pending>> = Mutex::const_new(None);
 
@@ -31,12 +33,26 @@ struct Reply {
     expires_in: i64,
 }
 
-fn settings() -> Result<(String, String), String> {
-    let read = |key| std::env::var(key).ok().filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| "Configure a dedicated Schwab market-data app first. See README.".to_string());
-    Ok((read("THINKANDWIN_APP_KEY")?, read("THINKANDWIN_APP_SECRET")?))
+fn market_app() -> Result<Entry,String> {
+    Entry::new("app.thinkandwin.schwab.market.settings.v1","application").map_err(|_|STORE_ERROR.into())
 }
-
+fn settings() -> Result<(String,String),String> {
+    match market_app()?.get_password() {
+        Ok(raw)=>serde_json::from_str(&raw).map_err(|_|STORE_ERROR.into()),
+        Err(keyring::Error::NoEntry)=>{
+            let read=|key|std::env::var(key).ok().filter(|s| !s.trim().is_empty())
+                .ok_or_else(||"Enter your Market Data client ID and secret first.".to_string());
+            Ok((read("THINKANDWIN_APP_KEY")?,read("THINKANDWIN_APP_SECRET")?))
+        }
+        Err(_)=>Err(STORE_ERROR.into()),
+    }
+}
+fn remove_market_token(id:&str)->Result<(),String>{
+    match entry(id)?.delete_credential(){
+        Ok(())|Err(keyring::Error::NoEntry)=>Ok(()),
+        Err(_)=>Err(STORE_ERROR.into()),
+    }
+}
 fn entry(id: &str) -> Result<Entry, String> {
     Entry::new("app.thinkandwin.schwab.market.v1", id).map_err(|_| STORE_ERROR.into())
 }
@@ -63,8 +79,28 @@ fn parse_callback(raw: &str, pending: Pending) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub async fn begin_login() -> Result<(), String> {
+pub async fn begin_login(client: Option<String>, secret: Option<String>) -> Result<(), String> {
     let mut pending = SESSION.lock().await;
+    *pending=None;
+    let (client,secret)=(client.unwrap_or_default(),secret.unwrap_or_default());
+    let (client,secret)=(client.trim(),secret.trim());
+    if !client.is_empty() || !secret.is_empty() {
+        if ![client,secret].iter().all(|s| (8..=256).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_graphic())) {
+            return Err("Enter both Market Data fields or leave both blank.".into());
+        }
+        let store=market_app()?;
+        match store.get_password(){
+            Ok(raw)=>{
+                let (old,_):(String,String)=serde_json::from_str(&raw).map_err(|_|STORE_ERROR)?;
+                remove_market_token(&old)?;
+            }
+            Err(keyring::Error::NoEntry)=>(),
+            Err(_)=>return Err(STORE_ERROR.into()),
+        }
+        remove_market_token(client)?;
+        let raw=serde_json::to_string(&(client,secret)).map_err(|_|STORE_ERROR)?;
+        store.set_password(&raw).map_err(|_|STORE_ERROR)?;
+    }
     let (id, _) = settings()?;
     start_browser(&mut pending, &id)
 }
@@ -75,9 +111,7 @@ fn start_browser(pending: &mut Option<Pending>, id: &str) -> Result<(), String> 
     url.query_pairs_mut().append_pair("response_type", "code")
         .append_pair("client_id", &id).append_pair("redirect_uri", CALLBACK)
         .append_pair("state", &state);
-    let result = std::process::Command::new("/usr/bin/open").env_clear()
-        .arg(url.as_str()).status().map_err(|_| "Cannot launch the default browser.")?;
-    if !result.success() { return Err("Cannot open Schwab sign-in.".into()); }
+    crate::brand::open_url(url.as_str())?;
     *pending = Some(Pending { state, started: Instant::now() });
     Ok(())
 }
@@ -134,7 +168,8 @@ pub async fn forget_login() -> Result<(), String> {
     let mut guard = SESSION.lock().await;
     *guard = None;
     let (id, _) = settings()?;
-    match entry(&id)?.delete_credential() {
+    remove_market_token(&id)?;
+    match market_app()?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(_) => Err(STORE_ERROR.into()),
     }
@@ -196,7 +231,7 @@ pub async fn account_begin(client: String, secret: String) -> Result<(), String>
     let (client,secret)=(client.trim(),secret.trim());
     if !client.is_empty() || !secret.is_empty() {
         if ![client,secret].iter().all(|s| (8..=256).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_graphic())) {
-            return Err("Enter both fields or leave both blank to reuse Keychain.".into());
+            return Err("Enter both fields or leave both blank to reuse saved credentials.".into());
         }
         let value = serde_json::to_string(&(client,secret)).map_err(|_| STORE_ERROR)?;
         delete_account_item("authorization")?;

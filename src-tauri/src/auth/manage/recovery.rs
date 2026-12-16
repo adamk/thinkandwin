@@ -1,9 +1,10 @@
+#[cfg(windows)]
+use crate::windows_store as keyring;
 // One durable outstanding operation per app. Never replay a write on recovery.
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, OpenOptions},
-    os::unix::fs::OpenOptionsExt,
     sync::OnceLock,
 };
 const STORAGE: &str = "Order journal unavailable. Keep live actions paused and verify at Schwab.";
@@ -15,14 +16,19 @@ fn owner() -> Result<(), String> {
     if OWNER.get().is_some() {
         return Ok(());
     }
+    #[cfg(windows)]
+    let dir = crate::windows_store::directory().map_err(|_| STORAGE)?;
+    #[cfg(target_os = "macos")]
     let dir = std::path::PathBuf::from(std::env::var_os("HOME").ok_or(STORAGE)?)
         .join("Library/Application Support/app.thinkandwin.desktop");
     std::fs::create_dir_all(&dir).map_err(|_| STORAGE)?;
-    let file = OpenOptions::new()
+    let mut options = OpenOptions::new();
+    #[cfg(target_os = "macos")]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options
         .write(true)
         .create(true)
         .truncate(false)
-        .mode(0o600)
         .open(dir.join("live.lock"))
         .map_err(|_| STORAGE)?;
     file.try_lock()

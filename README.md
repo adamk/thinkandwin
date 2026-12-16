@@ -4,6 +4,10 @@ A Rust and Tauri desktop app for same-day SPXW credit spreads. Practice offline,
 
 **Live on macOS can submit real Schwab orders.** Live monitoring can continue across tabs and previously authorized exits can resume on restart. Keep account access disconnected for simulation only. This experimental software has not been validated end to end with real fills.
 
+![thinkandwin Paper desk showing a simulated 6800/6790 SPXW bull put spread, entry credit and maximum risk](docs/paper-desk.png)
+
+*Paper desk with synthetic quotes. No brokerage account is connected.*
+
 ## Try it without a brokerage account
 
 Download the repository and open [ui/replay.html](ui/replay.html) in a browser. Simulate an entry, narrow the spread twice and simulate an exit. Replay has its own journal and an artificial clock.

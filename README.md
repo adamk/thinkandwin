@@ -25,9 +25,53 @@ Shadow reads real same-day quotes and keeps a separate local simulation journal.
 
 New tickets use 10 points. Live and Shadow use an editable illustrative $0.65 per contract per side, four charges per round trip per spread. Adjust it for your commissions and other fees. Net scenarios assume execution at the stated prices. Entry slippage compares the limit to the preview midpoint and is already reflected in the limit. Risk caps remain before fees.
 
-## Live trading on macOS
+## Schwab API setup
 
-Set up Market Data using the instructions below. For Live, register a separate Schwab Accounts and Trading application with the same callback `https://127.0.0.1:8182`. In **Paper desk → Schwab account**, enter its client ID and secret, sign in, and complete the redirect. The app stores account credentials and tokens in macOS Keychain. Verify the linked account in Live and configure daily limits before reviewing an order.
+**Practice and [offline replay](ui/replay.html)** need no credentials. For **Paper desk** or **Shadow** with real quotes, complete steps 1–3. Only **Live** needs step 4.
+
+### 1. Create a Market Data app
+
+1. Register or sign in at the [Schwab Developer Portal](https://developer.schwab.com/) and choose [Trader API – Individual](https://developer.schwab.com/products/trader-api--individual).
+2. Open **Dashboard → Create App**. Select **Market Data Production** and name the app something recognizable such as `thinkandwin Quotes`.
+3. Enter exactly `https://127.0.0.1:8182` for the callback URL. Include the port. Submit the app and wait for **Ready For Use**.
+4. Open the app details to find the **Client ID** (App Key) and **Client Secret** (App Secret). Keep credentials, tokens and redirect URLs out of source files, screenshots and issues.
+
+### 2. Launch on macOS
+
+Install the [build prerequisites](#run-on-macos). The public build reads environment variables and does not load a `.env` file. Run this in zsh from the repository root. Enter your Market Data credentials at the hidden prompts so the values stay out of shell history.
+
+```zsh
+(
+  read -rs 'THINKANDWIN_APP_KEY?Market Data client ID: ' || exit 1
+  echo
+  read -rs 'THINKANDWIN_APP_SECRET?Market Data client secret: ' || exit 1
+  echo
+  export THINKANDWIN_APP_KEY THINKANDWIN_APP_SECRET
+  cargo run --locked --manifest-path src-tauri/Cargo.toml
+)
+```
+
+Use this launch method each time or supply both variables through a secure launcher. Opening the app from Finder won't inherit these Terminal values.
+
+### 3. Sign in and verify quotes
+
+1. In **Paper desk → Connection details → Connect on macOS**, choose **Open Schwab sign-in**. Sign in and authorize access in the browser.
+2. A connection error at the callback address is expected because the app has no local web server. Copy the **entire redirected URL**, including everything after the question mark.
+3. Within five minutes of starting sign-in, paste it into the masked field in thinkandwin, choose **Complete sign-in**, and clear your clipboard. If it expires, start again.
+4. During market hours, select **Fetch snapshot**. Look for a contract count and timestamp before simulating a trade.
+
+OAuth tokens are kept in macOS Keychain for that client ID. A snapshot request refreshes the access token when fewer than 90 seconds remain. Refresh is only attempted during a data request, including optional polling. Sign in again if refresh authorization expires. **Forget local tokens** removes this app’s stored tokens for the configured client ID. Revoke authorization separately at Schwab if needed.
+
+### 4. Optional account access for Live
+
+**Live can submit real orders.** Leave account access disconnected for simulation only.
+
+1. Create a separate **Accounts and Trading Production** app with the same callback URL. Keep Market Data on the first app. Wait for **Ready For Use**.
+2. In **Paper desk → Schwab account**, enter the second app’s client ID and secret. Select **Save & sign in** and authorize the intended account at Schwab.
+3. Copy the full redirect URL as in step 3, paste it into the account sign-in field, select **Complete & check**, and clear your clipboard.
+4. Choose **Check linked accounts**. Verify the account suffix in **Live** and configure daily limits before reviewing an order. Account credentials and tokens are stored separately in macOS Keychain.
+
+## Live trading on macOS
 
 ### Live risk controls
 
@@ -98,15 +142,7 @@ Enter a hypothetical SPX settlement to inspect the simulated net P&L. The chart 
 
 Open **Choose a simulated spread** with Same day selected. Each row uses the short bid minus the long ask, with no fill assumption. Picking a row copies its strike and credit into the editable ticket. Select again after changing the side or width. Prices are invented for UI testing and do not model option value. The fixed fixture is not a validated Schwab response. No login or network access is involved.
 
-## Optional Schwab snapshot (experimental)
-
-The default simulator needs no credentials. Use your own approved Schwab market-data application, separate from other tools. Never put keys, tokens or redirect URLs in source files, chat, shell history, screenshots or issues.
-
-### macOS sign-in
-
-1. Register the exact callback `https://127.0.0.1:8182` for the dedicated app. Load THINKANDWIN_APP_KEY and THINKANDWIN_APP_SECRET privately into the desktop process environment through a secure launcher. Do not embed credentials in a shared binary.
-2. Open **Connection details → Connect on macOS** and start sign-in in the default browser. After consenting at Schwab, the browser redirects to the loopback address. There is no local listener. Copy the full address from the browser into the masked app field within five minutes, complete sign-in, then clear the clipboard. Treat the redirect as private. A missing or mismatched state requires restarting sign-in.
-3. OAuth tokens are kept in macOS Keychain for that client ID. A snapshot request refreshes the access token when fewer than 90 seconds remain. Refresh is only attempted during a data request, including optional polling. Sign in again if refresh authorization expires. **Forget local tokens** removes this app’s stored tokens for the configured client ID. Revoke authorization separately at Schwab if needed.
+## Market data notes
 
 On other platforms only the developer-provided THINKANDWIN_MARKET_TOKEN process variable is supported. Native sign-in is macOS-only. The callback and provider-specific fields still need verification with an approved app.
 

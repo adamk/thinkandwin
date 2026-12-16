@@ -2,7 +2,15 @@
 <title>thinkandwin • Spread lab</title>
 <link rel="stylesheet" href="style.css">
 <header><strong>thinkandwin</strong><b>●  SIMULATION</b></header>
-<h1>SPXW credit spread</h1><p>Synthetic PM contracts &nbsp; / &nbsp; Dec 16, 2026 &nbsp; / &nbsp; No broker connection</p>
+<details id=market>
+<summary>Schwab · Read-only SPXW chain</summary>
+<p>Independent of the simulator. Fetch once using a dedicated market-data token. Quotes expire after 60 seconds.</p>
+<button type=button id=fetchChain>Fetch snapshot</button>
+<output id=chainStatus aria-live="polite">Disconnected</output>
+<div id=tableWrap><table><thead><tr><th>Contract</th><th>Bid</th><th>Ask</th><th>Quote ET</th></tr></thead>
+<tbody id=quotes></tbody></table></div>
+</details>
+<h1>SPXW credit spread</h1><p>Synthetic PM contracts &nbsp; / &nbsp; Dec 16, 2026 &nbsp; / &nbsp; Simulated ticket</p>
 <section><article><h2>01 &nbsp; Ticket</h2>
 <label>Strategy<select id=side><option value=P>Bull put</option><option value=C>Bear call</option></select></label>
 <label>Test scenario<select id=scenario><option value=ok>Same day</option><option value=mix>Mixed roots</option><option value=next>Next day</option><option value=am>AM settlement</option><option value=closed>Session closed</option></select></label>
@@ -32,4 +40,4 @@
 </g></svg>
 <label>SPX settlement<input type=number step=.01 min=0 id=spot value=6800></label>
 <strong id=profit aria-live=polite></strong>
-</div></article></section><footer><small>¹ Enter estimated total fees per spread. Limits are illustrative and reset on reload. No live chain, buying power, fills or exit monitoring. Strikes are generated for testing and may not be listed. No orders can be sent.</small></footer><script src="payoff.js"></script><script src="app.js"></script><script src="chain.js"></script><script src="picker.js"></script></html>
+</div></article></section><footer><small>¹ Enter estimated total fees per spread. Limits are illustrative and reset on reload. No live chain, buying power, fills or exit monitoring. Strikes are generated for testing and may not be listed. No orders can be sent.</small></footer><script src="payoff.js"></script><script src="app.js"></script><script src="chain.js"></script><script src="picker.js"></script><script src="market.js"></script></html>

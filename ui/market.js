@@ -1,0 +1,53 @@
+'use strict';
+(() => {
+  const button = el('fetchChain');
+  const status = el('chainStatus');
+  const body = el('quotes');
+  const clock = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York', hourCycle: 'h23',
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
+  });
+  let timer;
+  function clear() {
+    clearTimeout(timer);
+    body.replaceChildren();
+  }
+  function paint(snapshot) {
+    clear();
+    const now = Date.now();
+    const rows = snapshot.quotes.filter(q => q.time <= now && now - q.time < 60000);
+    if (!rows.length) {
+      status.textContent = 'Snapshot expired. Fetch again.';
+      return;
+    }
+    let deadline = Infinity;
+    for (const q of rows) {
+      deadline = Math.min(deadline, q.time + 60000);
+      const tr = document.createElement('tr');
+      for (const value of [q.symbol, q.bid.toFixed(2), q.ask.toFixed(2), clock.format(q.time)]) {
+        const td = document.createElement('td');
+        td.textContent = value;
+        tr.append(td);
+      }
+      body.append(tr);
+    }
+    status.textContent = snapshot.date + ' · ' + rows.length + ' contracts · Received ' +
+      clock.format(snapshot.received) + ' ET';
+    timer = setTimeout(() => paint(snapshot), Math.max(1, deadline - Date.now()));
+  }
+  button.onclick = async () => {
+    if (button.disabled) return;
+    clear();
+    button.disabled = true;
+    status.textContent = 'Requesting snapshot…';
+    try {
+      if (!window.__TAURI__) throw 'Open in the desktop app.';
+      paint(await window.__TAURI__.core.invoke('schwab_snapshot'));
+    } catch (error) {
+      clear();
+      status.textContent = typeof error === 'string' ? error : 'Snapshot unavailable.';
+    } finally {
+      button.disabled = false;
+    }
+  };
+})();

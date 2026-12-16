@@ -37,3 +37,11 @@ Enter a hypothetical SPX settlement to inspect the simulated net P&L. The chart 
 ## Synthetic chain picker
 
 Open **Choose a simulated spread** with Same day selected. Each row uses the short bid minus the long ask, with no fill assumption. Picking a row copies its strike and credit into the editable ticket. Select again after changing the side or width. Prices are invented for UI testing and do not model option value. The fixed fixture is not a validated Schwab response. No login or network access is involved.
+
+## Optional Schwab snapshot (experimental)
+
+Start without credentials for the offline simulator. To exercise the read-only panel, supply a dedicated, short-lived Schwab market-data access token to the running desktop process via THINKANDWIN_MARKET_TOKEN using your own secure launcher. Do not put a token in the repository, a command line, a screenshot or an issue. Do not reuse another application's token store. There is no built-in sign-in or refresh yet.
+
+Expand **Schwab · Read-only SPXW chain** and click **Fetch snapshot**. Each click requests the current Eastern date from the fixed Schwab market-data chains endpoint. There are no account, order or background polling calls. The Rust command returns only normalized quotes to the webview. The simulator remains synthetic and cannot submit orders.
+
+The parser expects explicit undelayed status, PM settlement, standard whole-point SPXW strikes, matching OCC dates, zero DTE and recent millisecond quote timestamps. It omits zero bids and expires rows after 60 seconds. This is a display filter, not an execution-quality check. The response shape has only been tested against synthetic fixtures. A missing field may cause a valid quote to be omitted.

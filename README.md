@@ -59,3 +59,7 @@ The parser expects explicit undelayed status, PM settlement, standard whole-poin
 Choose a short contract and a matching long wing from a snapshot. One spread at a time, no broker orders. Entry uses short bid minus long ask. A later snapshot closes at short ask minus long bid. The fee is a round-trip estimate deducted once. The cap includes the full spread loss and fees. Only quotes younger than 15 seconds and within three seconds of each other are accepted. Missing or stale exit quotes leave the position open.
 
 The in-memory journal clears on reload. It has no automatic settlement, stop orders, liquidity model or guaranteed fills. Do not use simulated outcomes as evidence of achievable execution.
+
+## Try an offline trade
+
+Open [ui/replay.html](ui/replay.html) locally in a browser or follow the practice link in the desktop app. No Rust installation or credentials are needed for the browser version. The constructed prices and click-driven clock are for testing mechanics only. At the default settings, simulate entry, narrow the spread twice and simulate exit. The ledger should show $27.50 after fees. Reload to reset.

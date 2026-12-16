@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>thinkandwin · Practice desk</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="replay.css">
+</head><body>
+<header><strong>thinkandwin</strong><b>OFFLINE REPLAY</b></header>
+<main>
+<a href="index.html">← Spread lab</a>
+<h1>Practice a credit spread</h1>
+<p>SPXW · Dec 16, 2026 · Invented quotes · No brokerage connection</p>
+<section>
+<article>
+<h2>01 &nbsp; Build one spread</h2>
+<label>Strategy<select id="side"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
+<label>Width<select id="width"><option>20</option><option>10</option><option>5</option></select></label>
+<label>Risk cap ($)<input type="number" id="cap" value="2000" min="0" step=".01"></label>
+<label>Round-trip fees ($)<input type="number" id="fees" value="2.50" min="0" step=".01"></label>
+<table><thead><tr><th>Leg</th><th>Bid</th><th>Ask</th></tr></thead>
+<tbody><tr><th id="short"></th><td id="sb"></td><td id="sa"></td></tr>
+<tr><th id="long"></th><td id="lb"></td><td id="la"></td></tr></tbody></table>
+<button id="enter">Simulate entry</button>
+</article>
+<article>
+<h2>02 &nbsp; Manage the spread</h2>
+<small id="clock"></small>
+<output id="result" aria-live="polite"></output>
+<pre id="risk"></pre>
+<div class="controls"><button id="better">Credit narrows</button><button id="worse">Credit widens</button></div>
+<button id="exit">Simulate exit</button>
+</article>
+</section>
+<h2>Closed spreads</h2>
+<pre id="history">No trades yet.</pre>
+<footer>One contract per leg. Sell at the bid and buy at the ask. Advance a quote before closing. The demo clock advances only on clicks. Fees apply once per round trip. Leaving this page clears the ledger.</footer>
+</main>
+<script src="book.js"></script><script src="replay.js"></script>
+</body></html>

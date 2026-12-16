@@ -32,3 +32,4 @@ footer{line-height:1.25}
 #market button:disabled{opacity:.45;cursor:default}
 #market output{display:block;font:14px system-ui;margin:8px 0}
 #paper select{max-width:300px}
+a{color:#69e1bc}

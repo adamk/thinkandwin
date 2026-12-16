@@ -4,8 +4,18 @@
 <title>thinkandwin · Practice desk</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="replay.css">
-<link rel="stylesheet" href="dashboard.css"></head><body>
-<header><strong>thinkandwin</strong><b>OFFLINE REPLAY</b></header>
+<link rel="stylesheet" href="dashboard.css"><link rel="stylesheet" href="brand.css"></head><body>
+<header><button type="button" id="brandButton" title="About thinkandwin" aria-label="About thinkandwin" aria-haspopup="dialog"><img src="fox.png" alt="" width="36" height="36"><strong>thinkandwin</strong></button><b>OFFLINE REPLAY</b></header>
+<dialog id="aboutApp" aria-labelledby="aboutTitle">
+<img src="fox.png" width="84" height="84" alt="Foxchase Trading">
+<h2 id="aboutTitle">thinkandwin</h2>
+<p>Developed by Foxchase Trading</p>
+<p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
+<output role="status"></output>
+<form method="dialog"><button autofocus>Done</button></form>
+</dialog>
+<script src="brand.js"></script>
+
 <main>
 <a href="index.html">← Spread lab</a>
 <h1>Practice a credit spread</h1>

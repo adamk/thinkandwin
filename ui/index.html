@@ -3,8 +3,19 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="dashboard.css">
 <link rel="stylesheet" href="desk.css">
+<link rel="stylesheet" href="brand.css">
 <body>
-<header><strong>thinkandwin</strong><nav aria-label="Workspace"><button id="deskTab" aria-pressed="true" aria-controls="market">Paper desk</button><button id="shadowTab" aria-pressed="false" aria-controls="shadow">Shadow</button><button id="liveTab" aria-pressed="false" aria-controls="portfolio">Live</button><button id="practiceTab" aria-pressed="false" aria-controls="practice">Practice</button></nav><b id="modeBadge">● Simulation</b></header>
+<header><button type="button" id="brandButton" title="About thinkandwin" aria-label="About thinkandwin" aria-haspopup="dialog"><img src="fox.png" alt="" width="36" height="36"><strong>thinkandwin</strong></button><nav aria-label="Workspace"><button id="deskTab" aria-pressed="true" aria-controls="market">Paper desk</button><button id="shadowTab" aria-pressed="false" aria-controls="shadow">Shadow</button><button id="liveTab" aria-pressed="false" aria-controls="portfolio">Live</button><button id="practiceTab" aria-pressed="false" aria-controls="practice">Practice</button></nav><b id="modeBadge">● Simulation</b></header>
+<dialog id="aboutApp" aria-labelledby="aboutTitle">
+<img src="fox.png" width="84" height="84" alt="Foxchase Trading">
+<h2 id="aboutTitle">thinkandwin</h2>
+<p>Developed by Foxchase Trading</p>
+<p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
+<output role="status"></output>
+<form method="dialog"><button autofocus>Done</button></form>
+</dialog>
+<script src="brand.js"></script>
+
 <div id="exitBar" hidden role="status"><span id="exitState"></span> <button id="disarmLive">Disarm exits</button></div>
 <main id="shadow" hidden>
 <div class="feedBar"><h2>Shadow · Real quotes, simulated DAY orders</h2><button id="shFetch">Fetch quotes</button></div>

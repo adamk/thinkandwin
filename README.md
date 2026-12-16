@@ -1,5 +1,9 @@
 # thinkandwin
 
+<img src="ui/fox.png" alt="Foxchase Trading" width="80">
+
+Developed by [Foxchase Trading](https://foxchasetrading.com/). The software is MIT licensed. The [branding terms](BRANDING.md) cover the fox logo separately.
+
 A Rust and Tauri desktop app for same-day SPXW credit spreads. Practice offline, paper trade with option quotes, or rehearse multi-spread execution in Shadow.
 
 **Live on macOS can submit real Schwab orders.** Live monitoring can continue across tabs and previously authorized exits can resume on restart. Keep account access disconnected for simulation only. This experimental software has not been validated end to end with real fills.

@@ -1,0 +1,9 @@
+#brandButton{display:inline-flex;align-items:center;gap:9px;background:transparent;color:#edf4fa;border:0;padding:2px;cursor:pointer;font:inherit}
+#brandButton img,#aboutApp img{border-radius:22%}
+#brandButton:hover strong,#aboutApp a{color:#78edce}
+#aboutApp{width:min(370px,92vw);padding:28px;color:#edf4fa;background:#101f2c;border:1px solid #345164;border-radius:18px;text-align:center;box-shadow:0 18px 64px #0008}
+#aboutApp::backdrop{background:#050a11ba}
+#aboutApp h2{font-size:23px;color:inherit;margin:8px 0}
+#aboutApp p{font-size:14px;margin:8px 0 18px}
+#aboutApp output{font-size:13px;overflow-wrap:anywhere}
+#aboutApp form{display:block;margin:18px auto 0}

@@ -1,10 +1,12 @@
 # thinkandwin
 
-A Rust and Tauri 2 desktop app for paper trading same-day SPXW credit spreads. Practice with invented prices or connect your own Schwab market data app for read-only option chain snapshots. **All fills are simulated. The app cannot submit broker orders.**
+A Rust and Tauri desktop app for same-day SPXW credit spreads. Practice offline, paper trade with option quotes, or rehearse multi-spread execution in Shadow.
+
+**Live on macOS can submit real Schwab orders.** Live monitoring can continue across tabs and previously authorized exits can resume on restart. Keep account access disconnected for simulation only. This experimental software has not been validated end to end with real fills.
 
 ## Try it without a brokerage account
 
-Download the repository and open [ui/replay.html](ui/replay.html) in a browser. Simulate an entry, narrow the spread twice and simulate an exit. With the default settings, the journal shows $27.50 after fees. Replay has its own journal and an artificial clock.
+Download the repository and open [ui/replay.html](ui/replay.html) in a browser. Simulate an entry, narrow the spread twice and simulate an exit. Replay has its own journal and an artificial clock.
 
 ## Paper desk
 
@@ -12,6 +14,50 @@ Download the repository and open [ui/replay.html](ui/replay.html) in a browser. 
 - Choose 5Δ, 10Δ, 15Δ or 20Δ to find the closest absolute delta within three delta points. The app filters for OTM strikes when a valid underlying price is available. The strike stays fixed until you change it.
 - Compare credit, maximum risk and maximum return on capital. Max ROC is maximum profit after fees divided by maximum risk including fees.
 - Monitor unrealized P&L after fees, premium captured before fees and closing debit. Export closed trades to CSV.
+
+## Shadow
+
+Shadow reads real same-day quotes and keeps a separate local simulation journal. Switching away pauses Shadow. Existing Live monitoring continues. Each newer synchronized pair can fill up to the simulated batch size at natural prices. The model does not measure queue position, available size, or broker acceptance. A stop starts a limit order that may remain unfilled. Archive after the session does not assume settlement.
+
+New tickets use 10 points. Live and Shadow use an editable illustrative $0.65 per contract per side, four charges per round trip per spread. Adjust it for your commissions and other fees. Net scenarios assume execution at the stated prices. Entry slippage compares the limit to the preview midpoint and is already reflected in the limit. Risk caps remain before fees.
+
+## Live trading on macOS
+
+Set up Market Data using the instructions below. For Live, register a separate Schwab Accounts and Trading application with the same callback `https://127.0.0.1:8182`. In **Paper desk → Schwab account**, enter its client ID and secret, sign in, and complete the redirect. The app stores account credentials and tokens in macOS Keychain. Verify the linked account in Live and configure daily limits before reviewing an order.
+
+### Live risk controls
+
+Set a daily loss budget in dollars and a maximum count of filled opening orders in Live → Daily limits. Limits persist in macOS Keychain for the app on this Mac. Both are initially unset. Entry reviews may be previewed but cannot be confirmed without saved limits.
+
+The app uses completed SPXW vertical fills expiring on the current Eastern date in the linked account. One opening order counts once regardless of quantity. When flat, the remaining budget is the configured loss budget less any net realized loss before fees. Realized gains never increase it. New entries and opening replacements must fit the entire maximum loss of all spreads in that budget and the ticket cap. Missing or inconsistent fills can block entries. Other products, fees and overnight exposure are outside this calculation. This entry check cannot guarantee a maximum account loss.
+
+Pause new entries blocks subsequent entries and opening replacements. It does not stop a request already in flight, cancel working orders, liquidate positions or disarm previously authorized exits. The cancellation and close shortcuts open the existing confirmation controls. To resume, type RESUME in Daily limits and save.
+
+### Live ticket
+
+Live → New SPXW credit spread uses 1–30 spreads of the same vertical, one DAY net-credit limit, and a loss cap before fees. Set the short strike manually or use absolute delta in percentage points. Review refreshes the account and quotes. Review alone sends no order. A funded, flat account with no detected working orders can proceed by typing the displayed confirmation and clicking Send real order. Reviews expire 15 seconds after the older quote. One live operation may be outstanding. New attempts require a reconciled account. The app never automatically resends an order. The weekday time check does not model holidays or early closes. Account snapshots and recent orders cannot guarantee eligibility or exclude older orders.
+
+Minimum credit is the minimum acceptable opening premium per spread in points, before fees. The natural price uses the short bid minus the long ask. Both shortcuts round up to the next 0.05 increment if needed.
+
+### Live positions
+
+One confirmed same-day SPXW vertical gets a Live panel with a quote-based closing debit, estimated gross P&L and premium captured. Quotes refresh about every ten seconds while visible. Refresh the account after any external trades. The natural debit is the short ask less the long bid. Use natural rounds the debit limit up to the next nickel if necessary.
+
+Close spread requires a typed confirmation matching the account suffix and maximum debit. A submitted close ends automatic exits even if unfilled. Use Update exits to change an active plan without disarming first. The old plan remains active until the replacement passes validation. Monitor status follows the submitted order ID every five seconds while running. An acknowledgement alone does not establish a fill. If canceled, rejected, unconfirmed or interrupted by quitting, verify exposure directly at Schwab.
+
+### Live order management
+
+The local Keychain journal records one outstanding operation before submission and stores authorized exit settings. Only one app process may manage orders on the Mac. Reopening the app checks the journal against Schwab. A verified matching position can resume previously authorized same-day exits and submit a closing order without another prompt. No monitoring runs while the app is closed. Check the status banner after restarting and use Refresh account to retry a failed read.
+
+Replace limit is available for a tracked, unfilled, editable working vertical. The typed confirmation includes the original ID and new price. Only the limit changes. Entry replacements preserve the original loss cap. Schwab may fill the original before processing the replacement. The app requires the original to show replaced without execution and tracks the new ID. Working partial entries block exits until the remainder fills or cancellation is confirmed. After cancellation, a verified matching pair can use previously authorized exits for the final filled quantity at its weighted average credit. Partial closes, ambiguous executions and unresolved responses block further submissions. Confirm exposure and handle any residual legs at Schwab. Missing acknowledgements can be matched only to a unique recent order with matching details. Such matches do not automatically arm exits. An unresolved DAY order can remain locked until a later day with a confirmed flat account.
+
+Refresh Live to see eligible standalone orders flagged cancelable by Schwab. Type the displayed confirmation and request cancellation. Fills can race cancellation. Check the final status and any partial fills at Schwab.
+
+Manual exits are the default. The ticket prefills the midpoint rounded up to a nickel and previews gross profit, loss and maximum return on risk. Choose a capture percentage and stop multiple before review to authorize one local closing limit. The app checks the acknowledged order ID for a fill every five seconds while running. It requires matching positions, order ID, legs and actual fill credit before arming. Missing order IDs, unverified fills or account errors can leave the position unmanaged. The stop limit equals the stop trigger rounded up to a nickel. The target rounds down. Estimated P&L during monitoring uses the natural closing debit before fees. Stopping fill monitoring does not cancel the entry.
+
+Alternatively, after a fill, refresh and separately arm one confirmed same-day SPXW vertical. Closings use the full confirmed quantity. The app requires exactly two matching position legs and a unique filled order with leg execution prices. Existing working orders or incomplete order data block arming. The target uses gross premium captured, rounded down to a nickel debit. The stop uses a multiple of the actual entry credit rounded up to a nickel. Check the maximum stop debit before arming. For a 0.70 credit at 50% and 2×, the trigger levels are 0.35 and 1.40.
+
+Monitoring runs locally across tabs. Keep the Mac awake and the app running. It samples short ask minus long bid about every ten seconds plus request time. Missing, delayed, zero-bid or stale quotes can prevent detection. After a trigger, the app rechecks the account, position and quote before attempting one DAY net-debit limit. A stop can be skipped between samples or remain unfilled beyond the cap. Neither a submission acknowledgement nor the displayed loss at the limit guarantees a fill. Confirm fills directly at Schwab. A submitted close ends the plan even if the order is later canceled. Disarming does not cancel submitted orders. Quitting pauses monitoring until restart. Session end, sign-in changes or failed account checks can end monitoring. Do not manage the same position concurrently elsewhere.
 
 ## Run on macOS
 
@@ -26,7 +72,7 @@ The static interface is embedded at build time. Run the interface test separatel
 
 ## Try a spread
 
-Open **Practice** and start with the synthetic 6800/6780 bull put at a $1.00 credit. One spread shows $100 maximum gain and $1,900 maximum loss before fees. Change quantity to two to exceed both sample caps. Change the scenario to mixed roots to see the preview clear.
+Open **Practice** and start with the synthetic 6800/6790 bull put at a $1.00 credit. One spread shows $100 maximum gain and $900 maximum loss before fees. Change quantity to four to exceed both sample caps. Change the scenario to mixed roots to see the preview clear.
 
 The offline practice session is fixed at December 16, 2026. The scenario selector simulates invalid contracts and closed hours. It does not validate real exchange calendars, listings, roots or settlement metadata. The nickel grid and 20-spread ceiling are simulator assumptions. Fees are a flat amount per spread. Open risk is manual. These ticket inputs reset on reload. Paper positions are saved separately.
 
@@ -60,7 +106,7 @@ The default simulator needs no credentials. Use your own approved Schwab market-
 
 On other platforms only the developer-provided THINKANDWIN_MARKET_TOKEN process variable is supported. Native sign-in is macOS-only. The callback and provider-specific fields still need verification with an approved app.
 
-On the **Paper desk**, click **Fetch snapshot**. Each click requests the current Eastern date from the fixed Schwab market-data chains endpoint. There are no account or broker order calls. Optional polling is described below. The Rust command returns only normalized quotes to the webview. The simulator remains synthetic and cannot submit orders.
+On the **Paper desk**, click **Fetch snapshot**. Each click requests the current Eastern date from the fixed Schwab market-data chains endpoint. The snapshot command only requests market data. Optional polling is described below. The Rust command returns only normalized quotes to the webview. The simulator remains synthetic and cannot submit orders.
 
 The parser expects explicit undelayed status, PM settlement, standard whole-point SPXW strikes, matching OCC dates, zero DTE and recent millisecond quote timestamps. It omits zero bids and expires rows after 60 seconds. This is a display filter, not an execution-quality check. The response shape has only been tested against synthetic fixtures. A missing field may cause a valid quote to be omitted.
 

@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+test('exit and cancellation confirmations are separate, reset on edit, and submit once',async()=>{
+  const fields={},calls=[];
+  class Element {
+    constructor(tag,value){this.tag=tag;this.children=[];this.value=value??'';}
+    append(...items){
+      this.children.push(...items);
+      if(this.tag==='select'&&this.children.length===1)this.value=items[0].value;
+    }
+    replaceChildren(){this.children=[];}
+  }
+  const el=id=>fields[id]??=new Element('div');
+  const invoke=async(name,args)=>{
+    if(name==='monitor_status')return {armed:false,message:''};
+    calls.push([name,args]);return 'Confirmed';
+  };
+  const window={__TAURI__:{core:{invoke}},loadPortfolio:async()=>{}};
+  runInNewContext(readFileSync('ui/manage.js','utf8'),{el,window,document:{createElement:t=>new Element(t)},Option:Element,clearTimeout(){},dollars:String});
+  const order={id:'1001',legs:'SELL_TO_OPEN 1 XYZ',kind:'LIMIT',status:'WORKING'};
+  const fill={short:'short',long:'long',credit:70,width:2000};
+  window.manageOrders({management:{cancel:[order],fill},suffix:'1234',positions:[{},{}]});
+  const [box]=el('exitPanel').children;
+  const [,,grid,summary,label,arm]=box.children;
+  assert.match(summary.textContent,/0.35.*1.40/);
+  const [code]=label.children;
+  code.value='ARM 1234';code.oninput();
+  assert.equal(arm.disabled,false);
+  const cap=grid.children[2].children[0];
+  cap.value='1.50';cap.oninput();
+  assert.equal(arm.disabled,true);
+  await arm.onclick();assert.equal(calls.length,0);
+  code.value='ARM 1234';code.oninput();
+  await Promise.all([arm.onclick(),arm.onclick()]);
+  assert.equal(calls.length,1);assert.equal(calls[0][0],'arm_live');assert.equal(calls[0][1].cap,150);
+  const [,,cancelLabel,cancel]=el('cancelPanel').children[0].children;
+  const [confirm]=cancelLabel.children;
+  confirm.value='CANCEL 999';confirm.oninput();await cancel.onclick();
+  assert.equal(calls.length,1);
+  confirm.value='CANCEL 1001';confirm.oninput();await Promise.all([cancel.onclick(),cancel.onclick()]);
+  assert.equal(calls.length,2);assert.equal(calls[1][0],'cancel_live');
+  window.manageOrders();assert.equal(el('cancelPanel').children.length,0);
+});
+test('replace limit is limited to tracked working orders and binds confirmation to the price',async()=>{
+  const nodes={},calls=[];
+  const node=()=>({children:[],append(...v){this.children.push(...v);},replaceChildren(){this.children=[];}});
+  const el=id=>nodes[id]??=node();
+  const invoke=async(cmd,args)=>{
+    if(cmd==='monitor_status')return {armed:false,busy:false};
+    calls.push({cmd,args});return 'Acknowledged';
+  };
+  const window={__TAURI__:{core:{invoke}},loadPortfolio:async()=>{}};
+  runInNewContext(readFileSync('ui/manage.js','utf8'),{el,window,document:{createElement:node},clearTimeout(){}});
+  const order={id:'101',editable:true,status:'WORKING',kind:'NET_CREDIT',price:'0.7',legs:'mock'};
+  const data={suffix:'1234',complete:true,positions:[],management:{tracked:'99',cancel:[order]}};
+  window.manageOrders(data);
+  assert.equal(el('cancelPanel').children.length,1);
+  data.management.tracked='101';window.manageOrders(data);
+  const [,,,price,,code,send]=el('cancelPanel').children[1].children;
+  price.value='0.66';price.oninput();
+  code.value='REPLACE 101 0.66';code.oninput();assert.equal(send.disabled,true);
+  price.value='0.65';price.oninput();assert.equal(code.value,'');
+  code.value='REPLACE 101 0.65';code.oninput();assert.equal(send.disabled,false);
+  await Promise.all([send.onclick(),send.onclick()]);
+  assert.equal(calls.length,1);assert.equal(calls[0].cmd,'replace_live');
+  assert.equal(calls[0].args.limit,65);
+  order.status='PARTIALLY_FILLED';window.manageOrders(data);
+  assert.equal(el('cancelPanel').children.length,1);
+});
+test('startup requests recovery once and does not send a broker write',async()=>{
+  const nodes={},calls=[];
+  const el=id=>nodes[id]??={};
+  const window={__TAURI__:{core:{invoke:async name=>{
+    calls.push(name);
+    if(name==='monitor_status')return {message:'Restored',armed:true,key:'plan'};
+  }}}};
+  runInNewContext(readFileSync('ui/manage.js','utf8'),{el,window,document:{addEventListener(){}},clearTimeout(){},setTimeout(){}});
+  await new Promise(setImmediate);
+  assert.deepEqual(calls,['restore_orders','monitor_status']);
+  assert.equal(el('exitState').textContent,'Restored');
+  assert.equal(el('disarmLive').hidden,false);
+  const main=readFileSync('src-tauri/src/main.rs','utf8');
+  for(const cmd of ['restore_orders','replace_live'])assert.ok(main.includes('auth::manage::recovery::'+cmd));
+});

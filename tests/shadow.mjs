@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const read=k=>readFileSync('ui/'+k+'.js','utf8');
+const source=read('shadow');
+const ctx={dollars:n=>String(n)};
+runInNewContext(read('costs')+'\n'+source.split('(() => {')[0],ctx);
+const order=()=>({short:'S',long:'L',st:0,lt:0,width:100000,qty:30,batch:5,limit:7000,mid:7500,phase:'Working',gross:0,filled:0,closed:0,paid:0,slip:0,take:60,stop:2});
+const tick=(o,t,credit=7000,debit=8000)=>ctx.shadowTick(o,{shortId:'S',longId:'L',shortTime:t,longTime:t,width:o.width,credit,debit});
+test('30 spreads, weighted credit, quote replay, stop gap and partial close',()=>{
+  const o=order();
+  tick(o,1);tick(o,1);assert.equal(o.filled,5);
+  for(let t=2;t<=6;t++)tick(o,t,7600);
+  assert.equal(o.gross,225000);assert.equal(o.phase,'Open');
+  assert.equal(ctx.shadowLevels(o).target,3000);
+  tick(o,7,15100,16000);assert.equal(o.phase,'Closing');
+  tick(o,8,15100,16000);assert.equal(o.closed,0);
+  tick(o,9,14000,15000);assert.equal(o.closed,5);
+  for(let t=10;t<17;t++)tick(o,t,14000,15000);
+  assert.equal(o.phase,'Closed');assert.equal(o.paid,450000);
+});
+test('target rounds down and fee is charged four times',()=>{
+  const o=order();o.qty=1;tick(o,1);tick(o,2,2000,2500);
+  assert.equal(o.maxDebit,2500);assert.equal(o.closed,0);
+  tick(o,3,2000,2500);assert.equal(o.closed,1);
+  assert.match(ctx.costPreview({credit:7000,debit:8000},7000,30,60,65),/7800 .*127200 .*15000/);
+  assert.throws(()=>ctx.contractCost('-1'));
+});
+test('Shadow review, partial cancel, tab pause, resume and close use quote IPC alone',async()=>{
+  let now=Date.UTC(2026,11,16,16),raw=null,callback,price=1;
+  const fields={},el=id=>fields[id]??={value:''},calls=[];
+  for(const [k,v] of Object.entries({Side:'P',Width:10,Qty:30,Strike:6900,Batch:5,Cap:30000,Fee:'0.65',Take:60,Stop:2}))el('sh'+k).value=String(v);
+  const window={__TAURI__:{core:{invoke:async cmd=>{
+    calls.push(cmd);now+=1000;
+    return {date:'2026-12-16',quotes:[6900,6890].map((strike,i)=>({strike,side:'P',symbol:'SPXW  261216P0'+strike+'000',bid:i?.25:price,ask:i?.30:price+.05,time:now}))};
+  }}}};
+  runInNewContext([read('book'),read('costs'),source].join('\n'),{el,window,Date:class extends Date{static now(){return now;}},dollars:String,
+    localStorage:{getItem:()=>raw,setItem:(_,v)=>raw=v},setTimeout:(fn,ms)=>{if(ms===10000)callback=fn;return fn;},clearTimeout:fn=>{if(callback===fn)callback=null;}});
+  window.showShadow(true);
+  await el('shFetch').onclick();assert.equal(el('shSubmit').hidden,false);
+  el('shSubmit').onclick();await new Promise(setImmediate);
+  const state=()=>JSON.parse(raw).order;
+  assert.equal(state().filled,5);
+  el('shCancel').onclick();await new Promise(setImmediate);assert.equal(state().phase,'Open');
+  window.showShadow(false);assert.equal(callback,null);
+  price=.45;window.showShadow(true);await new Promise(setImmediate);
+  assert.equal(state().phase,'Closing');await callback();
+  assert.equal(state().closed,5);assert.equal(state().phase,'Closed');
+  assert.deepEqual([...new Set(calls)],['schwab_snapshot']);
+});

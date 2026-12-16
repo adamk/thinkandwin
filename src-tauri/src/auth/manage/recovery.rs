@@ -1,0 +1,863 @@
+// One durable outstanding operation per app. Never replay a write on recovery.
+use super::*;
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{File, OpenOptions},
+    os::unix::fs::OpenOptionsExt,
+    sync::OnceLock,
+};
+const STORAGE: &str = "Order journal unavailable. Keep live actions paused and verify at Schwab.";
+const PENDING: &str = "Unresolved order. Reconcile with Schwab before another submission.";
+const PARTIAL: &str =
+    "Partial or inconsistent execution. No new orders or exits. Check both legs at Schwab.";
+static OWNER: OnceLock<File> = OnceLock::new();
+fn owner() -> Result<(), String> {
+    if OWNER.get().is_some() {
+        return Ok(());
+    }
+    let dir = std::path::PathBuf::from(std::env::var_os("HOME").ok_or(STORAGE)?)
+        .join("Library/Application Support/app.thinkandwin.desktop");
+    std::fs::create_dir_all(&dir).map_err(|_| STORAGE)?;
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(dir.join("live.lock"))
+        .map_err(|_| STORAGE)?;
+    file.try_lock()
+        .map_err(|_| "Live management is locked by another instance. Use one window.")?;
+    OWNER.set(file).map_err(|_| STORAGE.into())
+}
+#[derive(Serialize, Deserialize, Clone)]
+pub(in crate::auth) struct Order {
+    base: String,
+    day: String,
+    payload: V,
+    fill: Option<V>,
+    exits: Option<Rules>,
+    cap: u64,
+    id: Option<u64>,
+    previous: Option<u64>,
+    started: i64,
+}
+#[derive(Serialize, Deserialize)]
+enum Journal {
+    Order(Order),
+    Armed(Plan),
+}
+fn read() -> Result<Option<Journal>, String> {
+    owner()?;
+    match crate::auth::account_entry("live-journal-v1")?.get_password() {
+        Ok(raw) => serde_json::from_str(&raw)
+            .map(Some)
+            .map_err(|_| STORAGE.into()),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(_) => Err(STORAGE.into()),
+    }
+}
+fn write(j: Journal) -> Result<(), String> {
+    owner()?;
+    let raw = serde_json::to_string(&j).map_err(|_| STORAGE)?;
+    let item = crate::auth::account_entry("live-journal-v1")?;
+    item.set_password(&raw).map_err(|_| STORAGE)?;
+    if item.get_password().map_err(|_| STORAGE)? != raw {
+        return Err(STORAGE.into());
+    }
+    Ok(())
+}
+fn clear() -> Result<(), String> {
+    owner()?;
+    crate::auth::delete_account_item("live-journal-v1")
+}
+pub(in crate::auth) fn empty() -> Result<(), String> {
+    if read()?.is_some() {
+        return Err(PENDING.into());
+    }
+    Ok(())
+}
+pub(super) fn save_plan(p: &Plan, key: Option<&str>) -> Result<(), String> {
+    match (read()?, key) {
+        (None, None) => {}
+        (Some(Journal::Armed(old)), Some(k)) if old.key == k => {}
+        _ => return Err(PENDING.into()),
+    }
+    write(Journal::Armed(p.clone()))
+}
+pub(super) fn remove_plan(p: &Plan) -> Result<(), String> {
+    if matches!(read()?,Some(Journal::Armed(old)) if old.key==p.key) {
+        clear()?
+    }
+    Ok(())
+}
+pub(super) fn disarm() -> Result<(), String> {
+    match read()? {
+        Some(Journal::Order(mut o)) => {
+            o.exits = None;
+            write(Journal::Order(o))
+        }
+        Some(Journal::Armed(_)) => clear(),
+        None => Ok(()),
+    }
+}
+impl Order {
+    fn new(base: String, payload: V, fill: Option<V>, exits: Option<Rules>, cap: u64) -> Self {
+        Self {
+            day: today(),
+            base,
+            payload,
+            fill,
+            exits,
+            cap,
+            id: None,
+            previous: None,
+            started: Utc::now().timestamp(),
+        }
+    }
+    fn quantity(&self) -> u64 {
+        self.payload["orderLegCollection"][0]["quantity"]
+            .as_u64()
+            .unwrap_or(0)
+    }
+    fn price(&self) -> Option<i64> {
+        let v = self.payload["price"].as_str()?.parse::<f64>().ok()?;
+        cents(&json!(v))
+    }
+    fn matches(&self, o: &V) -> bool {
+        let Some(legs) = o["orderLegCollection"].as_array() else {
+            return false;
+        };
+        let Some(expected) = self.payload["orderLegCollection"].as_array() else {
+            return false;
+        };
+        single(o)
+            && o["orderType"] == self.payload["orderType"]
+            && o["duration"] == "DAY"
+            && o["complexOrderStrategyType"] == "VERTICAL"
+            && self.price().is_some()
+            && cents(&o["price"]) == self.price()
+            && legs.len() == 2
+            && expected.len() == 2
+            && expected.iter().all(|l| {
+                legs.iter().any(|r| {
+                    r["instruction"] == l["instruction"]
+                        && r["quantity"].as_f64() == l["quantity"].as_f64()
+                        && (1..=30).contains(&self.quantity())
+                        && r["instrument"]["symbol"] == l["instrument"]["symbol"]
+                        && r["instrument"]["assetType"] == "OPTION"
+                })
+            })
+    }
+}
+pub(in crate::auth) fn entry(
+    base: String,
+    payload: V,
+    exits: Option<Rules>,
+    cap: u64,
+) -> Result<Order, String> {
+    empty()?;
+    let o = Order::new(base, payload, None, exits, cap);
+    write(Journal::Order(o.clone()))?;
+    Ok(o)
+}
+pub(super) fn closing_order(
+    base: &str,
+    payload: &V,
+    fill: &V,
+    key: Option<&str>,
+) -> Result<Order, String> {
+    match (read()?, key) {
+        (None, None) => {}
+        (Some(Journal::Armed(old)), Some(k))
+            if old.key == k && old.fill == *fill && old.base == base => {}
+        _ => return Err(PENDING.into()),
+    }
+    let o = Order::new(base.into(), payload.clone(), Some(fill.clone()), None, 0);
+    write(Journal::Order(o.clone()))?;
+    Ok(o)
+}
+fn message(text: String) {
+    STATE.lock().unwrap().message = text;
+}
+pub(in crate::auth) fn acknowledge(
+    mut order: Order,
+    response: Result<reqwest::Response, reqwest::Error>,
+) -> Result<String, String> {
+    let id = response
+        .ok()
+        .filter(|r| r.status().as_u16() == 201)
+        .and_then(|r| {
+            r.headers()
+                .get(reqwest::header::LOCATION)?
+                .to_str()
+                .ok()?
+                .trim_end_matches('/')
+                .rsplit('/')
+                .next()?
+                .parse::<u64>()
+                .ok()
+        });
+    pending(&order);
+    let Some(id) = id.filter(|i| *i > 0 && Some(*i) != order.previous) else {
+        message(UNKNOWN.into());
+        start();
+        return Err(UNKNOWN.into());
+    };
+    order.id = Some(id);
+    write(Journal::Order(order))?;
+    let text = format!("Order #{id} acknowledged · Fill unconfirmed");
+    message(text.clone());
+    start();
+    Ok(text)
+}
+use std::sync::atomic::{AtomicBool, Ordering};
+fn pending(o: &Order) {
+    let mut s = STATE.lock().unwrap();
+    s.busy = o.fill.is_some();
+    s.attempted = s.busy;
+    s.waiting = !s.busy && o.exits.is_some();
+    s.message = "Reconciling latest order. No new submissions.".into();
+}
+pub(super) fn running() -> bool {
+    RUNNING.load(Ordering::SeqCst)
+}
+static RUNNING: AtomicBool = AtomicBool::new(false);
+fn start() {
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    tauri::async_runtime::spawn(async {
+        let mut retries = 0;
+        loop {
+            let guard = ACCOUNT_SESSION.lock().await;
+            let keep = match reconcile().await {
+                Ok(keep) => {
+                    retries = 0;
+                    keep
+                }
+                Err(e) => {
+                    message(format!("{e} Check Schwab. Refresh Live to reconcile."));
+                    retries += 1;
+                    retries < 3
+                }
+            };
+            if !keep {
+                RUNNING.store(false, Ordering::SeqCst);
+                return;
+            }
+            drop(guard);
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    });
+}
+#[tauri::command]
+pub async fn restore_orders() -> Result<(), String> {
+    let _guard = ACCOUNT_SESSION.lock().await;
+    if !running() && STATE.lock().unwrap().plan.is_none() {
+        if let Some(j) = read()? {
+            match j {
+                Journal::Order(o) => pending(&o),
+                Journal::Armed(_) => message("Checking saved exits against Schwab…".into()),
+            }
+            start()
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, PartialEq)]
+enum Phase {
+    Pending,
+    Partial,
+    Filled,
+    NoFill,
+    Unknown,
+}
+fn phase(o: &V) -> Phase {
+    let status = o["status"].as_str().unwrap_or("");
+    let filled = o["filledQuantity"].as_f64();
+    let executions = o["orderActivityCollection"].as_array().is_some_and(|rows| {
+        rows.iter()
+            .any(|r| r["executionLegs"].as_array().is_some_and(|v| !v.is_empty()))
+    });
+    if status == "FILLED"
+        && filled.is_some()
+        && filled == o["orderLegCollection"][0]["quantity"].as_f64()
+        && filled == o["orderLegCollection"][1]["quantity"].as_f64()
+        && filled.unwrap_or_default() > 0.
+    {
+        return Phase::Filled;
+    }
+    if status == "PARTIALLY_FILLED" || executions || filled.is_some_and(|v| v > 0.) {
+        return Phase::Partial;
+    }
+    if filled != Some(0.) {
+        return Phase::Unknown;
+    }
+    match status {
+        "CANCELED" | "EXPIRED" | "REJECTED" => Phase::NoFill,
+        "ACCEPTED"
+        | "QUEUED"
+        | "WORKING"
+        | "PENDING_ACTIVATION"
+        | "PENDING_CANCEL"
+        | "PENDING_REPLACE"
+        | "AWAITING_CONDITION"
+        | "PENDING_ACKNOWLEDGEMENT"
+        | "AWAITING_PARENT_ORDER"
+        | "PENDING" => Phase::Pending,
+        _ => Phase::Unknown,
+    }
+}
+fn flat(a: &V) -> bool {
+    a["positions"].as_array().is_some_and(Vec::is_empty)
+        && a["complete"] == true
+        && a["orders"].as_array().is_some_and(|rows| {
+            rows.iter().all(|o| {
+                matches!(
+                    o["status"].as_str(),
+                    Some("CANCELED" | "FILLED" | "EXPIRED" | "REJECTED" | "REPLACED")
+                )
+            })
+        })
+}
+fn resume(mut p: Plan) -> Result<(), String> {
+    if !session() || p.fill["day"] != today() {
+        return Err("Outside session. No exits running.".into());
+    }
+    p.key = uuid::Uuid::new_v4().to_string();
+    write(Journal::Armed(p.clone()))?;
+    let mut s = STATE.lock().unwrap();
+    s.waiting = false;
+    s.busy = false;
+    s.attempted = false;
+    s.message = "Entry confirmed · Checking local exits".into();
+    s.plan = Some(p.clone());
+    drop(s);
+    tauri::async_runtime::spawn(watch(p));
+    Ok(())
+}
+fn unique_candidate(order: &Order, a: &V) -> Result<u64, String> {
+    if a["complete"] != true {
+        return Err(UNKNOWN.into());
+    }
+    let mut candidates = a["orders"]
+        .as_array()
+        .ok_or(UNKNOWN)?
+        .iter()
+        .filter_map(|r| {
+            let time = chrono::DateTime::parse_from_rfc3339(r["entered"].as_str()?)
+                .ok()?
+                .timestamp();
+            let id = r["id"].as_str()?.parse::<u64>().ok()?;
+            (Some(id) != order.previous
+                && (order.started - 2..=order.started + 90).contains(&time)
+                && r["kind"] == order.payload["orderType"]
+                && cents(&r["price"]) == order.price())
+            .then_some(id)
+        });
+    let candidate = candidates.next().ok_or(UNKNOWN)?;
+    if candidates.next().is_some() {
+        return Err(UNKNOWN.into());
+    }
+    Ok(candidate)
+}
+fn funding(a: &V, old: i64, new: i64, risk: u64) -> bool {
+    let extra = (old - new).max(0) as f64;
+    a["power"].as_f64().is_some_and(|p| p >= extra)
+        && a["equity"]
+            .as_f64()
+            .is_some_and(|e| e >= risk as f64 / 100.)
+}
+async fn reconcile() -> Result<bool, String> {
+    let Some(j) = read()? else { return Ok(false) };
+    let token = account_token().await?;
+    let (a, base) = snapshot(&token).await?;
+    let mut order = match j {
+        Journal::Armed(p) => {
+            if p.base != base {
+                return Err(CHANGED.into());
+            }
+            if flat(&a) || p.fill["day"] != today() {
+                clear()?;
+                message("Previous monitor ended. Verify positions at Schwab.".into());
+                return Ok(false);
+            }
+            if !eligible(&a, &p.fill) {
+                return Err(CHANGED.into());
+            }
+            resume(p)?;
+            return Ok(false);
+        }
+        Journal::Order(o) => o,
+    };
+    if order.base != base {
+        return Err(CHANGED.into());
+    }
+    if order.id.is_none() {
+        if order.day != today() && flat(&a) {
+            clear()?;
+            finish(
+                "Prior DAY order no longer active. Verify historical execution at Schwab.".into(),
+            );
+            return Ok(false);
+        }
+        let candidate = unique_candidate(&order, &a)?;
+        let detail =
+            crate::auth::account_get(&format!("{base}/orders/{candidate}"), &token).await?;
+        if detail["orderId"].as_u64() != Some(candidate) || !order.matches(&detail) {
+            return Err(UNKNOWN.into());
+        }
+        // A missing acknowledgement cannot establish provenance for an automatic exit.
+        order.id = Some(candidate);
+        order.exits = None;
+        write(Journal::Order(order.clone()))?;
+        pending(&order);
+    }
+    if order.day != today() && flat(&a) {
+        clear()?;
+        finish("Previous DAY order ended. Check historical fills at Schwab.".into());
+        return Ok(false);
+    }
+    let id = order.id.ok_or(UNKNOWN)?;
+    let broker = crate::auth::account_get(&format!("{base}/orders/{id}"), &token).await?;
+    if broker["orderId"].as_u64() != Some(id) || !order.matches(&broker) {
+        return Err(CHANGED.into());
+    }
+    if let Some(prev) = order.previous {
+        let prior = crate::auth::account_get(&format!("{base}/orders/{prev}"), &token).await?;
+        if prior["orderId"].as_u64() != Some(prev)
+            || prior["status"] != "REPLACED"
+            || prior["filledQuantity"].as_f64() != Some(0.)
+            || phase(&prior) == Phase::Partial
+        {
+            return Err("Original replacement status or fill unresolved.".into());
+        }
+    }
+    let status = broker["status"].as_str().unwrap_or("Unknown");
+    let label = if order.fill.is_some() {
+        "Close"
+    } else {
+        "Entry"
+    };
+    let mut text = format!("{label} #{id} · {status}");
+    let mut state = phase(&broker);
+    if state == Phase::Partial && order.fill.is_none() {
+        let f = &a["management"]["fill"];
+        let detail = a["positions"]
+            .as_array()
+            .and_then(|pos| fill(&broker, pos, &order.day));
+        if detail.as_ref() == Some(f) && f["requested"].is_number() && f["id"] == id.to_string() {
+            text.push_str(&format!(
+                " · {} of {} filled · {:.4} avg credit",
+                size(f),
+                f["requested"],
+                gross(f) as f64 / size(f) as f64 / 100.
+            ));
+            if f["working"] == true {
+                message(format!(
+                    "{text} · Cancel remaining quantity to resolve entry. Exits paused."
+                ));
+                return Ok(true);
+            }
+            if matches!(status, "CANCELED" | "EXPIRED")
+                && matches_entry(f, id, &order.payload)
+                && eligible(&a, f)
+            {
+                state = Phase::Filled;
+            }
+        }
+    }
+    match state {
+        Phase::Pending => {
+            message(text);
+            return Ok(true);
+        }
+        Phase::Partial => {
+            if matches!(status, "CANCELED" | "EXPIRED" | "REJECTED" | "REPLACED") {
+                return Err(PARTIAL.into());
+            }
+            message(format!("{text} · {PARTIAL}"));
+            return Ok(true);
+        }
+        Phase::Unknown => return Err(PENDING.into()),
+        Phase::NoFill => {
+            if !match &order.fill {
+                None => flat(&a),
+                Some(f) => eligible(&a, f) || flat(&a),
+            } {
+                return Err(CHANGED.into());
+            }
+            text.push_str(" · No fill. Local exits off.");
+        }
+        Phase::Filled => {
+            if let Some(f) = &order.fill {
+                if !flat(&a) {
+                    return Err("Close filled but account not confirmed flat.".into());
+                }
+                text = close_status(&broker, id, f).ok_or(CHANGED)?.1;
+            } else {
+                let f = &a["management"]["fill"];
+                if !eligible(&a, f)
+                    || !matches_entry(f, id, &order.payload)
+                    || broker["filledQuantity"].as_f64() != Some(size(f) as f64)
+                {
+                    return Err(
+                        "Entry filled. Matching position not confirmed. Exits inactive.".into(),
+                    );
+                }
+                if let Some(rules) = order.exits {
+                    let (target, stop) = rules.filled_levels(f)?;
+                    resume(Plan {
+                        take: rules.take,
+                        multiple: rules.multiple,
+                        base,
+                        fill: f.clone(),
+                        target,
+                        stop,
+                        cap: stop,
+                        key: String::new(),
+                    })?;
+                    return Ok(false);
+                }
+                text.push_str(" · Manual exits.");
+            }
+        }
+    }
+    clear()?;
+    finish(text);
+    Ok(false)
+}
+fn finish(text: String) {
+    let mut s = STATE.lock().unwrap();
+    s.message = text;
+    s.waiting = false;
+    s.busy = false;
+    s.attempted = false;
+}
+
+pub(super) fn check_cancel(id: u64) -> Result<(), String> {
+    if let Some(Journal::Order(o)) = read()? {
+        if o.id.is_none() && o.previous == Some(id) {
+            return Err(PENDING.into());
+        }
+    }
+    Ok(())
+}
+fn change(o: &mut Order, broker: &V, limit: i64) -> Result<(), String> {
+    let id = o.id.ok_or(PENDING)?;
+    if broker["orderId"].as_u64() != Some(id)
+        || !o.matches(broker)
+        || phase(broker) != Phase::Pending
+        || broker["status"] != "WORKING"
+        || broker["editable"] != true
+        || broker["remainingQuantity"].as_f64() != Some(o.quantity() as f64)
+        || limit <= 0
+        || limit % 5 != 0
+        || o.price() == Some(limit)
+    {
+        return Err(CHANGED.into());
+    }
+    let strike = |n: usize| {
+        o.payload["orderLegCollection"][n]["instrument"]["symbol"]
+            .as_str()?
+            .get(13..)?
+            .parse::<u32>()
+            .ok()
+    };
+    let width = i64::from(
+        strike(0)
+            .ok_or(CHANGED)?
+            .abs_diff(strike(1).ok_or(CHANGED)?),
+    ) / 10;
+    if limit >= width {
+        return Err("Limit must be below spread width.".into());
+    }
+    if o.fill.is_none() {
+        if ((width - limit) * 100) as u64 * o.quantity() > o.cap {
+            return Err("New entry exceeds the reviewed loss cap.".into());
+        }
+        if let Some(r) = &o.exits {
+            r.levels(limit, width)?;
+        }
+    }
+    o.previous = Some(id);
+    o.id = None;
+    o.started = Utc::now().timestamp();
+    o.payload["price"] = json!(format!("{}.{:02}", limit / 100, limit % 100));
+    Ok(())
+}
+#[tauri::command]
+pub async fn replace_live(
+    order: V,
+    suffix: String,
+    limit: i64,
+    confirmation: String,
+) -> Result<String, String> {
+    let _guard = ACCOUNT_SESSION.lock().await;
+    let Some(Journal::Order(mut o)) = read()? else {
+        return Err(CHANGED.into());
+    };
+    let id = o.id.ok_or(PENDING)?;
+    if order["id"] != id.to_string()
+        || confirmation != format!("REPLACE {id} {}.{:02}", limit / 100, limit % 100)
+        || !session()
+        || o.day != today()
+    {
+        return Err(CHANGED.into());
+    }
+    let token = account_token().await?;
+    let (mut a, base) = snapshot(&token).await?;
+    if base != o.base
+        || a["suffix"] != suffix
+        || !a["management"]["cancel"]
+            .as_array()
+            .is_some_and(|rows| rows.contains(&order))
+    {
+        return Err(CHANGED.into());
+    }
+    let rows = a["orders"].as_array_mut().ok_or(CHANGED)?;
+    let n = rows.len();
+    rows.retain(|r| r["id"] != id.to_string());
+    if rows.len() + 1 != n {
+        return Err(CHANGED.into());
+    }
+    let mut new_risk = None;
+    let deadline;
+    if let Some(f) = &o.fill {
+        if !eligible(&a, f) {
+            return Err(CHANGED.into());
+        }
+        let chain =
+            serde_json::to_value(crate::market::schwab_snapshot().await?).map_err(|_| QUOTES)?;
+        debit(&chain, f, Utc::now().timestamp_millis()).ok_or(QUOTES)?;
+        deadline = chain["quotes"]
+            .as_array()
+            .ok_or(QUOTES)?
+            .iter()
+            .filter(|q| q["symbol"] == f["short"] || q["symbol"] == f["long"])
+            .filter_map(|q| q["time"].as_i64())
+            .min()
+            .ok_or(QUOTES)?
+            + 15000;
+    } else {
+        if !flat(&a) {
+            return Err(CHANGED.into());
+        }
+        let legs = &o.payload["orderLegCollection"];
+        let chain =
+            serde_json::to_value(crate::market::schwab_snapshot().await?).map_err(|_| QUOTES)?;
+        let (_, risk, expires) = crate::auth::ticket::build(
+            &chain,
+            legs[0]["instrument"]["symbol"].as_str().ok_or(CHANGED)?,
+            legs[1]["instrument"]["symbol"].as_str().ok_or(CHANGED)?,
+            u64::try_from(limit).map_err(|_| CHANGED)?,
+            o.cap,
+            o.quantity(),
+            Utc::now().timestamp_millis(),
+            &Utc::now().with_timezone(&New_York).format("%F").to_string(),
+        )?;
+        new_risk = Some(risk);
+        crate::auth::limits::guard(&a, risk)?;
+        let count = o.quantity() as i64;
+        if !funding(&a, o.price().ok_or(CHANGED)? * count, limit * count, risk) {
+            return Err("Insufficient buying power or equity for replacement.".into());
+        }
+        deadline = expires;
+    }
+    if let Some(prior) = o.previous.filter(|i| *i != id) {
+        let parent = crate::auth::account_get(&format!("{base}/orders/{prior}"), &token).await?;
+        if parent["status"] != "REPLACED" || parent["filledQuantity"].as_f64() != Some(0.) {
+            return Err(PENDING.into());
+        }
+    }
+    let url = format!("{base}/orders/{id}");
+    let broker = crate::auth::account_get(&url, &token).await?;
+    change(&mut o, &broker, limit)?;
+    let http = client()?;
+    if !session() || today() != o.day || Utc::now().timestamp_millis() >= deadline {
+        return Err(CHANGED.into());
+    }
+    if let Some(risk) = new_risk {
+        crate::auth::limits::guard(&a, risk)?;
+    }
+    write(Journal::Order(o.clone()))?;
+    let result = http
+        .put(url)
+        .bearer_auth(token)
+        .json(&o.payload)
+        .send()
+        .await;
+    acknowledge(o, result)
+}
+pub(in crate::auth) fn decorate(a: &mut V, base: &str) {
+    if let Ok(Some(Journal::Order(o))) = read() {
+        if o.base == base {
+            a["management"]["tracked"] = json!(o.id.map(|id| id.to_string()));
+            a["management"]["unresolved"] = json!(o.id.is_none());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn working() -> (Order, V) {
+        let leg = |symbol: &str, instruction: &str| json!({"instruction":instruction,"quantity":1,"instrument":{"assetType":"OPTION","symbol":symbol}});
+        let payload = json!({"orderType":"NET_CREDIT","duration":"DAY","session":"NORMAL","complexOrderStrategyType":"VERTICAL","orderStrategyType":"SINGLE","price":"0.70","orderLegCollection":[leg("SPXW  261216P06890000","SELL_TO_OPEN"),leg("SPXW  261216P06870000","BUY_TO_OPEN")]});
+        let mut o = Order::new(
+            "demo".into(),
+            payload.clone(),
+            None,
+            Some(Rules {
+                take: 60,
+                multiple: 20,
+            }),
+            195000,
+        );
+        o.id = Some(42);
+        let mut b = payload;
+        b["orderId"] = json!(42);
+        b["status"] = json!("WORKING");
+        b["price"] = json!(0.70);
+        b["editable"] = json!(true);
+        b["filledQuantity"] = json!(0);
+        b["remainingQuantity"] = json!(1);
+        (o, b)
+    }
+    #[test]
+    fn every_partial_size_stays_blocked_after_journal_reload() {
+        for n in [20, 30] {
+            let (mut order, mut broker) = working();
+            order.cap = 6000000;
+            for i in 0..2 {
+                order.payload["orderLegCollection"][i]["quantity"] = json!(n);
+                broker["orderLegCollection"][i]["quantity"] = json!(n);
+            }
+            let raw = serde_json::to_string(&Journal::Order(order)).unwrap();
+            for filled in 1..n {
+                for status in ["WORKING", "PARTIALLY_FILLED", "CANCELED", "FILLED"] {
+                    let Journal::Order(mut restored) = serde_json::from_str(&raw).unwrap() else {
+                        panic!()
+                    };
+                    broker["status"] = json!(status);
+                    broker["filledQuantity"] = json!(filled);
+                    broker["remainingQuantity"] = json!(n - filled);
+                    assert!(restored.matches(&broker));
+                    assert_eq!(phase(&broker), Phase::Partial);
+                    assert!(change(&mut restored, &broker, 65).is_err());
+                    assert_eq!(restored.id, Some(42));
+                }
+            }
+            broker["status"] = json!("FILLED");
+            broker["filledQuantity"] = json!(n);
+            broker["remainingQuantity"] = json!(0);
+            assert_eq!(phase(&broker), Phase::Filled);
+        }
+    }
+    #[test]
+    fn recovery_preserves_authorization_and_replacement_is_one_shot() {
+        let (mut o, b) = working();
+        assert!(change(&mut o, &b, 45).is_err());
+        assert!(change(&mut o, &b, 71).is_err());
+        change(&mut o, &b, 65).unwrap();
+        assert_eq!(o.payload["price"], "0.65");
+        assert_eq!(o.payload["orderLegCollection"], b["orderLegCollection"]);
+        let raw = serde_json::to_string(&Journal::Order(o)).unwrap();
+        let Journal::Order(mut restored) = serde_json::from_str(&raw).unwrap() else {
+            panic!()
+        };
+        assert_eq!(restored.previous, Some(42));
+        assert_eq!(restored.id, None);
+        assert_eq!(restored.exits.as_ref().unwrap().take, 60);
+        assert!(change(&mut restored, &b, 60).is_err());
+    }
+    #[test]
+    fn reject_changed_legs_and_unresolved_executions() {
+        let (mut o, mut b) = working();
+        assert_eq!(phase(&b), Phase::Pending);
+        b["orderLegCollection"][0]["instrument"]["symbol"] = json!("different");
+        assert!(change(&mut o, &b, 60).is_err());
+        for (status, qty, want) in [
+            ("PARTIALLY_FILLED", 0., Phase::Partial),
+            ("CANCELED", 0.5, Phase::Partial),
+            ("FILLED", 1., Phase::Filled),
+            ("REPLACED", 0., Phase::Unknown),
+            ("CANCELED", 0., Phase::NoFill),
+            ("REJECTED", 0., Phase::NoFill),
+            ("PENDING_CANCEL", 0., Phase::Pending),
+        ] {
+            let (mut order, mut row) = working();
+            row["status"] = json!(status);
+            row["filledQuantity"] = json!(qty);
+            assert_eq!(phase(&row), want);
+            assert!(change(&mut order, &row, 65).is_err());
+        }
+        let (_, mut row) = working();
+        row["orderActivityCollection"] = json!([{"executionLegs":[{"quantity":1}]}]);
+        assert_eq!(phase(&row), Phase::Partial);
+    }
+    #[test]
+    fn flat_requires_complete_orders_and_positions() {
+        let mut a = json!({"positions":[],"complete":true,"orders":[{"status":"CANCELED"}]});
+        assert!(flat(&a));
+        a["complete"] = json!(false);
+        assert!(!flat(&a));
+        a["complete"] = json!(true);
+        a["orders"][0]["status"] = json!("WORKING");
+        assert!(!flat(&a));
+        a["orders"] = json!([]);
+        a["positions"] = json!([{}]);
+        assert!(!flat(&a));
+    }
+    #[test]
+    fn replacement_preserves_thirty_spreads_and_cap() {
+        let (mut o, mut b) = working();
+        for i in 0..2 {
+            o.payload["orderLegCollection"][i]["quantity"] = json!(30);
+            b["orderLegCollection"][i]["quantity"] = json!(30);
+        }
+        b["remainingQuantity"] = json!(30);
+        o.cap = 5790000;
+        assert!(change(&mut o, &b, 65).is_err());
+        change(&mut o, &b, 75).unwrap();
+        assert_eq!(o.quantity(), 30);
+    }
+    #[test]
+    fn replacement_requires_incremental_funds() {
+        let a = json!({"power":5,"equity":2000});
+        assert!(funding(&a, 70, 65, 193500));
+        assert!(!funding(&a, 70, 60, 194000));
+        assert!(!funding(&a, 70, 75, 201000));
+    }
+    #[test]
+    fn missing_ack_needs_unique_recent_complete_match() {
+        let (mut order, _) = working();
+        order.id = None;
+        order.started = 1700000000;
+        let row =
+            json!({"id":"99","entered":"2023-11-14T22:13:20Z","kind":"NET_CREDIT","price":0.70});
+        let mut a = json!({"complete":true,"orders":[row.clone()]});
+        assert_eq!(unique_candidate(&order, &a).unwrap(), 99);
+        a["orders"].as_array_mut().unwrap().push(row);
+        assert!(unique_candidate(&order, &a).is_err());
+        a["orders"].as_array_mut().unwrap().pop();
+        a["complete"] = json!(false);
+        assert!(unique_candidate(&order, &a).is_err());
+        a["complete"] = json!(true);
+        order.started += 300;
+        assert!(unique_candidate(&order, &a).is_err());
+    }
+    #[test]
+    fn closing_limit_replacement_is_debit_only() {
+        let (mut o, mut b) = working();
+        let f = json!({"short":"SPXW  261216P06890000","long":"SPXW  261216P06870000"});
+        o.payload = close_payload(&f, 70);
+        o.fill = Some(f);
+        b["orderLegCollection"] = o.payload["orderLegCollection"].clone();
+        b["orderType"] = json!("NET_DEBIT");
+        change(&mut o, &b, 80).unwrap();
+        assert_eq!(o.payload["orderType"], "NET_DEBIT");
+        assert_eq!(o.payload["price"], "0.80");
+    }
+}

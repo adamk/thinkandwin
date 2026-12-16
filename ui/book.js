@@ -97,7 +97,7 @@ function createBook(storage, key = 'thinkandwin.paper.v1') {
       if (risk > cap) throw Error('Paper risk exceeds the selected cap.');
       let target = 0, stop = 0;
       if (rules) {
-        if (![25,50,75].includes(rules.take) || ![1.5,2,3].includes(rules.multiple))
+        if (!Number.isInteger(rules.take) || rules.take<1 || rules.take>99 || ![1.5,2,3].includes(rules.multiple))
           throw Error('Invalid paper exit settings.');
         target = Math.floor(pair.credit * (100-rules.take) / 100);
         stop = pair.credit * rules.multiple;

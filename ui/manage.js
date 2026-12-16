@@ -1,0 +1,162 @@
+'use strict';
+(() => {
+  const call=(cmd,args)=>window.__TAURI__.core.invoke(cmd,args);
+  const receipt=el('liveReceipt'), bar=el('exitBar'), state=el('exitState'), stop=el('disarmLive');
+  const pts=n=>(n/100).toFixed(2);
+  const node=(tag,text='')=>{const n=document.createElement(tag);n.textContent=text;return n;};
+  let snapshot,monitor={};
+  let poll,busy=false,epoch=0,active=false;
+  async function sync(){
+    const request=++epoch;
+    clearTimeout(poll);
+    try{
+      const status=await call('monitor_status');
+      if(request!==epoch)return;
+      const reload=(status.tracking&&status.message?.includes('of ')&&monitor.message!==status.message)||(monitor.tracking&&!status.tracking)||(monitor.waiting&&!status.waiting)||(monitor.busy&&!status.busy)||(!monitor.attempted&&status.attempted);
+      const changed=monitor.key!==status.key;
+      monitor=status;
+      active=status.armed||status.busy||status.tracking;
+      bar.hidden=!status.message;
+      state.textContent=status.message;
+      stop.hidden=!status.armed;
+      stop.textContent=status.waiting?'Remove automatic exits · Keep order':'Disarm exits';
+      el('exitPanel').hidden=!!(status.waiting||status.busy||status.attempted);
+      if(reload&&!el('portfolio').hidden)window.loadPortfolio();
+      else if(changed&&snapshot)window.manageOrders(snapshot);
+    }catch{
+      if(active){bar.hidden=false;state.textContent='Monitor status unavailable. Check Schwab immediately.';}
+    }
+    if(active&&request===epoch)poll=setTimeout(sync,2000);
+  }
+  stop.onclick=async()=>{
+    stop.disabled=true;
+    try{await call('disarm_live');}catch{state.textContent='Disarm unconfirmed. Check Schwab.';}
+    stop.disabled=false;
+    await sync();
+  };
+  function authorize(box,phrase,title,command,params){
+    const label=node('label','Type '+phrase+' to confirm');
+    const input=node('input'),button=node('button',title);
+    input.autocomplete='off';input.spellcheck=false;
+    label.append(input);button.disabled=true;
+    input.oninput=()=>{button.disabled=input.value!==phrase;};
+    button.onclick=async()=>{
+      if(busy||input.value!==phrase||button.disabled)return;
+      const args=params();
+      if(!args)return;
+      button.disabled=busy=true;
+      input.value='';
+      receipt.textContent='Rechecking with Schwab…';
+      try{
+        const result=await call(command,{...args,confirmation:phrase});
+        receipt.textContent=result||'';
+        if(command==='arm_live')active=true;
+      }catch(e){receipt.textContent=typeof e==='string'?e:'Action unconfirmed. Check Schwab before retrying.';}
+      finally{
+        busy=false;
+        await sync();
+        if(['cancel_live','replace_live'].includes(command)&&!el('portfolio').hidden)await window.loadPortfolio();
+      }
+    };
+    box.append(label,button);
+    return ()=>{input.value='';button.disabled=true;};
+  }
+  function select(box,title,options){
+    const label=node('label',title),s=node('select');
+    for(const [v,t] of options)s.append(new Option(t,v));
+    label.append(s);box.append(label);return s;
+  }
+  window.manageOrders=data=>{
+    const cancels=el('cancelPanel'),exits=el('exitPanel');
+    snapshot=data;
+    window.renderPosition?.(data,monitor);
+    window.riskActions?.(data,monitor);
+    cancels.replaceChildren();exits.replaceChildren();
+    if(!data?.management)return;
+    if(data.management.unresolved)cancels.append(node('p','Order acknowledgement missing. Further submissions blocked. Check Schwab before refreshing.'));
+    const {suffix,management:{fill,cancel}}=data;
+    for(const order of cancel){
+      const box=node('details');
+      box.append(node('summary',(order.remaining?'Cancel remaining '+order.remaining+' · #':'Cancel order #')+order.id+' · '+order.legs),
+        node('p','Account •••• '+suffix+' · '+order.status+' · '+order.kind+' '+(order.price??'')+
+        ' · Remaining '+(order.remaining??'—')+'. A fill can occur before cancellation.'));
+      authorize(box,'CANCEL '+order.id,'Request cancellation','cancel_live',()=>({order,suffix}));
+      cancels.append(box);
+      if(data.management.tracked===order.id&&order.editable&&order.status==='WORKING'&&data.complete){
+        const edit=node('details'),label=node('label',order.kind==='NET_CREDIT'?'New minimum credit (pts)':'New maximum debit (pts)');
+        const amount=node('input'),prompt=node('label'),code=node('input'),send=node('button','Replace real order');
+        amount.type='number';amount.min='0.05';amount.step='0.05';
+        code.autocomplete='off';
+        edit.append(node('summary','Replace limit · #'+order.id+' · '+order.price+' pts'),node('p','Schwab •••• '+suffix+' · '+order.legs+' · DAY. The original may fill first.'),label,amount,prompt,code,send);
+        const check=()=>{
+          const x=Number(amount.value),limit=Math.round(x*100);
+          const valid=Number.isSafeInteger(limit)&&limit>0&&limit%5===0&&Math.abs(x*100-limit)<1e-6&&x!==Number(order.price);
+          const phrase='REPLACE '+order.id+' '+pts(limit);
+          prompt.textContent=valid?'Type '+phrase+' to confirm a '+(order.kind==='NET_CREDIT'?'credit':'debit')+' of $'+limit+' per spread before fees.':'Enter a different price in 0.05 steps.';
+          send.disabled=!valid||code.value!==phrase;
+          return limit;
+        };
+        amount.oninput=()=>{code.value='';check();};
+        code.oninput=check;check();
+        send.onclick=async()=>{
+          const limit=check();
+          if(busy||send.disabled||snapshot!==data)return;
+          const confirmation=code.value;
+          code.value='';busy=send.disabled=amount.disabled=code.disabled=true;
+          receipt.textContent='Rechecking order before replacement…';
+          try{receipt.textContent=await call('replace_live',{order,suffix,limit,confirmation});}
+          catch(e){receipt.textContent=typeof e==='string'?e:'Replacement unconfirmed. Verify at Schwab.';}
+          finally{
+            busy=false;
+            await sync();
+            if(!el('portfolio').hidden)await window.loadPortfolio();
+          }
+        };
+        cancels.append(edit);
+      }
+    }
+    if(fill?.working)return;
+    if(!fill){
+      if(data.positions.length)exits.append(node('small','Local exits require one matched same-day SPXW vertical with confirmed leg fills. Manage other positions at Schwab.'));
+      return;
+    }
+    if(monitor.key&&monitor.rules?.id!==fill.id)return;
+    const qty=fill.quantity??1,gross=fill.gross??fill.credit*qty;
+    const box=node('details'),grid=node('div'),summary=node('pre');
+    grid.className='ticketGrid';
+    box.append(node('summary','Automatic exits · '+fill.short+' / '+fill.long+' · '+qty+' × '+(gross/qty/100).toFixed(gross%qty?4:2)+' avg credit'),
+      node('small','Local only · Checks about every 10 seconds while awake. Missing quotes pause triggers. Quitting ends monitoring. One DAY debit limit, no retries. A triggered order may remain unfilled. Verify fills at Schwab.'),grid,summary);
+    exits.append(box);
+    const take=select(grid,'Premium captured',[[50,'50%'],[25,'25%'],[60,'60%'],[75,'75%']]);
+    window.addCaptureChoices?.(take);
+    const mult=select(grid,'Stop debit',[[20,'2× credit'],[15,'1.5× credit'],[30,'3× credit']]);
+    const label=node('label','Max stop debit (pts)'),cap=node('input');
+    cap.type='number';cap.step='0.05';cap.min='0.05';label.append(cap);grid.append(label);
+    const thresholds=()=>[Math.floor(gross*(100-Number(take.value))/(500*qty))*5,Math.ceil(gross*Number(mult.value)/(50*qty))*5];
+    function params(){
+      const [target,trigger]=thresholds(),n=Math.round(Number(cap.value)*100);
+      if(target<5||!Number.isSafeInteger(n)||Math.abs(n-Number(cap.value)*100)>1e-6||n%5||n<trigger||n>=fill.width){
+        summary.textContent='Choose a valid target and maximum debit at or above the stop, below width, in 0.05 steps.';
+        return null;
+      }
+      summary.textContent='Buy back short / sell long · '+qty+' spread(s)\nTarget ≤ '+pts(target)+' · Stop ≥ '+pts(trigger)+' · Stop limit '+pts(n)+
+        '\nAt limits before fees · Profit '+dollars((gross-target*qty)*100)+' · Loss '+dollars((n*qty-gross)*100)+' if filled';
+      return {suffix,fill,key:monitor.key??null,take:Number(take.value),multiple:Number(mult.value),cap:n};
+    }
+    const reset=authorize(box,(monitor.key?'UPDATE ':'ARM ')+suffix,monitor.key?'Update exits':'Arm real exits','arm_live',params);
+    mult.onchange=()=>{cap.value=pts(thresholds()[1]);reset();params();};
+    take.onchange=cap.oninput=()=>{reset();params();};
+    if(monitor.key){
+      take.value=String(monitor.rules.take);
+      mult.value=String(monitor.rules.multiple);
+      cap.value=pts(monitor.rules.cap);
+      params();
+    }else mult.onchange();
+  };
+  window.syncMonitor=sync;
+  window.restoreOrders=async()=>{
+    try{await call('restore_orders');await sync();}
+    catch{bar.hidden=false;stop.hidden=true;state.textContent='Live recovery unavailable. Verify orders at Schwab.';}
+  };
+  if(window.__TAURI__&&typeof document.addEventListener==='function')window.restoreOrders();
+})();

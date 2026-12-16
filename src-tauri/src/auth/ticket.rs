@@ -1,0 +1,259 @@
+use super::{account_token, portfolio::snapshot, ACCOUNT_SESSION};
+use chrono::{Datelike, Timelike, Utc};
+use chrono_tz::America::New_York;
+use serde_json::{json, Value};
+use std::time::Duration;
+use tokio::sync::Mutex;
+
+struct Review {
+    cap: u64,
+    nonce: String,
+    base: String,
+    payload: Value,
+    expires: i64,
+    risk: u64,
+    suffix: String,
+    exits: Option<super::manage::Rules>,
+}
+static REVIEW: Mutex<Option<Review>> = Mutex::const_new(None);
+const EXPIRED: &str = "Review expired. Refresh both legs and review again.";
+fn blocked(a: &Value, risk: u64) -> Option<&'static str> {
+    if !a["power"].as_f64().is_some_and(|n| n >= risk as f64 / 100.)
+        || !a["equity"]
+            .as_f64()
+            .is_some_and(|n| n >= risk as f64 / 100.)
+    {
+        return Some("Insufficient or unavailable buying power or equity.");
+    }
+    if a["complete"] != true
+        || !a["orders"].as_array().is_some_and(|rows| {
+            rows.iter().all(|o| {
+                matches!(
+                    o["status"].as_str(),
+                    Some("FILLED" | "CANCELED" | "REPLACED" | "REJECTED" | "EXPIRED")
+                )
+            })
+        })
+    {
+        return Some("Working or unconfirmed orders. Check Schwab.");
+    }
+    if !a["positions"].as_array().is_some_and(|p| p.is_empty()) {
+        return Some("First release requires a flat account.");
+    }
+    None
+}
+pub(super) fn session() -> bool {
+    let now = Utc::now().with_timezone(&New_York);
+    now.weekday().number_from_monday() <= 5
+        && (570..960).contains(&(now.hour() * 60 + now.minute()))
+}
+pub(super) fn build(
+    chain: &Value,
+    short: &str,
+    long: &str,
+    limit: u64,
+    cap: u64,
+    quantity: u64,
+    now: i64,
+    date: &str,
+) -> Result<(Value, u64, i64), String> {
+    let invalid = "Invalid 0DTE SPXW vertical.";
+    if chain["date"] != date || date.len() != 10 {
+        return Err(invalid.into());
+    }
+    let rows = chain["quotes"].as_array().ok_or(invalid)?;
+    let leg = |symbol: &str| -> Result<_, String> {
+        let mut matches = rows.iter().filter(|q| q["symbol"] == symbol);
+        let q = matches.next().ok_or(invalid)?;
+        let k = q["strike"]
+            .as_u64()
+            .filter(|v| (1..100000).contains(v))
+            .ok_or(invalid)?;
+        let side = q["side"]
+            .as_str()
+            .filter(|s| matches!(*s, "P" | "C"))
+            .ok_or(invalid)?;
+        let t = q["time"].as_i64().ok_or(invalid)?;
+        if !(now - 14999..=now).contains(&t) {
+            return Err(EXPIRED.into());
+        }
+        let bid = q["bid"].as_f64().ok_or(invalid)?;
+        let ask = q["ask"].as_f64().ok_or(invalid)?;
+        if matches.next().is_some()
+            || bid <= 0.
+            || ask < bid
+            || symbol
+                != format!(
+                    "SPXW  {}{}{:08}",
+                    date[2..].replace("-", ""),
+                    side,
+                    k * 1000
+                )
+        {
+            return Err(invalid.into());
+        }
+        Ok((k, side, t, bid, ask))
+    };
+    let (s, side, t, bid, _) = leg(short)?;
+    let (l, wing, u, _, ask) = leg(long)?;
+    if wing != side || s == l || (s > l) != (side == "P") || t.abs_diff(u) > 3000 || bid <= ask {
+        return Err(invalid.into());
+    }
+    let width = s.abs_diff(l) * 100;
+    if limit == 0 || limit % 5 != 0 || limit >= width {
+        return Err("Use a positive 0.05 increment below width.".into());
+    }
+    if !(1..=30).contains(&quantity) {
+        return Err("Choose 1–30 spreads.".into());
+    }
+    let risk = (width - limit) * 100 * quantity;
+    if risk > cap {
+        return Err("Maximum loss exceeds your cap.".into());
+    }
+    let entry = |symbol: &str, instruction: &str| json!({"instruction":instruction,"quantity":quantity,"instrument":{"symbol":symbol,"assetType":"OPTION"}});
+    Ok((
+        json!({"orderType":"NET_CREDIT","session":"NORMAL","duration":"DAY","orderStrategyType":"SINGLE","complexOrderStrategyType":"VERTICAL","price":format!("{}.{:02}",limit/100,limit%100),"orderLegCollection":[entry(short,"SELL_TO_OPEN"),entry(long,"BUY_TO_OPEN")]}),
+        risk,
+        t.min(u) + 15000,
+    ))
+}
+
+#[tauri::command]
+pub async fn review_vertical(
+    short: String,
+    long: String,
+    limit: u64,
+    cap: u64,
+    quantity: u64,
+    suffix: String,
+    exits: Option<super::manage::Rules>,
+) -> Result<Value, String> {
+    let _guard = ACCOUNT_SESSION.lock().await;
+    *REVIEW.lock().await = None;
+    let (a, base) = snapshot(&account_token().await?).await?;
+    if a["suffix"] != suffix {
+        return Err("Refresh account first.".into());
+    }
+    let chain =
+        serde_json::to_value(crate::market::schwab_snapshot().await?).map_err(|_| EXPIRED)?;
+    let now = Utc::now();
+    let (payload, risk, expires) = build(
+        &chain,
+        &short,
+        &long,
+        limit,
+        cap,
+        quantity,
+        now.timestamp_millis(),
+        &now.with_timezone(&New_York).format("%F").to_string(),
+    )?;
+    if let Some(rules) = &exits {
+        rules.levels(limit as i64, (risk / 100 / quantity + limit) as i64)?;
+    }
+    let reason = if super::manage::ready().is_err() {
+        Some("Live order or position unresolved. Check Live before entering.")
+    } else if !session() {
+        Some("Outside regular hours.")
+    } else {
+        blocked(&a, risk)
+    };
+    let reason = reason
+        .map(String::from)
+        .or_else(|| super::limits::guard(&a, risk).err());
+    let nonce = uuid::Uuid::new_v4().to_string();
+    let view = json!({"quantity":quantity,"nonce":nonce,"reason":reason,"expires":expires,"risk":risk,"suffix":suffix,"short":short,"long":long,"price":payload["price"]});
+    if reason.is_none() {
+        *REVIEW.lock().await = Some(Review {
+            cap,
+            nonce,
+            base,
+            payload,
+            expires,
+            risk,
+            suffix,
+            exits,
+        });
+    }
+    Ok(view)
+}
+
+#[tauri::command]
+pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String, String> {
+    let _guard = ACCOUNT_SESSION.lock().await;
+    let r = REVIEW.lock().await.take().ok_or(EXPIRED)?;
+    if nonce != r.nonce
+        || confirmation != format!("SEND {}", r.suffix)
+        || Utc::now().timestamp_millis() >= r.expires
+    {
+        return Err(EXPIRED.into());
+    }
+    let token = account_token().await?;
+    let (a, base) = snapshot(&token).await?;
+    if base != r.base
+        || a["suffix"] != r.suffix
+        || !session()
+        || Utc::now().timestamp_millis() >= r.expires
+    {
+        return Err(EXPIRED.into());
+    }
+    if let Some(reason) = blocked(&a, r.risk) {
+        return Err(reason.into());
+    }
+    super::manage::ready()?;
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .timeout(Duration::from_secs(12))
+        .build()
+        .map_err(|_| EXPIRED)?;
+    super::limits::guard(&a, r.risk)?;
+    if Utc::now().timestamp_millis() >= r.expires {
+        return Err(EXPIRED.into());
+    }
+    let order = super::manage::recovery::entry(base.clone(), r.payload.clone(), r.exits, r.cap)?;
+    let reply = client
+        .post(format!("{base}/orders"))
+        .bearer_auth(token)
+        .json(&r.payload)
+        .send()
+        .await;
+    super::manage::recovery::acknowledge(order, reply)
+}
+
+#[test]
+fn review_guards() {
+    let s = "SPXW  261216P06890000";
+    let l = "SPXW  261216P06870000";
+    let chain = json!({"date":"2026-12-16","quotes":[{"symbol":s,"strike":6890,"side":"P","bid":1.0,"ask":1.1,"time":1000},{"symbol":l,"strike":6870,"side":"P","bid":0.2,"ask":0.3,"time":1000}]});
+    for n in [0, 31] {
+        assert!(build(&chain, s, l, 70, 9999999, n, 1000, "2026-12-16").is_err());
+    }
+    for n in [20, 30] {
+        let total = 193000 * n;
+        let (order, risk, _) = build(&chain, s, l, 70, total, n, 1000, "2026-12-16").unwrap();
+        assert_eq!(risk, total);
+        for i in 0..2 {
+            assert_eq!(order["orderLegCollection"][i]["quantity"], n);
+        }
+        assert!(build(&chain, s, l, 70, total - 1, n, 1000, "2026-12-16").is_err());
+    }
+    let (multi, risk, _) = build(&chain, s, l, 70, 386000, 2, 1000, "2026-12-16").unwrap();
+    assert_eq!(risk, 386000);
+    assert_eq!(multi["orderLegCollection"][1]["quantity"], 2);
+    assert!(build(&chain, s, l, 70, 385999, 2, 1000, "2026-12-16").is_err());
+    let check = |s: &str, l: &str, n, cap, t| build(&chain, s, l, n, cap, 1, t, "2026-12-16");
+    let (p, r, _) = check(s, l, 70, 193000, 1000).unwrap();
+    assert_eq!(r, 193000);
+    assert_eq!(p["price"], "0.70");
+    assert_eq!(p["orderLegCollection"][0]["instruction"], "SELL_TO_OPEN");
+    assert!(check(l, s, 70, 200000, 1000).is_err());
+    assert!(check(s, l, 70, 192999, 1000).is_err());
+    assert!(check(s, l, 70, 200000, 16000).is_err());
+    assert!(check(s, l, 71, 200000, 1000).is_err());
+    let mut a = json!({"power":0,"equity":2000,"complete":true,"orders":[],"positions":[]});
+    assert!(blocked(&a, r).is_some());
+    a["power"] = json!(2000);
+    assert!(blocked(&a, r).is_none());
+    a["complete"] = json!(false);
+    assert!(blocked(&a, r).is_some());
+}

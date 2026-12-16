@@ -4,7 +4,66 @@
 <link rel="stylesheet" href="dashboard.css">
 <link rel="stylesheet" href="desk.css">
 <body>
-<header><strong>thinkandwin</strong><nav aria-label="Workspace"><button id="deskTab" aria-pressed="true" aria-controls="market">Paper desk</button><button id="practiceTab" aria-pressed="false" aria-controls="practice">Practice</button></nav><b>● Simulation</b></header>
+<header><strong>thinkandwin</strong><nav aria-label="Workspace"><button id="deskTab" aria-pressed="true" aria-controls="market">Paper desk</button><button id="shadowTab" aria-pressed="false" aria-controls="shadow">Shadow</button><button id="liveTab" aria-pressed="false" aria-controls="portfolio">Live</button><button id="practiceTab" aria-pressed="false" aria-controls="practice">Practice</button></nav><b id="modeBadge">● Simulation</b></header>
+<div id="exitBar" hidden role="status"><span id="exitState"></span> <button id="disarmLive">Disarm exits</button></div>
+<main id="shadow" hidden>
+<div class="feedBar"><h2>Shadow · Real quotes, simulated DAY orders</h2><button id="shFetch">Fetch quotes</button></div>
+<small>Only this tab runs Shadow. Existing Live exits continue independently. Fills use natural prices on new quotes every 10s. Batch size models partial fills, independent of market depth.</small>
+<div id="shTicket" class="ticketGrid">
+<label>Strategy<select id="shSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
+<label>Width (pts)<input id="shWidth" type="number" value="10" min="1"></label>
+<label>Short delta<select id="shDelta"><option>10</option><option>5</option><option>15</option><option>20</option><option value="">Manual</option></select></label>
+<label>Short strike<input id="shStrike" type="number" min="1"></label>
+<label>Spreads<input id="shQty" type="number" value="1" min="1" max="30"></label>
+<label>Max per fill<input id="shBatch" type="number" value="5" min="1" max="30"></label>
+<label>Min credit (pts)<input id="shPrice" type="number" step=".05" placeholder="Natural ↑"></label>
+<label>Loss cap ($)<input id="shCap" type="number" value="2000"></label>
+<label>Capture % (0 manual)<input id="shTake" type="number" value="60" min="0" max="99"></label>
+<label>Stop limit<select id="shStop"><option>1.5</option><option selected>2</option><option>3</option></select></label>
+<label>Cost / contract / side ($)<input id="shFee" type="number" value="0.65" step=".01" min="0"></label>
+</div>
+<pre id="shSummary"></pre><small id="shStatus" role="status"></small>
+<div class="creditChoice"><button id="shReview">Review shadow order</button><button id="shSubmit" hidden>Simulate entry</button>
+<label id="shEdit" hidden>New limit (pts)<input id="shLimit" type="number" min=".05" step=".05"></label><button id="shReplace" hidden>Replace shadow limit</button>
+<button id="shCancel" hidden>Cancel remainder</button><button id="shClose" hidden>Simulate close at natural</button>
+<button id="shReset" hidden>Archive simulation</button></div>
+<details><summary>Shadow history</summary><pre id="shHistory"></pre></details></main>
+<main id="portfolio" hidden>
+<div class="feedBar"><h2 id="brokerTitle">Schwab account</h2><button id="brokerRefresh">Refresh account</button></div>
+<small id="brokerStatus" role="status"></small>
+<div class="creditChoice" id="riskActions"><button id="pauseEntries">Pause new entries</button><button id="quickCancel" hidden>Cancel working order…</button><button id="quickClose" hidden>Close position…</button><small id="pauseStatus" role="status"></small></div>
+<div id="brokerData" hidden>
+<div class="stats"><div>Net liquidation<strong id="brokerEquity"></strong></div><div>Cash balance<strong id="brokerCash"></strong></div><div>Buying power<strong id="brokerPower"></strong></div></div>
+<details id="dailyLimits"><summary id="riskSummary">Daily limits</summary>
+<small>Same-day SPXW spreads · Eastern time · Gross before fees. Each filled opening order counts once. New entries must fit their maximum loss within the remaining budget. Profits don’t enlarge it. This cannot cap actual losses.</small>
+<div class="ticketGrid"><label>Daily loss budget ($)<input id="dayLoss" type="number" min=".01" step=".01"></label><label>Max entries per day<input id="dayTrades" type="number" min="1" step="1"></label>
+<label id="resumeLabel" hidden>Type RESUME to unlock<input id="resumeCode" autocomplete="off"></label><button id="saveLimits">Save limits</button></div>
+<small>Applies to this Mac. Pausing blocks new entries and entry replacements. Existing orders and exit monitors remain active.</small></details>
+<div id="liveReceipt" role="alert"></div><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
+<details id="liveTicket"><summary>New SPXW credit spread · DAY</summary>
+<small>Real account · Optional exits run locally after a confirmed fill. Keep this app open and your Mac awake.</small>
+<div class="ticketGrid">
+<label>Strategy<select id="ltSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
+<label>Width (pts)<input id="ltWidth" type="number" min="1" value="10"></label>
+<label>Short delta<select id="ltDelta"><option value="">Manual</option><option>5</option><option>10</option><option>15</option><option>20</option></select></label>
+<label>Short strike<input id="ltStrike" type="number" min="1"></label>
+<label>Spreads<input id="ltQty" type="number" min="1" max="30" step="1" value="1"></label>
+<label>Min. credit (pts)<input id="ltPrice" type="number" min=".05" step=".05"></label>
+<label>Total trade loss cap ($)<input id="ltCap" type="number" min="1" value="2000"></label>
+<button id="ltQuote">Fetch quotes</button><button id="ltReview" disabled>Review order</button>
+</div>
+<div class="creditChoice"><button id="ltNatural" disabled>Use natural</button><button id="ltMid" disabled>Use midpoint</button><small id="ltMoney">Minimum credit before fees. A limit may not fill.</small></div>
+<div class="creditChoice"><label>After fill<select id="ltTake"><option value="0">Manual exits</option><option value="25">Capture 25%</option><option value="50">Capture 50%</option><option value="60">Capture 60%</option><option value="75">Capture 75%</option></select></label><label id="ltStopRow" hidden>Stop debit and limit<select id="ltStop"><option value="15">1.5× credit</option><option value="20" selected>2× credit</option><option value="30">3× credit</option></select></label></div>
+<div class="creditChoice"><label>Est. commission + fees / contract / side ($)<input id="ltFee" type="number" value="0.65" min="0" step=".01"></label><small id="ltCosts"></small></div>
+<small id="ltStamp"></small><pre id="ltSummary" role="status"></pre>
+<div id="ltConfirm" hidden><label id="ltPrompt" for="ltText"></label><input id="ltText" autocomplete="off" spellcheck="false"><button id="ltSend" disabled>Send real order</button> <button id="ltCancel">Cancel review</button></div>
+</details>
+<h2>Positions</h2><div id="brokerPositions"></div>
+<h2>Working &amp; pending orders</h2><small>Includes older orders if returned · Check Schwab for orders outside the 60-day request</small>
+<p id="orderWarning" hidden>Order data unavailable or incomplete. Verify directly with Schwab.</p>
+<div id="brokerWorking"></div><div id="cancelPanel"></div>
+<details id="brokerPast"><summary>Order history · Last 60 days</summary><div id="brokerHistory"></div></details>
+</div></main>
 <main id="market">
 <div class="stats">
 <div>Net realized P&amp;L<strong id="realized"></strong></div>
@@ -12,7 +71,7 @@
 <div>Closed<strong id="tradeCount"></strong></div>
 <div>Win rate<strong id="winRate"></strong></div>
 </div>
-<div class="feedBar"><h2>SPXW · 0DTE</h2><output id="chainStatus" aria-live="polite">No snapshot</output><button id="fetchChain">Fetch snapshot</button></div>
+<div class="feedBar"><h2>SPXW quotes</h2><output id="chainStatus" aria-live="polite">No snapshot</output><button id="fetchChain">Fetch snapshot</button></div>
 <div id="paper">
 <div id="entryPanel">
 <div class="titleRow"><h2>SPXW credit spread</h2><div class="execution"><label>Execution<select id="fillModel"><option>Natural</option><option>Midpoint</option><option value="Custom">Custom slippage</option></select></label>
@@ -21,7 +80,7 @@
 <div class="ticketGrid">
 <label>Strategy<select id="paperSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
 <label>Sell strike<input type="text" inputmode="numeric" autocomplete="off" list="strikes" id="paperShort" placeholder="Type a strike"><datalist id="strikes"></datalist></label>
-<label>Width (points)<input id="spreadWidth" type="number" min="1" step="1" list="widths" value="20"><datalist id="widths"><option value="5"><option value="10"><option value="15"><option value="20"><option value="25"><option value="30"><option value="50"><option value="100"></datalist></label>
+<label>Width (points)<input id="spreadWidth" type="number" min="1" step="1" list="widths" value="10"><datalist id="widths"><option value="5"><option value="10"><option value="15"><option value="20"><option value="25"><option value="30"><option value="50"><option value="100"></datalist></label>
 <label>Buy strike<input id="paperLong" readonly placeholder="Auto"></label>
 </div>
 <div class="deltaBar"><strong>Short delta</strong><button id="pick5" type="button">5Δ</button><button id="pick10" type="button">10Δ</button><button id="pick15" type="button">15Δ</button><button id="pick20" type="button">20Δ</button><small id="deltaInfo" aria-live="polite"></small></div>
@@ -51,7 +110,7 @@
 <div class="ticketGrid"><label>Maximum paper risk ($)<input id=paperCap type=number value=2000></label>
 <label>Round-trip fees ($)<input id=paperFee type=number step=.01 value=0></label>
 
-<label>Profit target<select id="take"><option value="0">Manual exits</option><option value="25">25% of credit</option><option value="50" selected>50% of credit</option><option value="75">75% of credit</option></select></label>
+<label>Profit target<select id="take"><option value="0">Manual exits</option><option value="25">25% of credit</option><option value="50" selected>50% of credit</option><option value="60">60% of credit</option><option value="75">75% of credit</option></select></label>
 <label>Stop debit<select id="multiple"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
 </div>
 
@@ -69,7 +128,24 @@
 <div class="deskTop"><span>Fees paid <strong id="feesPaid"></strong></span><button id="export" disabled>Export CSV</button></div>
 <div class="deskBottom"><svg viewBox="0 0 400 64" role="img" aria-label="Cumulative net P&amp;L by closed spread"><path id="baseline" stroke="#526e82" stroke-dasharray="5 4"/><polyline id="netLine" fill="none" stroke="#78edce" stroke-width="3"/></svg></div>
 <pre id=paperHistory></pre></details>
-<details class="drawer"><summary>Connection details</summary><p id="feedMode">Read-only market data. Use Practice for offline simulation. Quotes expire after 60 seconds.</p>
+<details class="drawer" id="accounts">
+<summary>Schwab account · Live trading sign-in</summary>
+<p>Use your thinkandwin Accounts and Trading app. Credentials stay in macOS Keychain. Leave both fields blank for later sign-ins. Paper trading stays active.</p>
+<div class="accountFields">
+<label>Client ID<input id="accountId" type="password" autocomplete="off" spellcheck="false"></label>
+<label>Client Secret<input id="accountSecret" type="password" autocomplete="off" spellcheck="false"></label>
+</div>
+<button id="accountBegin">Save &amp; sign in</button>
+<button id="accountCheck">Check linked accounts</button>
+<button id="accountForget">Forget account sign-in</button>
+<div id="accountReturn" hidden>
+<p>After authorizing at Schwab, copy the full address starting with https://127.0.0.1:8182 into the field below within five minutes. The local page may fail to load. Keep this address private and clear the clipboard after pasting.</p>
+<label>Schwab redirect URL<input type="password" id="accountCallback" autocomplete="off" spellcheck="false"></label>
+<button id="accountFinish">Complete &amp; check</button>
+</div>
+<output id="accountStatus" aria-live="polite">No account check this session.</output>
+</details>
+<details class="drawer"><summary>Connection details</summary><p id="feedMode">Read-only market data. Quotes expire after 60 seconds.</p>
 <details id=auth>
 <summary>Connect on macOS</summary>
 <p>Use your own market-data app. Sign in at Schwab in your browser. After redirect, copy the full loopback address into this field within five minutes, even if the local page does not load. Never share that address. Clear your clipboard afterward.</p>
@@ -80,7 +156,7 @@
 <output id=authStatus aria-live=polite></output>
 </details>
 
-<small>Use your own Schwab market data app for snapshots.</small>
+
 </details>
 <small id="journalNote" role="alert"></small>
 </main>
@@ -92,7 +168,7 @@
 <label>Strategy<select id=side><option value=P>Bull put</option><option value=C>Bear call</option></select></label>
 <label>Test scenario<select id=scenario><option value=ok>Same day</option><option value=mix>Mixed roots</option><option value=next>Next day</option><option value=am>AM settlement</option><option value=closed>Session closed</option></select></label>
 <label>Short strike<input type=number id=strike value=6800></label>
-<label>Width in points<input type=number id=width value=20></label>
+<label>Width in points<input type=number id=width value=10></label>
 <label>Net credit ($)<input type=number id=credit step=.05 value=1></label>
 <label>Spreads<input type=number id=qty value=1></label>
 <details><summary>Choose a simulated spread</summary>
@@ -117,5 +193,5 @@
 </g></svg>
 <label>SPX settlement<input type=number step=.01 min=0 id=spot value=6800></label>
 <strong id=profit aria-live=polite></strong>
-</div></article></section><footer><small>¹ Enter estimated total fees per spread. Limits are illustrative and reset on reload. The simulated ticket is independent of the Schwab panel. No buying power or exit monitoring. Strikes are generated for testing and may not be listed. No orders can be sent.</small></footer></main><script src="payoff.js"></script><script src="app.js"></script><script src="chain.js"></script><script src="picker.js"></script><script src="market.js"></script><script src="auth.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script></html>
-<script src="tabs.js"></script></body></html>
+</div></article></section><footer><small>¹ Enter estimated total fees per spread. Limits are illustrative and reset on reload. The simulated ticket is independent of the Schwab panel. No buying power or exit monitoring. Strikes are generated for testing and may not be listed. Practice cannot send orders.</small></footer></main><script src="payoff.js"></script><script src="app.js"></script><script src="chain.js"></script><script src="picker.js"></script><script src="market.js"></script><script src="auth.js"></script><script src="targets.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script>
+<script src="costs.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="tabs.js"></script></body></html>

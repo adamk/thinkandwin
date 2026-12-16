@@ -1,0 +1,852 @@
+pub mod recovery;
+use super::{account_token, portfolio::snapshot, ticket::session, ACCOUNT_SESSION};
+use chrono::Utc;
+use chrono_tz::America::New_York;
+use serde_json::{json, Value as V};
+use std::{sync::Mutex, time::Duration};
+
+const CHANGED: &str = "Account or order changed. Refresh and check Schwab.";
+const QUOTES: &str = "Paused · Fresh synchronized quotes unavailable. No exit sent.";
+const UNKNOWN: &str = "Outcome unknown. Verify at Schwab before further action.";
+fn cents(v: &V) -> Option<i64> {
+    let n = v.as_f64()? * 100.;
+    (n >= 0. && n < 10000000. && (n - n.round()).abs() < 1e-6).then_some(n.round() as i64)
+}
+fn single(o: &V) -> bool {
+    o["orderStrategyType"] == "SINGLE"
+        && (o["childOrderStrategies"].is_null()
+            || o["childOrderStrategies"]
+                .as_array()
+                .is_some_and(Vec::is_empty))
+}
+fn size(f: &V) -> i64 {
+    f["quantity"].as_i64().unwrap_or(1)
+}
+fn gross(f: &V) -> i64 {
+    f["gross"]
+        .as_i64()
+        .unwrap_or_else(|| f["credit"].as_i64().unwrap_or(0) * size(f))
+}
+fn fill(o: &V, pos: &[V], day: &str) -> Option<V> {
+    let (count, requested) = super::limits::executed(o, true)?;
+    if !single(o)
+        || requested > 30
+        || o["orderType"] != "NET_CREDIT"
+        || o["complexOrderStrategyType"] != "VERTICAL"
+        || count > 30
+        || pos.len() != 2
+    {
+        return None;
+    }
+    let legs = o["orderLegCollection"].as_array()?;
+    if legs.len() != 2 {
+        return None;
+    }
+    if legs[0]["legId"] == legs[1]["legId"] {
+        return None;
+    }
+    let leg = |instruction: &str, qty: f64| -> Option<_> {
+        let l = legs.iter().find(|l| l["instruction"] == instruction)?;
+        let symbol = l["instrument"]["symbol"].as_str()?;
+        if l["instrument"]["assetType"] != "OPTION"
+            || symbol.len() != 21
+            || !symbol.is_ascii()
+            || !symbol.starts_with(&format!("SPXW  {day}"))
+            || !pos
+                .iter()
+                .any(|p| p["symbol"] == symbol && p["qty"].as_f64() == Some(qty * count as f64))
+        {
+            return None;
+        }
+        Some((
+            symbol,
+            super::limits::leg_total(o, l, count)?,
+            symbol[13..].parse::<i64>().ok()?,
+        ))
+    };
+    let (s, bid, k) = leg("SELL_TO_OPEN", -1.)?;
+    let (l, ask, w) = leg("BUY_TO_OPEN", 1.)?;
+    let width = (k - w).abs() / 10;
+    if s[12..13] != l[12..13]
+        || !matches!(
+            (&s[12..13], k.cmp(&w)),
+            ("P", std::cmp::Ordering::Greater) | ("C", std::cmp::Ordering::Less)
+        )
+        || bid <= ask
+        || bid - ask < count
+        || bid - ask >= width * count
+    {
+        return None;
+    }
+    let mut f = json!({"id":o["orderId"].as_u64()?.to_string(),"short":s,"long":l,"credit":(bid-ask)/count,"width":width,"day":day});
+    if count > 1 {
+        f["quantity"] = json!(count);
+        f["gross"] = json!(bid - ask);
+    }
+    if requested > count {
+        f["requested"] = json!(requested);
+        f["working"] = json!(!matches!(
+            o["status"].as_str(),
+            Some("CANCELED" | "EXPIRED")
+        ));
+    }
+    Some(f)
+}
+
+pub(super) fn actions(rows: &[V], pos: &[V], day: &str) -> V {
+    let mut cancel = vec![];
+    let mut fills = vec![];
+    for o in rows {
+        if let Some(f) = fill(o, pos, day) {
+            fills.push(f)
+        }
+        if !single(o)
+            || o["cancelable"] != true
+            || !matches!(
+                o["status"].as_str(),
+                Some(
+                    "WORKING"
+                        | "QUEUED"
+                        | "ACCEPTED"
+                        | "PENDING_ACTIVATION"
+                        | "AWAITING_CONDITION"
+                        | "PARTIALLY_FILLED"
+                )
+            )
+        {
+            continue;
+        }
+        if let (Some(id), Some(legs)) = (o["orderId"].as_u64(), o["orderLegCollection"].as_array())
+        {
+            let detail = legs
+                .iter()
+                .map(|l| {
+                    Some(format!(
+                        "{} {} {}",
+                        l["instruction"].as_str()?,
+                        l["quantity"].as_f64()?,
+                        l["instrument"]["symbol"].as_str()?
+                    ))
+                })
+                .collect::<Option<Vec<_>>>();
+            if let Some(d) = detail.filter(|d| !d.is_empty()) {
+                cancel.push(json!({"id":id.to_string(),"legs":d.join(" · "),"editable":o["editable"]==true&&o["filledQuantity"].as_f64()==Some(0.),"kind":o["orderType"].as_str(),"status":o["status"].as_str(),"price":o["price"].as_f64().map(|v|v.to_string()),"remaining":o["remainingQuantity"].as_f64().map(|v|v.to_string())}));
+            }
+        }
+    }
+    json!({"cancel":cancel,"fill":if fills.len()==1{fills.pop()}else{None}})
+}
+fn client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .timeout(Duration::from_secs(12))
+        .build()
+        .map_err(|_| CHANGED.into())
+}
+#[tauri::command]
+pub async fn cancel_live(order: V, suffix: String, confirmation: String) -> Result<String, String> {
+    let _lock = ACCOUNT_SESSION.lock().await;
+    let id = order["id"]
+        .as_str()
+        .ok_or(CHANGED)?
+        .parse::<u64>()
+        .map_err(|_| CHANGED)?;
+    if confirmation != format!("CANCEL {id}") {
+        return Err(CHANGED.into());
+    }
+    let token = account_token().await?;
+    let (a, base) = snapshot(&token).await?;
+    if a["suffix"] != suffix
+        || !a["management"]["cancel"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|item| item == &order))
+    {
+        return Err(CHANGED.into());
+    }
+    recovery::check_cancel(id)?;
+    let result = client()?
+        .delete(format!("{base}/orders/{id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .map_err(|_| UNKNOWN)?;
+    if !result.status().is_success() {
+        return Err("Cancellation not confirmed. Check the order at Schwab.".into());
+    }
+    let status = super::account_get(&format!("{base}/orders/{id}"), &token).await;
+    Ok(match status {
+        Ok(o) if o["orderId"].as_u64() == Some(id) && o["status"] == "CANCELED" => {
+            "Schwab confirms cancellation. Check for partial fills."
+        }
+        Ok(o) if o["status"] == "FILLED" => "Order filled before cancellation. Check positions.",
+        _ => "Cancellation requested. Final status unconfirmed. Check Schwab.",
+    }
+    .into())
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct Plan {
+    take: i64,
+    multiple: i64,
+    fill: V,
+    base: String,
+    target: i64,
+    stop: i64,
+    cap: i64,
+    key: String,
+}
+struct State {
+    waiting: bool,
+    plan: Option<Plan>,
+    message: String,
+    busy: bool,
+    attempted: bool,
+}
+static STATE: Mutex<State> = Mutex::new(State {
+    waiting: false,
+    plan: None,
+    message: String::new(),
+    busy: false,
+    attempted: false,
+});
+fn eligible(a: &V, f: &V) -> bool {
+    f.is_object()
+        && f["working"] != true
+        && a["management"]["fill"] == *f
+        && a["complete"] == true
+        && a["orders"].as_array().is_some_and(|rows| {
+            rows.iter().all(|o| {
+                matches!(
+                    o["status"].as_str(),
+                    Some("FILLED" | "CANCELED" | "REPLACED" | "REJECTED" | "EXPIRED")
+                )
+            })
+        })
+}
+fn thresholds(f: &V, take: i64, multiple: i64, cap: i64) -> Result<(i64, i64), String> {
+    let c = f["credit"].as_i64().ok_or(CHANGED)?;
+    if !(1..=99).contains(&take) || !matches!(multiple, 15 | 20 | 30) || c <= 0 || c > 10000000 {
+        return Err(CHANGED.into());
+    }
+    let n = size(f);
+    if !(1..=30).contains(&n) {
+        return Err(CHANGED.into());
+    }
+    let target = gross(f) * (100 - take) / (500 * n) * 5;
+    if target < 5 {
+        return Err(
+            "Target debit below 0.05. Choose a lower capture percentage or manual exits.".into(),
+        );
+    }
+    let stop = (gross(f) * multiple + 50 * n - 1) / (50 * n) * 5;
+    if cap < stop || cap % 5 != 0 || cap >= f["width"].as_i64().ok_or(CHANGED)? {
+        return Err("Check target, stop and maximum debit. Use 0.05 steps below width.".into());
+    }
+    Ok((target, stop))
+}
+fn debit(chain: &V, f: &V, now: i64) -> Option<i64> {
+    let rows = chain["quotes"].as_array()?;
+    let get = |side: &str, field: &str| -> Option<_> {
+        let q = rows.iter().find(|q| q["symbol"] == f[side])?;
+        let t = q["time"].as_i64()?;
+        if !(now - 14999..=now).contains(&t) {
+            return None;
+        }
+        Some((cents(&q[field])?, t))
+    };
+    let (ask, t) = get("short", "ask")?;
+    let (bid, u) = get("long", "bid")?;
+    let d = ask - bid;
+    (t.abs_diff(u) <= 3000 && d > 0 && d < f["width"].as_i64()?).then_some(d)
+}
+async fn quote(f: &V) -> Option<i64> {
+    let chain = serde_json::to_value(crate::market::schwab_snapshot().await.ok()?).ok()?;
+    debit(&chain, f, Utc::now().timestamp_millis())
+}
+fn closing(p: &Plan, d: i64) -> Option<V> {
+    let limit = if d <= p.target {
+        p.target
+    } else if d >= p.stop {
+        p.cap
+    } else {
+        return None;
+    };
+    Some(close_payload(&p.fill, limit))
+}
+fn close_payload(fill: &V, limit: i64) -> V {
+    let leg = |key: &str, action: &str| json!({"instruction":action,"quantity":size(fill),"instrument":{"symbol":fill[key],"assetType":"OPTION"}});
+
+    json!({"orderStrategyType":"SINGLE","complexOrderStrategyType":"VERTICAL","duration":"DAY","session":"NORMAL","orderType":"NET_DEBIT","price":format!("{}.{:02}",limit/100,limit%100),"orderLegCollection":[leg("short","BUY_TO_CLOSE"),leg("long","SELL_TO_CLOSE")]})
+}
+fn current(s: &State, p: &Plan) -> bool {
+    s.plan.as_ref().is_some_and(|v| v.key == p.key)
+}
+fn update(p: &Plan, msg: String, stop: bool) {
+    let mut s = STATE.lock().unwrap();
+    if current(&s, p) {
+        s.message = msg;
+        if stop {
+            if recovery::remove_plan(p).is_err() {
+                s.message.push_str(" Journal unavailable. Check Schwab.");
+            }
+            s.plan = None;
+        }
+    }
+}
+fn today() -> String {
+    Utc::now()
+        .with_timezone(&New_York)
+        .format("%y%m%d")
+        .to_string()
+}
+async fn watch(p: Plan) {
+    let mut checked = std::time::Instant::now();
+    loop {
+        if !current(&STATE.lock().unwrap(), &p) {
+            return;
+        }
+        if !session() || p.fill["day"] != today() {
+            update(
+                &p,
+                "Session ended. Monitoring stopped. Check Schwab.".into(),
+                true,
+            );
+            return;
+        }
+        if checked.elapsed() >= Duration::from_secs(30) {
+            let _lock = ACCOUNT_SESSION.lock().await;
+            if !current(&STATE.lock().unwrap(), &p) {
+                return;
+            }
+            if recheck(&p).await.is_err() {
+                update(
+                    &p,
+                    "Local exits stopped. Verify the account and position at Schwab.".into(),
+                    true,
+                );
+                return;
+            }
+            checked = std::time::Instant::now();
+        }
+        let Some(d) = quote(&p.fill).await else {
+            update(&p, QUOTES.into(), false);
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            continue;
+        };
+        let credit = gross(&p.fill);
+        let total = d * size(&p.fill);
+        update(&p,format!("Local exits · Debit {:.2} · Est. gross P&L ${:+} · {:.1}% captured · Target ≤ {:.2} · Stop ≥ {:.2} · Max debit {:.2} · {} ET",d as f64/100.,credit-total,100.*(credit-total) as f64/credit as f64,p.target as f64/100.,p.stop as f64/100.,p.cap as f64/100.,Utc::now().with_timezone(&New_York).format("%T")),false);
+        if closing(&p, d).is_some() {
+            let _lock = ACCOUNT_SESSION.lock().await;
+            if !current(&STATE.lock().unwrap(), &p) {
+                return;
+            }
+            let result = trigger(&p).await;
+            match result {
+                Ok(true) => return,
+                Err(_) => {
+                    update(&p,"Monitoring stopped. Account, position or orders unconfirmed. Verify with Schwab.".into(),true);
+                    return;
+                }
+                Ok(false) => {}
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    }
+}
+async fn recheck(p: &Plan) -> Result<String, String> {
+    let token = account_token().await?;
+    let (a, base) = snapshot(&token).await?;
+    if p.base != base || !eligible(&a, &p.fill) {
+        return Err(CHANGED.into());
+    }
+    Ok(token)
+}
+async fn trigger(p: &Plan) -> Result<bool, String> {
+    let token = recheck(p).await?;
+    let base = &p.base;
+    let Some(d) = quote(&p.fill).await else {
+        update(p, QUOTES.into(), false);
+        return Ok(false);
+    };
+    let Some(payload) = closing(p, d) else {
+        return Ok(false);
+    };
+    submit_close(base, &token, &p.fill, payload, Some(&p.key)).await?;
+    Ok(true)
+}
+
+fn can_manage(s: &State, base: &str, f: &V, key: Option<&str>) -> bool {
+    !s.waiting
+        && !s.busy
+        && !s.attempted
+        && match (&s.plan, key) {
+            (None, None) => true,
+            (Some(p), Some(k)) => p.key == k && p.base == base && p.fill == *f,
+            _ => false,
+        }
+}
+
+async fn submit_close(
+    base: &str,
+    token: &str,
+    f: &V,
+    payload: V,
+    key: Option<&str>,
+) -> Result<(), String> {
+    let http = client()?;
+    let order = {
+        let mut s = STATE.lock().unwrap();
+        if !can_manage(&s, base, f, key) || !session() || f["day"] != today() {
+            return Err(CHANGED.into());
+        }
+        let order = recovery::closing_order(base, &payload, f, key)?;
+        s.plan = None;
+        s.busy = true;
+        s.attempted = true;
+        s.message = "Submitting closing limit. Verify at Schwab.".into();
+        order
+    };
+    let result = http
+        .post(format!("{base}/orders"))
+        .bearer_auth(token)
+        .json(&payload)
+        .send()
+        .await;
+    recovery::acknowledge(order, result).map(|_| ())
+}
+
+#[tauri::command]
+pub async fn manual_close(
+    fill: V,
+    suffix: String,
+    limit: i64,
+    confirmation: String,
+    key: Option<String>,
+) -> Result<(), String> {
+    let _lock = ACCOUNT_SESSION.lock().await;
+    if limit < 5
+        || limit % 5 != 0
+        || limit >= fill["width"].as_i64().ok_or(CHANGED)?
+        || confirmation != format!("CLOSE {suffix} {}.{:02}", limit / 100, limit % 100)
+        || !session()
+    {
+        return Err(CHANGED.into());
+    }
+    let token = account_token().await?;
+    let (a, base) = snapshot(&token).await?;
+    if a["suffix"] != suffix || !eligible(&a, &fill) {
+        return Err(CHANGED.into());
+    }
+    quote(&fill).await.ok_or(QUOTES)?;
+    submit_close(
+        &base,
+        &token,
+        &fill,
+        close_payload(&fill, limit),
+        key.as_deref(),
+    )
+    .await
+}
+
+fn close_status(o: &V, id: u64, f: &V) -> Option<(bool, String)> {
+    if o["orderId"].as_u64() != Some(id) || o["orderType"] != "NET_DEBIT" || !single(o) {
+        return None;
+    }
+    let legs = o["orderLegCollection"].as_array()?;
+    if legs.len() != 2 {
+        return None;
+    }
+    let mut ids = Vec::new();
+    for (side, action) in [("short", "BUY_TO_CLOSE"), ("long", "SELL_TO_CLOSE")] {
+        let l = legs.iter().find(|l| {
+            l["instruction"] == action
+                && l["instrument"]["symbol"] == f[side]
+                && l["quantity"].as_f64() == Some(size(f) as f64)
+        })?;
+        ids.push(l["legId"].as_u64());
+    }
+    let status = o["status"].as_str()?;
+    let prefix = format!("Close #{id} · {status}");
+    match status {
+        "FILLED" if o["filledQuantity"].as_f64() == Some(size(f) as f64) => {
+            let price = |index: usize| -> Option<i64> {
+                let id = ids[index]?;
+                let leg = legs.iter().find(|l| l["legId"].as_u64() == Some(id))?;
+                super::limits::leg_total(o, leg, size(f))
+            };
+            let detail = match (price(0), price(1), Some(gross(f))) {
+                (Some(b), Some(s), Some(c)) if b >= s && ids[0] != ids[1] => format!(
+                    " · Debit {:.2} · Gross P&L ${:+}",
+                    (b - s) as f64 / (100 * size(f)) as f64,
+                    c - b + s
+                ),
+                _ => " · Execution prices unavailable".into(),
+            };
+            Some((true, format!("{prefix}{detail}")))
+        }
+        "CANCELED" | "EXPIRED" | "REJECTED" | "REPLACED" => Some((
+            true,
+            format!("{prefix} · Check remaining position. Local exits off."),
+        )),
+        "WORKING" | "QUEUED" | "ACCEPTED" | "PENDING_CANCEL" | "PENDING_ACTIVATION"
+        | "AWAITING_CONDITION" | "PARTIALLY_FILLED" => {
+            Some((false, format!("{prefix} · Fill unconfirmed")))
+        }
+        _ => None,
+    }
+}
+#[tauri::command]
+pub async fn arm_live(
+    fill: V,
+    suffix: String,
+    take: i64,
+    multiple: i64,
+    cap: i64,
+    key: Option<String>,
+    confirmation: String,
+) -> Result<(), String> {
+    let _lock = ACCOUNT_SESSION.lock().await;
+    let verb = if key.is_some() { "UPDATE" } else { "ARM" };
+    if confirmation != format!("{verb} {suffix}") || !session() {
+        return Err("Confirm during regular hours.".into());
+    }
+    let (a, base) = snapshot(&account_token().await?).await?;
+    if a["suffix"] != suffix || !eligible(&a, &fill) {
+        return Err(CHANGED.into());
+    }
+    let (target, stop) = thresholds(&fill, take, multiple, cap)?;
+    let d = quote(&fill).await.ok_or(QUOTES)?;
+    if d <= target || d >= stop {
+        return Err("Trigger already crossed. Manage directly at Schwab.".into());
+    }
+    let p = Plan {
+        take,
+        multiple,
+        fill,
+        base,
+        target,
+        stop,
+        cap,
+        key: uuid::Uuid::new_v4().to_string(),
+    };
+    {
+        let mut s = STATE.lock().unwrap();
+        if !can_manage(&s, &p.base, &p.fill, key.as_deref()) || !session() {
+            return Err(CHANGED.into());
+        }
+        recovery::save_plan(&p, key.as_deref())?;
+        s.plan = Some(p.clone());
+        s.message = "Armed · Checking quotes locally.".into();
+    }
+    tauri::async_runtime::spawn(watch(p));
+    Ok(())
+}
+#[tauri::command]
+pub fn monitor_status() -> V {
+    let s = STATE.lock().unwrap();
+    json!({"tracking":recovery::running(),"rules":s.plan.as_ref().map(|p|json!({"id":p.fill["id"],"take":p.take,"multiple":p.multiple,"cap":p.cap})),"key":s.plan.as_ref().map(|p|&p.key),"attempted":s.attempted,"armed":s.waiting||s.plan.is_some(),"waiting":s.waiting,"busy":s.busy,"message":s.message})
+}
+#[tauri::command]
+pub async fn disarm_live() -> Result<(), String> {
+    let _guard = ACCOUNT_SESSION.lock().await;
+    disarm_locked()
+}
+pub(super) fn disarm_locked() -> Result<(), String> {
+    let mut s = STATE.lock().unwrap();
+    if s.busy || (!s.waiting && s.plan.is_none()) {
+        return Err("Check Schwab for any submitted order.".into());
+    }
+    recovery::disarm()?;
+    s.plan = None;
+    s.waiting = false;
+    s.message = "Disarmed. No pending order was canceled.".into();
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture() -> (V, Vec<V>) {
+        let short = "SPXW  261216P06890000";
+        let long = "SPXW  261216P06870000";
+        let legs = |id: i64, s: &str, i: &str| json!({"legId":id,"quantity":1,"instruction":i,"instrument":{"assetType":"OPTION","symbol":s}});
+        (
+            json!({"orderId":1001,"status":"FILLED","orderStrategyType":"SINGLE","complexOrderStrategyType":"VERTICAL","orderType":"NET_CREDIT","filledQuantity":1,"price":0.60,
+        "orderLegCollection":[legs(1,short,"SELL_TO_OPEN"),legs(2,long,"BUY_TO_OPEN")],
+        "orderActivityCollection":[{"executionType":"FILL","executionLegs":[{"quantity":1,"legId":2,"price":0.30},{"quantity":1,"legId":1,"price":1.00}]}]}),
+            vec![
+                json!({"symbol":short,"qty":-1}),
+                json!({"symbol":long,"qty":1}),
+            ],
+        )
+    }
+    #[test]
+    fn larger_positions_require_both_legs_and_close_full_size() {
+        for n in [20, 30, 31] {
+            let (mut o, mut pos) = fixture();
+            o["filledQuantity"] = json!(n);
+            for i in 0..2 {
+                o["orderLegCollection"][i]["quantity"] = json!(n);
+                o["orderActivityCollection"][0]["executionLegs"][i]["quantity"] = json!(n);
+            }
+            pos[0]["qty"] = json!(-n);
+            pos[1]["qty"] = json!(n);
+            let result = fill(&o, &pos, "261216");
+            if n == 31 {
+                assert!(result.is_none());
+                continue;
+            }
+            let f = result.unwrap();
+            assert_eq!(gross(&f), 70 * n);
+            assert_eq!(thresholds(&f, 50, 20, 140).unwrap(), (35, 140));
+            let payload = close_payload(&f, 35);
+            for i in 0..2 {
+                assert_eq!(payload["orderLegCollection"][i]["quantity"], n);
+            }
+            pos[1]["qty"] = json!(n - 1);
+            assert!(fill(&o, &pos, "261216").is_none());
+        }
+    }
+    #[test]
+    fn partial_entry_requires_terminal_status_and_balanced_executions() {
+        let (mut o, pos) = fixture();
+        for i in 0..2 {
+            o["orderLegCollection"][i]["quantity"] = json!(30);
+        }
+        o["status"] = json!("PARTIALLY_FILLED");
+        o["remainingQuantity"] = json!(29);
+        let f = fill(&o, &pos, "261216").unwrap();
+        assert!(!matches_entry(&f, 1001, &o));
+        o["status"] = json!("CANCELED");
+        let f = fill(&o, &pos, "261216").unwrap();
+        assert!(matches_entry(&f, 1001, &o));
+        assert_eq!(
+            close_payload(&f, 35)["orderLegCollection"][0]["quantity"],
+            1
+        );
+        o["orderLegCollection"][1]["quantity"] = json!(29);
+        assert!(fill(&o, &pos, "261216").is_none());
+    }
+    #[test]
+    fn multi_spread_split_fills_preserve_total_and_exit_size() {
+        let (mut o, mut pos) = fixture();
+        o["filledQuantity"] = json!(2);
+        for i in 0..2 {
+            o["orderLegCollection"][i]["quantity"] = json!(2);
+        }
+        pos[0]["qty"] = json!(-2);
+        pos[1]["qty"] = json!(2);
+        assert!(fill(&o, &pos, "261216").is_none());
+        o["orderActivityCollection"][0]["executionLegs"] = json!([
+          {"legId":1,"price":1.00,"quantity":1},{"legId":1,"price":1.01,"quantity":1},{"legId":2,"price":0.30,"quantity":2}]);
+        let f = fill(&o, &pos, "261216").unwrap();
+        assert_eq!(gross(&f), 141);
+        assert_eq!(thresholds(&f, 50, 20, 145).unwrap(), (35, 145));
+        let payload = close_payload(&f, 35);
+        for i in 0..2 {
+            assert_eq!(payload["orderLegCollection"][i]["quantity"], 2);
+        }
+        pos[1]["qty"] = json!(1);
+        assert!(fill(&o, &pos, "261216").is_none());
+    }
+    #[test]
+    fn requires_unique_real_fill_and_flat_other_positions() {
+        let (mut o, mut pos) = fixture();
+        let f = fill(&o, &pos, "261216").unwrap();
+        assert_eq!(f["credit"], 70);
+        assert!(fill(&o, &pos, "261217").is_none());
+        assert!(actions(&[o.clone(), o.clone()], &pos, "261216")["fill"].is_null());
+        let mut a = json!({"management":{"fill":f},"complete":true,"orders":[{"status":"FILLED"}]});
+        assert!(eligible(&a, &f));
+        a["orders"][0]["status"] = json!("WORKING");
+        assert!(!eligible(&a, &f));
+        pos[0]["qty"] = json!(-2);
+        assert!(fill(&o, &pos, "261216").is_none());
+        pos[0]["qty"] = json!(-1);
+        o["orderActivityCollection"] = V::Null;
+        assert!(fill(&o, &pos, "261216").is_none());
+    }
+    #[test]
+    fn stale_and_unsynchronized_quotes_never_trigger() {
+        let (o, pos) = fixture();
+        let f = fill(&o, &pos, "261216").unwrap();
+        let mut chain = json!({"quotes":[{"symbol":f["short"],"time":5000,"ask":1.60},{"symbol":f["long"],"time":5000,"bid":0.20}]});
+        assert_eq!(debit(&chain, &f, 5001), Some(140));
+        assert_eq!(debit(&chain, &f, 20000), None);
+        chain["quotes"][1]["time"] = json!(1000);
+        assert_eq!(debit(&chain, &f, 5001), None);
+    }
+    #[test]
+    fn exit_limits_use_actual_credit_and_reverse_both_legs() {
+        let (o, pos) = fixture();
+        let f = fill(&o, &pos, "261216").unwrap();
+        assert_eq!(thresholds(&f, 60, 20, 150).unwrap(), (25, 140));
+        assert_eq!(thresholds(&f, 63, 20, 150).unwrap(), (25, 140));
+        for bad in [0, 100, 99] {
+            assert!(thresholds(&f, bad, 20, 150).is_err());
+        }
+        assert_eq!(thresholds(&f, 75, 20, 150).unwrap(), (15, 140));
+        assert!(thresholds(&f, 50, 20, 135).is_err());
+        let p = Plan {
+            take: 50,
+            multiple: 20,
+            fill: f,
+            base: String::new(),
+            target: 35,
+            stop: 140,
+            cap: 150,
+            key: "one".into(),
+        };
+        for d in [36, 139] {
+            assert!(closing(&p, d).is_none())
+        }
+        assert_eq!(closing(&p, 35).unwrap()["price"], "0.35");
+        for d in [140, 170] {
+            let payload = closing(&p, d).unwrap();
+            assert_eq!(payload["price"], "1.50");
+            assert_eq!(payload["orderType"], "NET_DEBIT");
+            assert_eq!(
+                payload["orderLegCollection"][0]["instruction"],
+                "BUY_TO_CLOSE"
+            );
+            assert_eq!(
+                payload["orderLegCollection"][1]["instruction"],
+                "SELL_TO_CLOSE"
+            );
+        }
+    }
+    #[test]
+    fn cancel_only_standalone_cancelable_open_orders() {
+        let (mut o, pos) = fixture();
+        o["cancelable"] = json!(true);
+        assert_eq!(actions(&[o.clone()], &pos, "261216")["cancel"], json!([]));
+        o["status"] = json!("WORKING");
+        assert_eq!(
+            actions(&[o.clone()], &pos, "261216")["cancel"][0]["id"],
+            "1001"
+        );
+        o["orderStrategyType"] = json!("TRIGGER");
+        assert_eq!(actions(&[o], &pos, "261216")["cancel"], json!([]));
+    }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Rules {
+    take: i64,
+    multiple: i64,
+}
+impl Rules {
+    fn filled_levels(&self, f: &V) -> Result<(i64, i64), String> {
+        let n = size(f);
+        let cap = (gross(f) * self.multiple + 50 * n - 1) / (50 * n) * 5;
+        thresholds(f, self.take, self.multiple, cap)
+    }
+    pub(super) fn levels(&self, credit: i64, width: i64) -> Result<(i64, i64), String> {
+        if !matches!(self.multiple, 15 | 20 | 30) {
+            return Err(CHANGED.into());
+        }
+        let cap = (credit * self.multiple + 49) / 50 * 5;
+        thresholds(
+            &json!({"credit":credit,"width":width}),
+            self.take,
+            self.multiple,
+            cap,
+        )
+    }
+}
+pub(super) fn ready() -> Result<(), String> {
+    recovery::empty()?;
+    let s = STATE.lock().unwrap();
+    if s.waiting || s.plan.is_some() || s.busy || s.attempted {
+        return Err("Check existing monitor or prior exit before another entry.".into());
+    }
+    Ok(())
+}
+
+fn matches_entry(f: &V, id: u64, payload: &V) -> bool {
+    let legs = &payload["orderLegCollection"];
+    f.is_object()
+        && f["id"] == id.to_string()
+        && f["short"] == legs[0]["instrument"]["symbol"]
+        && f["long"] == legs[1]["instrument"]["symbol"]
+        && legs[0]["quantity"].as_i64().unwrap_or(1)
+            == f["requested"].as_i64().unwrap_or_else(|| size(f))
+        && f["working"] != true
+}
+#[test]
+fn preconfigured_exits_bind_both_legs_and_order() {
+    let rules = Rules {
+        take: 50,
+        multiple: 20,
+    };
+    assert_eq!(rules.levels(70, 2000).unwrap(), (35, 140));
+    assert_eq!(rules.levels(85, 2000).unwrap(), (40, 170));
+    assert!(rules.levels(5, 2000).is_err());
+    let mut f = json!({"id":"102","short":"short","long":"long"});
+    let p = json!({"orderLegCollection":[{"instrument":{"symbol":"short"}},{"instrument":{"symbol":"long"}}]});
+    assert!(matches_entry(&f, 102, &p));
+    assert!(!matches_entry(&f, 103, &p));
+    f["long"] = json!("other");
+    assert!(!matches_entry(&f, 102, &p));
+}
+
+#[cfg(test)]
+mod close_tests {
+    use super::*;
+    #[test]
+    fn verify_broker_status_and_both_close_legs() {
+        let f = json!({"credit":70,"short":"S","long":"L"});
+        let mut o = close_payload(&f, 35);
+        assert_eq!(o["price"], "0.35");
+        o["orderId"] = json!(123);
+        o["status"] = json!("WORKING");
+        assert!(!close_status(&o, 123, &f).unwrap().0);
+        assert!(close_status(&o, 124, &f).is_none());
+        o["status"] = json!("CANCELED");
+        assert!(close_status(&o, 123, &f).unwrap().1.contains("CANCELED"));
+        o["status"] = json!("FILLED");
+        assert!(close_status(&o, 123, &f).is_none());
+        o["filledQuantity"] = json!(1);
+        o["orderLegCollection"][0]["legId"] = json!(8);
+        o["orderLegCollection"][1]["legId"] = json!(9);
+        o["orderActivityCollection"] = json!([{"executionType":"FILL","executionLegs":[{"legId":9,"quantity":1,"price":0.10},{"legId":8,"quantity":1,"price":0.40}]}]);
+        let (done, msg) = close_status(&o, 123, &f).unwrap();
+        assert!(done && msg.contains("0.30") && msg.contains("+40"));
+        o["orderLegCollection"][1]["instruction"] = json!("SELL_TO_OPEN");
+        assert!(close_status(&o, 123, &f).is_none());
+    }
+    #[test]
+    fn stale_edits_and_second_attempts_are_blocked() {
+        let f = json!({"id":"1"});
+        let p = Plan {
+            take: 50,
+            multiple: 20,
+            fill: f.clone(),
+            base: "demo".into(),
+            target: 35,
+            stop: 140,
+            cap: 150,
+            key: "current".into(),
+        };
+        let mut s = State {
+            waiting: false,
+            busy: false,
+            attempted: false,
+            message: String::new(),
+            plan: Some(p),
+        };
+        assert!(!can_manage(&s, "demo", &f, None));
+        assert!(!can_manage(&s, "demo", &f, Some("old")));
+        assert!(!can_manage(&s, "other", &f, Some("current")));
+        assert!(can_manage(&s, "demo", &f, Some("current")));
+        s.plan = None;
+        s.busy = true;
+        assert!(!can_manage(&s, "demo", &f, None));
+        s.busy = false;
+        s.attempted = true;
+        assert!(!can_manage(&s, "demo", &f, None));
+        assert!(!can_manage(&s, "demo", &f, Some("current")));
+    }
+}

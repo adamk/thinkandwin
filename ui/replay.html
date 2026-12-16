@@ -27,11 +27,11 @@
 <article>
 <h2>01 &nbsp; Build one spread</h2>
 <label>Strategy<select id="side"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
-<label>Width<select id="width"><option>20</option><option>10</option><option>5</option></select></label>
+<label>Width<select id="width"><option>10</option><option>20</option><option>5</option></select></label>
 <label>Risk cap ($)<input type="number" id="cap" value="2000" min="0" step=".01"></label>
 <label>Round-trip fees ($)<input type="number" id="fees" value="2.50" min="0" step=".01"></label>
 <div class="exitSettings">
-<label>Profit target<select id="take"><option value="0">Manual exits</option><option value="25">25% of credit</option><option value="50">50% of credit</option><option value="75">75% of credit</option></select></label>
+<label>Profit target<select id="take"><option value="0">Manual exits</option><option value="25">25% of credit</option><option value="50">50% of credit</option><option value="60">60% of credit</option><option value="75">75% of credit</option></select></label>
 <label>Stop debit<select id="multiple"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
 <small>Choose a profit target to enable both paper exits. Triggers use the closing debit before fees. The fill uses the observed debit, which can cross the threshold.</small>
 </div><table><thead><tr><th>Leg</th><th>Bid</th><th>Ask</th></tr></thead>
@@ -52,5 +52,5 @@
 <pre id="history">No trades yet.</pre>
 <footer>One contract per leg. Sell at the bid and buy at the ask. Advance a quote before closing. The demo clock advances only on clicks. Fees apply once per round trip. Reload restores the ledger. An open replay restarts at its entry quote.</footer>
 </main>
-<script src="book.js"></script><script src="dashboard.js"></script><script src="replay.js"></script>
+<script src="targets.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="replay.js"></script>
 </body></html>

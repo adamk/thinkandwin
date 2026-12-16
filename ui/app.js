@@ -57,6 +57,7 @@ async function render() {
   }
 }
 document.addEventListener('input', event => {
+  if (event?.target?.closest?.('#portfolio')) return;
   if (!event?.target?.closest?.('#market')) return render();
 });
 render();

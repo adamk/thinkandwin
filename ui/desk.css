@@ -14,6 +14,7 @@ nav button[aria-pressed=true]{background:#203948;color:#c5f7ed}
 .feedBar h2{width:auto;margin-right:auto;font-size:13px}
 #market #chainStatus{width:auto;color:#a3b9ce;font-size:12px;margin:0}
 #market #fetchChain{padding:6px 12px;background:#142d38;color:#97edd7;border:1px solid #31565a}
+.contextBox{padding:6px 14px}
 #paper{padding:12px 17px;margin:12px 0 7px;border:1px solid #32485c;border-radius:13px}
 .titleRow{justify-content:space-between}
 .titleRow h2{width:auto;font-size:16px;color:#eef6ff;letter-spacing:0}
@@ -60,3 +61,50 @@ nav button[aria-pressed=true]{background:#203948;color:#c5f7ed}
  #priceRow{flex-basis:100%}
  #market #paper{padding:10px}
 }
+.accountFields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.accountFields label{width:100%}
+#accounts input{font-size:14px}
+#portfolio{padding:18px 0;font-variant-numeric:tabular-nums}
+#portfolio .stats{grid-template-columns:repeat(3,1fr)}
+#portfolio h2{font-size:15px;margin:12px 0 6px}
+#portfolio button{width:auto;background:#85e6ca;color:#10232f;border:0;border-radius:8px;padding:9px 16px;cursor:pointer}
+#portfolio table{width:100%;border-collapse:collapse;font-size:13px}
+#portfolio td,#portfolio th{text-align:right;padding:10px;border-bottom:1px solid #293e51;white-space:nowrap}
+#portfolio :is(td,th):first-child{text-align:left;white-space:pre-wrap}
+#portfolio th{background:#172736;position:sticky;top:0;color:#afc8db}
+#brokerPositions,#brokerWorking,#brokerHistory{overflow:auto;max-height:36vh;margin:10px 0 20px}
+#orderWarning,header:has(#liveTab[aria-pressed=true]) b{color:#ffcc85}
+#liveTicket{background:#112232;border:1px solid #385267;padding:14px;border-radius:12px;margin:16px 0}
+#liveTicket summary{color:#97edd7;font-weight:600}
+#liveTicket[open] summary{margin-bottom:8px}
+#liveTicket label{width:100%}
+#liveTicket button{align-self:end;min-height:40px}
+#liveTicket button:disabled{opacity:.4;cursor:default}
+#ltSummary{line-height:1.5;margin:10px 0}
+#portfolio #ltSend{background:#ffad87;margin:8px 0}
+#liveReceipt,#ltPrompt{color:#ffc18c}
+#liveReceipt:empty{display:none}
+.creditChoice,#exitBar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:10px 0}
+#portfolio .creditChoice button{font-size:12px;background:#244459;color:#c8f2ef;min-height:30px;padding:6px 10px}
+#exitBar,#exitPanel details,#cancelPanel details{padding:12px;border:1px solid #74583b;background:#25232a;border-radius:10px;margin:10px 0}
+#exitBar span{color:#ffce91;flex:1}
+#exitBar button,#portfolio :is(#exitPanel,#cancelPanel) button{background:#ffbd87;color:#12232f;border-radius:6px;padding:8px 12px;margin:8px 0;border:none}
+#portfolio :is(#exitPanel,#cancelPanel) label{display:block;width:100%;margin-top:6px}
+#portfolio :is(#exitPanel,#cancelPanel) input{max-width:220px;display:block}
+#portfolio :is(#exitPanel,#cancelPanel) p{margin-bottom:6px}
+#portfolio :is(#exitPanel,#cancelPanel) button:disabled{opacity:.4}
+#spreadPanel{background:#132534;border:1px solid #36576c;border-radius:12px;padding:12px 16px;margin:12px 0}
+#spreadPanel h2{margin:0}
+#spreadPanel details{margin:10px 0 0}
+#spreadPanel label,#spreadPanel small{display:block;width:100%;margin:6px 0}
+#spreadPanel input{display:block;max-width:210px;margin:5px 0}
+#portfolio #spreadPanel button:last-child{background:#ffbd87}
+#spreadPanel button:disabled{opacity:.45}
+#portfolio #pauseEntries{background:#ffb69e;color:#32170e}
+#portfolio #pauseEntries:disabled{opacity:.6}
+#portfolio #riskActions button{padding:6px 12px;font-size:13px}
+#dailyLimits{padding:10px 0;border-block:1px solid #304253;margin:10px 0}
+#dailyLimits summary{font-size:14px}
+#dailyLimits .ticketGrid{align-items:end}
+#dailyLimits label{width:100%}
+#shadow pre{white-space:pre-wrap;line-height:1.65;color:#c5f7ed} #shStatus{display:block;margin:10px 0} #shadow .ticketGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:12px} #shadow input,#shadow select{width:100%;box-sizing:border-box}

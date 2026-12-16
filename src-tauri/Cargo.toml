@@ -6,20 +6,20 @@ license = "MIT"
 publish = false
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 chrono = "0.4"
 chrono-tz = "0.10"
 serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
-tauri = "2"
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "json"] }
+tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6", features = ["apple-native"] }
 uuid = { version = "1", features = ["v4"] }
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["sync","time"] }
 
 [features]
 default = ["custom-protocol"]

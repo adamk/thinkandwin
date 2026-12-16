@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const read=file=>readFileSync('ui/'+file+'.js','utf8');
+for(const side of ['P','C'])test(side+' live review guards, edit, departure and one explicit send with mock IPC',async()=>{
+  const fields={},el=id=>fields[id]??={value:''};
+  const now=Date.now(),calls=[];
+  let reason='Insufficient buying power';
+  const quote=(strike,bid)=>({symbol:'SPXW  261216'+side+String(strike*1000).padStart(8,'0'),side,strike,bid,ask:bid+.05,time:now,delta:side==='P'?-.1:.1});
+  const quotes=[quote(6900,1),quote(side==='P'?6880:6920,.25)];
+  async function invoke(cmd,args){
+    calls.push(cmd);
+    if(cmd==='schwab_snapshot')return {date:'2026-12-16',received:now,quotes};
+    if(cmd==='review_vertical'){
+      assert.equal(args.short,quotes[0].symbol);
+      assert.equal(args.long,quotes[1].symbol);
+      assert.equal(args.limit,70);assert.equal(args.quantity,side==='P'?1:2);
+      if(side==='P'){assert.equal(args.exits.take,60);assert.equal(args.exits.multiple,20);}
+      else assert.equal(args.exits,null);
+      return {...args,reason,price:'0.70',risk:193000,expires:now+15000,nonce:'mock'};
+    }
+    assert.equal(cmd,'send_vertical');
+    assert.equal(args.confirmation,'SEND 1234');
+    return 'Mock result';
+  }
+  const window={__TAURI__:{core:{invoke}},loadPortfolio:async()=>{}};
+  runInNewContext([read('costs'),read('book'),read('paper').split('(() => {')[0],read('ticket')].join('\n'),
+    {el,window,dollars:String,setTimeout(){},clearTimeout(){}});
+  async function start(){
+    window.resetTicket('1234');
+    Object.assign(el('ltSide'),{value:side});
+    el('ltFee').value='0.65';el('ltWidth').value='20';el('ltCap').value='2000';el('ltDelta').value='10';
+    await el('ltQuote').onclick();
+    assert.equal(el('ltPrice').value,'0.75');
+    assert.match(el('ltCosts').textContent,/round trip 260 .*7240/);
+    assert.match(el('ltMoney').textContent,/Max ROC 3.90%/);
+    if(side==='P'){el('ltTake').value='60';el('ltTake').oninput();assert.match(el('ltMoney').textContent,/0.30 pts/);}
+    if(side==='C'){el('ltQty').value='2';el('ltQty').oninput();assert.match(el('ltMoney').textContent,/Max profit 15000.*Max loss 385000/);}
+    const initial=el('ltQty').value;
+    for(const n of [20,30,31]){
+      el('ltQty').value=String(n);el('ltQty').oninput();
+      if(n===31)assert.equal(el('ltReview').disabled,true);
+      else assert.ok(el('ltMoney').textContent.includes('Max loss '+(192500*n)));
+    }
+    el('ltQty').value=initial;el('ltQty').oninput();
+    el('ltMid').onclick();
+    assert.equal(el('ltPrice').value,'0.75');
+    el('ltNatural').onclick();
+    assert.equal(el('ltPrice').value,'0.70');
+    await el('ltReview').onclick();
+  }
+  await start();
+  assert.match(el('ltSummary').textContent,/Blocked/);
+  assert.equal(el('ltConfirm').hidden,true);
+  reason=null;
+  await start();
+  assert.equal(el('ltConfirm').hidden,false);
+  function type(v){el('ltText').value=v;el('ltText').oninput();}
+  type('SEND 0000');assert.equal(el('ltSend').disabled,true);
+  type('SEND 1234');assert.equal(el('ltSend').disabled,false);
+  el('ltCap').oninput();await el('ltSend').onclick();
+  await start();type('SEND 1234');window.resetTicket();await el('ltSend').onclick();
+  assert.equal(calls.includes('send_vertical'),false);
+  await start();type('SEND 1234');
+  await Promise.all([el('ltSend').onclick(),el('ltSend').onclick()]);
+  assert.equal(calls.filter(c=>c==='send_vertical').length,1);
+  assert.equal(el('liveReceipt').textContent,'Mock result');
+});

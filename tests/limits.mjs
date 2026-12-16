@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+test('risk controls invalidate review, pause entries and require explicit resume',async()=>{
+  const fields={},el=id=>fields[id]??={value:''},calls=[];
+  let invalidated=0;
+  const window={invalidateReview(){invalidated++;},loadPortfolio:async()=>{},__TAURI__:{core:{invoke:async(cmd,args)=>calls.push({cmd,args})}}};
+  runInNewContext(readFileSync('ui/limits.js','utf8'),{window,el,dollars:String});
+  window.showLimits({limits:{loss:200000,trades:3,paused:false},daily:{pnl:-5000,trades:1,flat:true},complete:true});
+  assert.match(el('riskSummary').textContent,/195000 remaining/);
+  await el('pauseEntries').onclick();
+  assert.equal(calls[0].cmd,'pause_entries');
+  assert.equal(invalidated,1);
+  el('resumeCode').value='wrong';await el('saveLimits').onclick();assert.equal(calls.length,1);
+  el('resumeCode').value='RESUME';await el('saveLimits').onclick();
+  assert.equal(calls[1].args.resume,true);assert.equal(calls[1].args.loss,200000);
+  assert.equal(calls[1].args.trades,3);
+  window.riskActions({management:{cancel:[{}],fill:{}}},{});
+  assert.equal(el('quickCancel').hidden,false);
+  assert.equal(el('quickClose').hidden,false);
+});

@@ -1,0 +1,75 @@
+'use strict';
+(() => {
+  const money=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+  const usd=n=>Number.isFinite(n)?money.format(n):'—';
+  const et=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+  const time=s=>Number.isFinite(Date.parse(s))?et.format(new Date(s))+' ET':'—';
+  const refresh=el('brokerRefresh'),status=el('brokerStatus');
+  let generation=0;
+  window.clearPortfolio=()=>{
+    generation++;
+    window.resetTicket?.();
+    window.manageOrders?.();
+    el('brokerTitle').textContent='Schwab account';
+    el('brokerData').hidden=true;
+    el('brokerPast').open=false;
+    status.textContent='';
+    for(const field of ['Equity','Cash','Power','Positions','Working','History']) el('broker'+field).replaceChildren();
+    refresh.disabled=false;
+  };
+  function table(id,headers,rows,empty){
+    const box=el(id);
+    if(!rows.length){box.textContent=empty;return;}
+    const grid=document.createElement('table');
+    function row(values,tag){
+      const tr=document.createElement('tr');
+      for(const value of values){
+        const cell=document.createElement(tag);
+        cell.textContent=value??'—';
+        tr.append(cell);
+      }
+      grid.append(tr);
+    }
+    row(headers,'th');
+    for(const values of rows) row(values,'td');
+    box.replaceChildren(grid);
+  }
+  window.loadPortfolio=async()=>{
+    if(refresh.disabled)return;
+    window.clearPortfolio();
+    const request=generation;
+    refresh.disabled=true;
+    status.textContent='Requesting Schwab snapshot…';
+    try{
+      const data=await window.__TAURI__.core.invoke('account_dashboard');
+      if(request!==generation)return;
+      el('brokerTitle').textContent='Schwab •••• '+data.suffix;
+      for(const key of ['Equity','Power','Cash']) el('broker'+key).textContent=usd(data[key.toLowerCase()]);
+      table('brokerPositions',['Instrument','Qty','Market value','Unrealized P&L'],
+        data.positions.map(p=>[p.symbol,p.qty,usd(p.value),usd(p.pnl)]),'No positions returned.');
+      el('orderWarning').hidden=data.complete;
+      el('orderWarning').textContent=data.complete?'':'Orders unconfirmed · '+(data.orderIssue||'Incomplete response.')+' Verify directly with Schwab.';
+      const orders=data.orders.sort((a,b)=>Date.parse(b.entered)-Date.parse(a.entered));
+      function showOrders(id,list){
+        table(id,['Legs','Type','Price','Status','Filled / left','Entered'],list.map(o=>[o.legs,o.kind,usd(o.price),o.status,(o.filled??'—')+' / '+(o.remaining??'—'),time(o.entered)]),
+          data.complete?'No matching orders returned.':'Unable to confirm orders.');
+      }
+      showOrders('brokerWorking',orders.filter(o=>!['FILLED','CANCELED','REPLACED','REJECTED','EXPIRED'].includes(o.status)));
+      const end=Date.parse(data.asOf);
+      const recent=orders.filter(o=>Date.parse(o.entered)>=end-60*86400000 && Date.parse(o.entered)<=end);
+      showOrders('brokerHistory',recent);
+      window.resetTicket?.(data.suffix);
+      window.showLimits?.(data);
+      window.manageOrders?.(data);
+      status.textContent='Snapshot · '+time(data.asOf)+' · Manual refresh';
+      el('brokerData').hidden=false;
+    }catch{
+      if(request!==generation)return;
+      window.clearPortfolio();
+      status.textContent='Account unavailable. Check Schwab sign-in on Paper desk, then retry.';
+    }finally{
+      if(request===generation)refresh.disabled=false;
+    }
+  };
+  refresh.onclick=()=>{window.restoreOrders?.();return window.loadPortfolio();};
+})();

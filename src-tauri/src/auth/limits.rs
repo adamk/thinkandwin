@@ -1,0 +1,312 @@
+// Gross cash flows in cents of account currency. One premium cent is $1 per spread.
+use super::{account_entry, STORE_ERROR};
+use chrono::Utc;
+use chrono_tz::America::New_York;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value as V};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
+
+const INCOMPLETE: &str = "Today's SPXW fills are incomplete. Check orders and positions at Schwab.";
+const PAUSED: &str = "New entries paused. Closing and cancellation remain available.";
+static FREEZE: AtomicBool = AtomicBool::new(false);
+static WRITER: Mutex<()> = Mutex::new(());
+#[derive(Default, Serialize, Deserialize)]
+struct Settings {
+    loss: u64,
+    trades: u64,
+    paused: bool,
+}
+fn read() -> Result<Settings, String> {
+    match account_entry("live-risk-v1")?.get_password() {
+        Ok(raw) => serde_json::from_str(&raw).map_err(|_| STORE_ERROR.into()),
+        Err(keyring::Error::NoEntry) => Ok(Settings::default()),
+        Err(_) => Err(STORE_ERROR.into()),
+    }
+}
+fn save(s: &Settings) -> Result<(), String> {
+    let item = account_entry("live-risk-v1")?;
+    let raw = serde_json::to_string(s).map_err(|_| STORE_ERROR)?;
+    item.set_password(&raw).map_err(|_| STORE_ERROR)?;
+    if item.get_password().map_err(|_| STORE_ERROR)? != raw {
+        return Err(STORE_ERROR.into());
+    }
+    Ok(())
+}
+pub(super) fn settings() -> V {
+    match read() {
+        Ok(mut s) => {
+            s.paused |= FREEZE.load(Ordering::SeqCst);
+            json!(s)
+        }
+        Err(_) => V::Null,
+    }
+}
+#[tauri::command]
+pub fn pause_entries() -> Result<(), String> {
+    FREEZE.store(true, Ordering::SeqCst);
+    let _lock = WRITER.lock().unwrap();
+    let mut s = read()?;
+    s.paused = true;
+    save(&s)
+}
+#[tauri::command]
+pub fn set_limits(
+    loss: u64,
+    trades: u64,
+    resume: bool,
+    confirmation: String,
+) -> Result<(), String> {
+    let _lock = WRITER.lock().unwrap();
+    if !(1..=100_000_000_00).contains(&loss) || !(1..=10000).contains(&trades) {
+        return Err("Enter positive limits.".into());
+    }
+    let paused = read()?.paused || FREEZE.load(Ordering::SeqCst);
+    if resume && confirmation != "RESUME" {
+        return Err("Type RESUME to allow new entries.".into());
+    }
+    save(&Settings {
+        loss,
+        trades,
+        paused: paused && !resume,
+    })?;
+    if resume {
+        FREEZE.store(false, Ordering::SeqCst)
+    }
+    Ok(())
+}
+
+pub(super) fn qty(v: &V) -> Option<i64> {
+    let q = v.as_f64()?;
+    (q.fract() == 0. && (1.0..=10000.).contains(&q)).then_some(q as i64)
+}
+// Leg quantities describe the submitted order, execution quantities the position.
+pub(super) fn executed(o: &V, working: bool) -> Option<(i64, i64)> {
+    let legs = o["orderLegCollection"].as_array()?;
+    if legs.len() != 2 {
+        return None;
+    }
+    let requested = qty(&legs[0]["quantity"])?;
+    let filled = qty(&o["filledQuantity"])?;
+    if qty(&legs[1]["quantity"])? != requested || filled > requested {
+        return None;
+    }
+    match o["status"].as_str()? {
+        "FILLED" if filled == requested => (),
+        "CANCELED" | "EXPIRED" if filled < requested => (),
+        "WORKING" | "PARTIALLY_FILLED" | "PENDING_CANCEL"
+            if working
+                && filled < requested
+                && o["remainingQuantity"].as_f64() == Some((requested - filled) as f64) =>
+        {
+            ()
+        }
+        _ => return None,
+    }
+    Some((filled, requested))
+}
+pub(super) fn leg_total(o: &V, leg: &V, q: i64) -> Option<i64> {
+    let id = leg["legId"].as_u64()?;
+    let (mut total, mut count) = (0i64, 0i64);
+    for a in o["orderActivityCollection"].as_array()? {
+        if a["executionType"] != "FILL" {
+            continue;
+        }
+        for e in a["executionLegs"].as_array()? {
+            if e["legId"].as_u64()? != id {
+                continue;
+            }
+            let size = qty(&e["quantity"])?;
+            let cents = e["price"].as_f64()? * 100.;
+            if !(0.0..10_000_000.).contains(&cents) || (cents - cents.round()).abs() > 1e-6 {
+                return None;
+            }
+            total += size * cents.round() as i64;
+            count += size;
+            if count > q {
+                return None;
+            }
+        }
+    }
+    (count == q).then_some(total)
+}
+pub(super) fn summarize(rows: &[V], day: &str) -> Option<V> {
+    let prefix = format!("SPXW  {day}");
+    let mut trades = 0u64;
+    let mut cash = 0i64;
+    let mut net = std::collections::BTreeMap::<String, i64>::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for o in rows {
+        if let Some(children) = o["childOrderStrategies"].as_array() {
+            if !children.is_empty() {
+                let child = summarize(children, day)?;
+                if child["trades"] != 0 || child["pnl"] != 0 || child["flat"] != true {
+                    return None;
+                }
+            }
+        }
+        let Some(legs) = o["orderLegCollection"].as_array() else {
+            continue;
+        };
+        if !legs.iter().any(|l| {
+            l["instrument"]["symbol"]
+                .as_str()
+                .is_some_and(|s| s.starts_with(&prefix))
+        }) {
+            continue;
+        }
+        if o["filledQuantity"].as_f64() == Some(0.)
+            && o["status"] != "FILLED"
+            && !o["orderActivityCollection"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|a| a["executionType"] == "FILL"))
+        {
+            continue;
+        }
+        let time = chrono::DateTime::parse_from_rfc3339(
+            o["closeTime"]
+                .as_str()
+                .or_else(|| o["enteredTime"].as_str())?,
+        )
+        .ok()?;
+        if time.with_timezone(&New_York).format("%y%m%d").to_string() != day {
+            continue;
+        }
+        if !seen.insert(o["orderId"].as_u64()?)
+            || legs.len() != 2
+            || legs[0]["legId"] == legs[1]["legId"]
+        {
+            return None;
+        }
+        let (q, _) = executed(o, false)?;
+        let mut instructions = Vec::new();
+        for l in legs {
+            let symbol = l["instrument"]["symbol"].as_str()?;
+            if !symbol.starts_with(&prefix) {
+                return None;
+            }
+            let action = l["instruction"].as_str()?;
+            instructions.push(action);
+            let sign = if action.starts_with("SELL_") { 1 } else { -1 };
+            cash += sign * leg_total(o, l, q)? * 100;
+            *net.entry(symbol.to_string()).or_default() += sign * q;
+        }
+        instructions.sort();
+        match instructions.as_slice() {
+            ["BUY_TO_OPEN", "SELL_TO_OPEN"] => trades += 1,
+            ["BUY_TO_CLOSE", "SELL_TO_CLOSE"] => {}
+            _ => return None,
+        }
+    }
+    Some(json!({"day":day,"trades":trades,"pnl":cash,"flat":net.values().all(|v|*v==0)}))
+}
+fn check(s: &Settings, a: &V, risk: u64, day: &str) -> Result<(), String> {
+    if s.paused {
+        return Err(PAUSED.into());
+    }
+    if s.loss == 0 || s.trades == 0 {
+        return Err("Set daily risk limits before live entry.".into());
+    }
+    let d = &a["daily"];
+    if a["complete"] != true || d["day"] != day || d["flat"] != true {
+        return Err(INCOMPLETE.into());
+    }
+    if d["trades"].as_u64().ok_or(INCOMPLETE)? >= s.trades {
+        return Err("Daily trade limit reached.".into());
+    }
+    let used = d["pnl"].as_i64().ok_or(INCOMPLETE)?.min(0).unsigned_abs();
+    if risk > s.loss.saturating_sub(used) {
+        return Err("Maximum spread loss exceeds remaining daily risk budget.".into());
+    }
+    Ok(())
+}
+pub(super) fn guard(a: &V, risk: u64) -> Result<(), String> {
+    let s = read()?;
+    if FREEZE.load(Ordering::SeqCst) {
+        return Err(PAUSED.into());
+    }
+    check(
+        &s,
+        a,
+        risk,
+        &Utc::now()
+            .with_timezone(&New_York)
+            .format("%y%m%d")
+            .to_string(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn order(open: bool) -> V {
+        let (sell, buy, price) = if open {
+            ("SELL_TO_OPEN", "BUY_TO_OPEN", 1.00)
+        } else {
+            ("BUY_TO_CLOSE", "SELL_TO_CLOSE", 1.50)
+        };
+        json!({"orderId":if open{1}else{2},"status":"FILLED","filledQuantity":2,"enteredTime":"2026-12-16T15:00:00Z",
+        "orderLegCollection":[{"legId":1,"instruction":sell,"quantity":2,"instrument":{"symbol":"SPXW  261216P06890000"}},
+        {"legId":2,"instruction":buy,"quantity":2,"instrument":{"symbol":"SPXW  261216P06870000"}}],
+        "orderActivityCollection":[{"executionType":"FILL","executionLegs":[{"legId":1,"quantity":1,"price":price},{"legId":1,"quantity":1,"price":price},{"legId":2,"quantity":2,"price":0.30}]}]})
+    }
+    #[test]
+    fn canceled_partial_counts_executions_only() {
+        let mut entry = order(true);
+        for i in 0..2 {
+            entry["orderLegCollection"][i]["quantity"] = json!(30);
+        }
+        entry["status"] = json!("WORKING");
+        assert!(summarize(&[entry.clone()], "261216").is_none());
+        entry["status"] = json!("CANCELED");
+        let day = summarize(&[entry, order(false)], "261216").unwrap();
+        assert_eq!(day["trades"], 1);
+        assert_eq!(day["flat"], true);
+        assert_eq!(day["pnl"], -10000);
+    }
+    #[test]
+    fn two_spreads_count_once_and_loss_reduces_next_allowance() {
+        let d = summarize(&[order(false), order(true)], "261216").unwrap();
+        assert_eq!(d["pnl"], -10000);
+        assert_eq!(d["trades"], 1);
+        assert_eq!(d["flat"], true);
+        let a = json!({"complete":true,"daily":d});
+        let mut s = Settings {
+            loss: 210000,
+            trades: 2,
+            paused: false,
+        };
+        assert!(check(&s, &a, 200000, "261216").is_ok());
+        assert!(check(&s, &a, 200001, "261216").is_err());
+        assert!(check(&s, &a, 1, "261217").is_err());
+        s.paused = true;
+        assert!(check(&s, &a, 1, "261216").is_err());
+        s.paused = false;
+        s.trades = 1;
+        assert!(check(&s, &a, 1, "261216").is_err());
+    }
+    #[test]
+    fn reject_unbalanced_missing_split_fills_and_duplicate_orders() {
+        let mut x = order(true);
+        assert_eq!(summarize(&[x.clone()], "261216").unwrap()["flat"], false);
+        assert!(summarize(&[x.clone(), x.clone()], "261216").is_none());
+        x["orderActivityCollection"][0]["executionLegs"][2]["quantity"] = json!(1);
+        assert!(summarize(&[x], "261216").is_none());
+    }
+    #[test]
+    fn gross_profit_does_not_expand_budget() {
+        let s = Settings {
+            loss: 10000,
+            trades: 2,
+            paused: false,
+        };
+        let mut a =
+            json!({"complete":true,"daily":{"day":"261216","flat":true,"pnl":5000,"trades":1}});
+        assert!(check(&s, &a, 10001, "261216").is_err());
+        assert!(check(&Settings::default(), &a, 1, "261216").is_err());
+        a["complete"] = json!(false);
+        assert!(check(&s, &a, 1, "261216").is_err());
+    }
+}

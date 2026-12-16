@@ -5,8 +5,28 @@
 <details id=market>
 <summary>Schwab · Read-only SPXW chain</summary>
 <p>Independent of the simulator. Fetch once using a dedicated market-data token. Quotes expire after 60 seconds.</p>
+<details id=auth>
+<summary>Connect on macOS</summary>
+<p>Use your own market-data app. Sign in at Schwab in your browser. After redirect, copy the full loopback address into this field within five minutes, even if the local page does not load. Never share that address. Clear your clipboard afterward.</p>
+<button id=login>Open Schwab sign-in</button>
+<input type=password id=callback autocomplete=off spellcheck=false aria-label="Schwab redirect URL" placeholder="Paste the full redirect URL here" disabled>
+<button id=finish disabled>Complete sign-in</button>
+<button id=forget>Forget local tokens</button>
+<output id=authStatus aria-live=polite></output>
+</details>
 <button type=button id=fetchChain>Fetch snapshot</button>
 <output id=chainStatus aria-live="polite">Disconnected</output>
+<details id=paper>
+<summary>Paper trade · One spread</summary>
+<p>Uses the short bid and long ask to open, then the short ask and long bid to close. Refresh before closing. Quotes must be under 15 seconds old. No broker orders. Reload clears this ledger.</p>
+<label>Sell <select id=paperShort></select></label>
+<label>Buy <select id=paperLong></select></label>
+<label>Maximum paper risk ($)<input id=paperCap type=number value=2000></label>
+<label>Round-trip fees ($)<input id=paperFee type=number step=.01 value=0></label>
+<button id=paperOpen disabled>Simulate entry</button><button id=paperClose disabled>Simulate exit</button>
+<output id=paperStatus aria-live=polite></output>
+<output id=paperActive></output><pre id=paperHistory></pre>
+</details>
 <div id=tableWrap><table><thead><tr><th>Contract</th><th>Bid</th><th>Ask</th><th>Quote ET</th></tr></thead>
 <tbody id=quotes></tbody></table></div>
 </details>
@@ -40,4 +60,4 @@
 </g></svg>
 <label>SPX settlement<input type=number step=.01 min=0 id=spot value=6800></label>
 <strong id=profit aria-live=polite></strong>
-</div></article></section><footer><small>¹ Enter estimated total fees per spread. Limits are illustrative and reset on reload. No live chain, buying power, fills or exit monitoring. Strikes are generated for testing and may not be listed. No orders can be sent.</small></footer><script src="payoff.js"></script><script src="app.js"></script><script src="chain.js"></script><script src="picker.js"></script><script src="market.js"></script></html>
+</div></article></section><footer><small>¹ Enter estimated total fees per spread. Limits are illustrative and reset on reload. The simulated ticket is independent of the Schwab panel. No buying power or exit monitoring. Strikes are generated for testing and may not be listed. No orders can be sent.</small></footer><script src="payoff.js"></script><script src="app.js"></script><script src="chain.js"></script><script src="picker.js"></script><script src="market.js"></script><script src="auth.js"></script><script src="book.js"></script><script src="paper.js"></script></html>

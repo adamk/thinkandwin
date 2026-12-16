@@ -56,5 +56,7 @@ async function render() {
     if (current === revision) status.textContent = 'Blocked · ' + String(error);
   }
 }
-document.addEventListener('input', render);
+document.addEventListener('input', event => {
+  if (!event?.target?.closest?.('#market')) return render();
+});
 render();

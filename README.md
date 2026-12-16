@@ -1,7 +1,7 @@
 # thinkandwin
 
 An offline SPXW credit spread simulator built with Rust and Tauri 2.
-This early source preview has no brokerage connection, live quotes or order submission.
+The default ticket uses invented prices. A separate experimental panel can request read-only market data and simulate fills. There is no broker order submission.
 
 ## Run on macOS
 
@@ -40,8 +40,22 @@ Open **Choose a simulated spread** with Same day selected. Each row uses the sho
 
 ## Optional Schwab snapshot (experimental)
 
-Start without credentials for the offline simulator. To exercise the read-only panel, supply a dedicated, short-lived Schwab market-data access token to the running desktop process via THINKANDWIN_MARKET_TOKEN using your own secure launcher. Do not put a token in the repository, a command line, a screenshot or an issue. Do not reuse another application's token store. There is no built-in sign-in or refresh yet.
+The default simulator needs no credentials. Use your own approved Schwab market-data application, separate from other tools. Never put keys, tokens or redirect URLs in source files, chat, shell history, screenshots or issues.
+
+### macOS sign-in
+
+1. Register the exact callback `https://127.0.0.1:8182` for the dedicated app. Load THINKANDWIN_APP_KEY and THINKANDWIN_APP_SECRET privately into the desktop process environment through a secure launcher. Do not embed credentials in a shared binary.
+2. Open **Connect on macOS** and start sign-in in the default browser. After consenting at Schwab, the browser redirects to the loopback address. There is no local listener. Copy the full address from the browser into the masked app field within five minutes, complete sign-in, then clear the clipboard. Treat the redirect as private. A missing or mismatched state requires restarting sign-in.
+3. OAuth tokens are kept in macOS Keychain for that client ID. A snapshot request refreshes the access token when fewer than 90 seconds remain. The app does not refresh in the background. Sign in again if refresh authorization expires. **Forget local tokens** removes this app’s stored tokens for the configured client ID. Revoke authorization separately at Schwab if needed.
+
+On other platforms only the developer-provided THINKANDWIN_MARKET_TOKEN process variable is supported. Native sign-in is macOS-only. The callback and provider-specific fields still need verification with an approved app.
 
 Expand **Schwab · Read-only SPXW chain** and click **Fetch snapshot**. Each click requests the current Eastern date from the fixed Schwab market-data chains endpoint. There are no account, order or background polling calls. The Rust command returns only normalized quotes to the webview. The simulator remains synthetic and cannot submit orders.
 
 The parser expects explicit undelayed status, PM settlement, standard whole-point SPXW strikes, matching OCC dates, zero DTE and recent millisecond quote timestamps. It omits zero bids and expires rows after 60 seconds. This is a display filter, not an execution-quality check. The response shape has only been tested against synthetic fixtures. A missing field may cause a valid quote to be omitted.
+
+## Paper desk
+
+Choose a short contract and a matching long wing from a snapshot. One spread at a time, no broker orders. Entry uses short bid minus long ask. A later snapshot closes at short ask minus long bid. The fee is a round-trip estimate deducted once. The cap includes the full spread loss and fees. Only quotes younger than 15 seconds and within three seconds of each other are accepted. Missing or stale exit quotes leave the position open.
+
+The in-memory journal clears on reload. It has no automatic settlement, stop orders, liquidity model or guaranteed fills. Do not use simulated outcomes as evidence of achievable execution.

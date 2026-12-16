@@ -27,3 +27,8 @@ footer{line-height:1.25}
 #market th,#market td{padding:7px;border-bottom:1px solid #34485a}
 #market th{position:sticky;top:0;background:#152231}
 #market :is(th,td):first-child{text-align:left;white-space:pre}
+#auth, #paper{margin:15px 0;padding:12px;background:#111e2b;border-radius:10px}
+#market button:not(#fetchChain){font:600 13px system-ui;color:#bde9ff;background:#1b3349;padding:9px;border:1px solid #37556f;border-radius:6px;margin:6px 4px 6px 0;cursor:pointer}
+#market button:disabled{opacity:.45;cursor:default}
+#market output{display:block;font:14px system-ui;margin:8px 0}
+#paper select{max-width:300px}

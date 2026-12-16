@@ -8,6 +8,13 @@
     hour: '2-digit', minute: '2-digit', second: '2-digit'
   });
   let timer;
+  let generation = 0;
+  window.clearMarket = () => {
+    generation++;
+    clear();
+    status.textContent = 'Disconnected';
+    window.paperDesk?.update(null);
+  };
   function clear() {
     clearTimeout(timer);
     body.replaceChildren();
@@ -16,6 +23,7 @@
     clear();
     const now = Date.now();
     const rows = snapshot.quotes.filter(q => q.time <= now && now - q.time < 60000);
+    window.paperDesk?.update({...snapshot, quotes:rows});
     if (!rows.length) {
       status.textContent = 'Snapshot expired. Fetch again.';
       return;
@@ -38,12 +46,16 @@
   button.onclick = async () => {
     if (button.disabled) return;
     clear();
+    const request = ++generation;
+    window.paperDesk?.update(null);
     button.disabled = true;
     status.textContent = 'Requesting snapshot…';
     try {
       if (!window.__TAURI__) throw 'Open in the desktop app.';
-      paint(await window.__TAURI__.core.invoke('schwab_snapshot'));
+      const data = await window.__TAURI__.core.invoke('schwab_snapshot');
+      if (generation === request) paint(data);
     } catch (error) {
+      if (generation !== request) return;
       clear();
       status.textContent = typeof error === 'string' ? error : 'Snapshot unavailable.';
     } finally {

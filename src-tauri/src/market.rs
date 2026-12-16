@@ -1,4 +1,4 @@
-// Read-only market data. No account endpoints, token refresh or disk cache.
+// Read-only market data. No account endpoints or quote cache.
 use chrono::{NaiveDate, Utc};
 use chrono_tz::America::New_York;
 use serde::Serialize;
@@ -69,6 +69,9 @@ fn parse(data: &Value, date: NaiveDate, now: i64) -> Result<Snapshot, String> {
 
 #[tauri::command]
 pub async fn schwab_snapshot() -> Result<Snapshot, String> {
+    #[cfg(target_os = "macos")]
+    let token = crate::auth::access().await?;
+    #[cfg(not(target_os = "macos"))]
     let token = std::env::var("THINKANDWIN_MARKET_TOKEN").ok()
         .filter(|v| !v.trim().is_empty())
         .ok_or("No dedicated market-data token. Simulation remains available.")?;

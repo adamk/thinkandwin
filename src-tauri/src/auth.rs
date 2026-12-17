@@ -327,6 +327,7 @@ pub mod ticket;
 
 pub mod manage;
 pub mod limits;
+pub mod disclosure;
 
 pub(crate) fn update_guard() -> Result<impl Drop, String> {
     let guard=ACCOUNT_SESSION.try_lock().map_err(|_| "Live account operation in progress.")?;

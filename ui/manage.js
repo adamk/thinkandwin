@@ -127,6 +127,11 @@ function monitorHealth(status,now){
         send.onclick=async()=>{
           const limit=check();
           if(el('portfolio').hidden||busy||send.disabled||snapshot!==data)return;
+          if(order.kind==='NET_CREDIT'&&el('liveTicket').hidden){
+            el('riskDisclosure').open=true;
+            el('riskSummaryText').focus();
+            code.value='';check();return;
+          }
           const confirmation=code.value;
           code.value='';busy=send.disabled=amount.disabled=code.disabled=true;
           receipt.textContent='Rechecking order before replacement…';

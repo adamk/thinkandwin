@@ -199,3 +199,12 @@ section.tradeRisk,section#shPosition{display:block}
 #gexPanel tr>:first-child{text-align:left}
 #gexPanel .positive{color:#78edce}
 #gexPanel .negative,#gexPanel .demo{color:#ffac93}
+#riskDisclosure{margin:14px 0;padding:16px 20px;border:1px solid #805d35;border-radius:12px;background:#152330;color:#d4e3ed;line-height:1.5;font-size:14px}
+#riskDisclosure summary{color:#ffd18b;font-size:16px;font-weight:650;cursor:pointer}
+#riskDisclosure p{margin:10px 0;line-height:1.5;color:#d4e3ed;font-size:14px}
+#riskDisclosure h3{font-size:14px;margin:14px 0;color:#fff}
+#riskAnswers{border-top:1px solid #395063;padding-top:10px}
+#riskAnswers label{display:flex;gap:10px;align-items:flex-start;width:auto;color:#eff7ff;font-size:14px;cursor:pointer;margin:9px 0}
+#riskAnswers input{width:17px;height:17px;margin:2px 0;flex:none;accent-color:#81ebce}
+#riskNotice{display:block;color:#ffd18b;margin:12px 0}
+#acceptRisk:disabled{opacity:.55;cursor:default}

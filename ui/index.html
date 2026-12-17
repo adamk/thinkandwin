@@ -12,7 +12,7 @@
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.0-beta.11 · Public</p>
+<p id="aboutVersion">Version 0.1.0-beta.12 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>
@@ -191,6 +191,21 @@
 <div class="feedBar"><h2 id="brokerTitle">Schwab account</h2><button id="brokerRefresh">Refresh account</button></div>
 <small id="brokerStatus" role="status"></small>
 <div class="creditChoice" id="riskActions"><button id="pauseEntries">Pause new entries</button><button id="quickCancel" hidden>Cancel working order…</button><button id="quickClose" hidden>Close position…</button><small id="pauseStatus" role="status"></small></div>
+<details id="riskDisclosure">
+<summary id="riskSummaryText">Before opening a Live trade</summary>
+<h3>Live trading risk disclosure · Version 1</h3>
+<p>Live orders use real money. Trading options, especially options expiring today (0DTE), can cause substantial losses within minutes. Paper results do not predict actual fills or returns.</p>
+<p>Software errors, stale quotes, connection failures and broker outages can delay or prevent orders. Local exits require the app to stay open, connected and awake. Stop triggers and risk limits cannot guarantee execution, price or a maximum loss. Orders already sent may remain active after you close the app.</p>
+<p>You are responsible for your trading decisions. Check each order and verify fills, cancellations and positions directly with Schwab. Keep another way to access your account.</p>
+<p>thinkandwin is experimental software provided “as is” without warranties of any kind. It provides no investment advice. To the fullest extent permitted by law, Foxchase Trading, LLC and the software’s developers and contributors disclaim liability for trading losses and other damages arising from its use.</p>
+<p>thinkandwin is independently developed and is neither affiliated with nor endorsed by Charles Schwab.</p>
+<div id="riskAnswers">
+<label><input type="checkbox" id="realMoney" autocomplete="off">I understand that Live orders use real money in my brokerage account.</label>
+<label><input type="checkbox" id="exitRisk" autocomplete="off">I understand that automated exits can fail and stops do not guarantee execution.</label>
+<label><input type="checkbox" id="ownRisk" autocomplete="off">I accept this disclosure and take responsibility for the risks of trading with experimental software.</label>
+<span id="riskNotice" role="status">You can still cancel orders and manage existing positions.</span>
+<div class="actionRow"><button id="returnPaper">Return to Paper</button><button id="acceptRisk" disabled>Accept &amp; Enable Live Trading</button></div>
+</div></details>
 <div id="brokerData" hidden>
 <div class="stats"><div>Net liquidation<strong id="brokerEquity"></strong></div><div>Cash balance<strong id="brokerCash"></strong></div><div>Buying power<strong id="brokerPower"></strong></div>
 <div>Entries today (ET)<strong id="brokerEntries" title="Filled same-day SPXW opening orders in the account snapshot.">—</strong></div></div>
@@ -205,7 +220,7 @@
 <label id="resumeLabel" hidden>Type RESUME to unlock<input id="resumeCode" autocomplete="off"></label><button id="saveLimits">Save limits</button></div>
 <small>Applies to this computer. Pausing blocks new entries and entry replacements. Existing orders and exit monitors remain active.</small></details>
 <div id="liveReceipt" role="alert"></div><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
-<details id="liveTicket"><summary>New SPXW credit spread · DAY</summary>
+<details id="liveTicket" hidden><summary>New SPXW credit spread · DAY</summary>
 <div class="entryRefresh"><label><input type="checkbox" id="ltAuto" checked> Auto-refresh · 5s</label><small id="ltAge"></small></div>
 <small>Real account · Optional exits run locally after a confirmed fill. Keep this app open and your computer awake.</small>
 <div class="ticketGrid">
@@ -235,4 +250,4 @@
 <details id="brokerPast"><summary>Order history · Last 60 days</summary><div id="brokerHistory"></div></details>
 </div></main>
 <script src="common.js"></script><script src="market.js"></script><script src="auth.js"></script><script src="targets.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script>
-<script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="simulated.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="gex.js"></script><script src="tabs.js"></script></body></html>
+<script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="simulated.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="gex.js"></script><script src="disclosure.js"></script><script src="tabs.js"></script></body></html>

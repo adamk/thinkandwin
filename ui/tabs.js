@@ -17,6 +17,7 @@
       window.clearMarket?.();
       el('auth').open=false;
       el('callback').value='';
+      window.checkDisclosure?.();
       window.loadPortfolio();
     }else{
       window.clearPortfolio?.();

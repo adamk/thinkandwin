@@ -188,6 +188,7 @@ pub async fn review_vertical(
 
 #[tauri::command]
 pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String, String> {
+    super::disclosure::require_entry()?;
     let _guard = ACCOUNT_SESSION.lock().await;
     let r = REVIEW.lock().await.take().ok_or(EXPIRED)?;
     if nonce != r.nonce

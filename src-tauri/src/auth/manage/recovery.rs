@@ -624,6 +624,10 @@ pub async fn replace_live(
     let Some(Journal::Order(mut o)) = read()? else {
         return Err(CHANGED.into());
     };
+    // A tracked fill identifies a closing order. Leave exit management available.
+    if o.fill.is_none() {
+        crate::auth::disclosure::require_entry()?;
+    }
     let id = o.id.ok_or(PENDING)?;
     if order["id"] != id.to_string()
         || confirmation != format!("REPLACE {id} {}.{:02}", limit / 100, limit % 100)

@@ -25,6 +25,8 @@ thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates eve
 
 The [free self-hosted foxchase-gex dashboard](https://github.com/adamk/foxchase-gex) can supply SPX and NDX context on both tabs. The panel is off by default. It does not provide spread quotes or change strike selection, risk checks, fills, or exits.
 
+![Optional local panel with synthetic SPX and NDX spot, net GEX and positive and negative strikes](docs/local-gex.png)
+
 **Already using your Market Data app for GEX?** The public terminal still requests SPXW chains and two-leg bid/ask quotes directly from Schwab. Connecting the panel does not share the dashboard’s authorization or supply those quotes. If the portal blocks another Market Data app, this panel alone will not resolve that limit. Do not copy OAuth token files between applications.
 
 1. Install and run the dashboard on the **same computer** using its [setup instructions](https://github.com/adamk/foxchase-gex#readme). For a credential-free preview, run `python -m gex_client.synthetic_demo --port 8765` in its activated environment. Demo values appear only in Paper.

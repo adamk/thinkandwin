@@ -7,3 +7,7 @@
 #aboutApp p{font-size:14px;margin:8px 0 18px}
 #aboutApp output{font-size:13px;overflow-wrap:anywhere}
 #aboutApp form{display:block;margin:18px auto 0}
+
+#updateBadge{font-size:12px;color:#78edce}
+#aboutApp [hidden],#brandButton [hidden]{display:none}
+#aboutApp #updateStatus{font-size:13px;line-height:1.45}

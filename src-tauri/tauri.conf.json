@@ -1,5 +1,5 @@
 {
- "productName":"Foxchase Trader","version":"0.1.0-beta.3","identifier":"app.thinkandwin.desktop",
+ "productName":"Foxchase Trader","version":"0.1.0-beta.4","identifier":"app.thinkandwin.desktop",
  "build":{"frontendDist":"../ui"},
  "app":{"withGlobalTauri":true,"windows":[{"title":"Foxchase Trader","width":1060,"height":830,"minWidth":520,"minHeight":540}],
  "security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'"}},

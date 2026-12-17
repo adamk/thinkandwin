@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+test('launch check, no overlapping requests, manual retry and offline state',async()=>{
+ const html=readFileSync('ui/index.html','utf8');
+ const version=JSON.parse(readFileSync('src-tauri/tauri.conf.json')).version;
+ assert.ok(html.includes('Version '+version+' · '));
+ for(const id of ['checkUpdates','updateStatus','updateBadge'])assert.ok(html.includes('id="'+id+'"'));
+ const fields={aboutApp:{querySelectorAll:()=>[]}};
+ const document={getElementById:id=>fields[id]??={hidden:true}};
+ let calls=0, next='0.1.0-beta.10';
+ const invoke=async cmd=>{assert.equal(cmd,'check_updates');calls++;if(next==='fail')throw Error();return next;};
+ runInNewContext(readFileSync('ui/brand.js','utf8'),{document,window:{__TAURI__:{core:{invoke}}}});
+ assert.equal(calls,1);
+ await fields.checkUpdates.onclick();
+ await new Promise(setImmediate);
+ assert.equal(calls,1);
+ assert.equal(fields.updateBadge.hidden,false);
+ assert.ok(fields.updateStatus.textContent.includes(next));
+ next=null;await fields.checkUpdates.onclick();
+ assert.equal(fields.updateBadge.hidden,true);
+ next='fail';await fields.checkUpdates.onclick();
+ assert.match(fields.updateStatus.textContent,/Could not check/);
+ assert.equal(fields.checkUpdates.disabled,false);
+ assert.equal(calls,3);
+});

@@ -46,6 +46,7 @@ pub fn handle(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
 pub fn open_project(site: String) -> Result<(), String> {
     let url = match site.as_str() {
         "website" => "https://foxchasetrading.com/",
+        "releases" => "https://github.com/adamk/thinkandwin/releases",
         "github" => "https://github.com/adamk/thinkandwin",
         _ => return Err("Unknown destination".into()),
     };
@@ -87,4 +88,47 @@ pub fn open_url(url: &str) -> Result<(), String> {
         .filter(|s| s.success())
         .map(|_| ())
         .ok_or_else(|| "Open the link in your browser.".into())
+}
+
+fn newer_release(data: &serde_json::Value, installed: &str, asset: &str) -> Result<Option<String>, ()> {
+    let current = semver::Version::parse(installed).map_err(|_| ())?;
+    let newest = data.as_array().ok_or(())?.iter().filter_map(|row| {
+        if row["draft"] != false || !row["assets"].as_array()?.iter().any(|a|
+            a["name"] == asset && a["state"] == "uploaded" && a["size"].as_u64().unwrap_or(0)>0
+        ) { return None; }
+        let v = semver::Version::parse(row["tag_name"].as_str()?.strip_prefix('v')?).ok()?;
+        if current.pre.is_empty() && !v.pre.is_empty() { return None; }
+        Some(v)
+    }).max().ok_or(())?;
+    Ok(newest.cmp_precedence(&current).is_gt().then(||newest.to_string()))
+}
+
+#[tauri::command]
+pub async fn check_updates() -> Result<Option<String>, ()> {
+    let asset = if cfg!(all(windows,target_arch="x86_64")) {
+        "thinkandwin-windows-x64-setup.exe"
+    } else if cfg!(all(target_os="macos",target_arch="aarch64")) {
+        "thinkandwin-macos-arm64.zip"
+    } else {return Err(());};
+    let data = reqwest::Client::builder()
+        .user_agent("Foxchase-Trader-Update-Check")
+        .timeout(std::time::Duration::from_secs(8))
+        .redirect(reqwest::redirect::Policy::none())
+        .build().map_err(|_| ())?
+        .get("https://api.github.com/repos/adamk/thinkandwin/releases?per_page=50")
+        .send().await.map_err(|_| ())?.error_for_status().map_err(|_| ())?
+        .json::<serde_json::Value>().await.map_err(|_| ())?;
+    newer_release(&data,env!("CARGO_PKG_VERSION"),asset)
+}
+
+#[test]
+fn checks_compatible_uploaded_releases_in_semver_order() {
+    let release=|tag:&str,draft:bool,asset:&str|serde_json::json!({"tag_name":tag,"draft":draft,"assets":[{"name":asset,"state":"uploaded","size":5}]});
+    let data=serde_json::json!([release("v1.0.0",true,"mac"),release("v0.1.0-beta.10",false,"mac"),
+        release("v0.1.0-beta.9",false,"mac"),release("v1.0.0",false,"win"),release("v0.0.9",false,"mac")]);
+    assert_eq!(newer_release(&data,"0.1.0-beta.4","mac").unwrap().as_deref(),Some("0.1.0-beta.10"));
+    assert_eq!(newer_release(&data,"0.1.0-beta.10","mac"),Ok(None));
+    assert_eq!(newer_release(&data,"0.0.9","mac"),Ok(None));
+    assert_eq!(newer_release(&data,"0.1.0-beta.4","win").unwrap().as_deref(),Some("1.0.0"));
+    assert!(newer_release(&data,"0.1.0","unknown").is_err());
 }

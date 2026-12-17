@@ -25,4 +25,16 @@ for(const side of ['P','C'])test('spread visual and blocked wide quotes '+side,(
   slider.value=b.strike;slider.oninput();assert.match(label.textContent,/-\$440\.00/);
   slider.value=a.strike;slider.oninput();assert.match(label.textContent,/\$560\.00/);
   expire();assert.ok(box.hidden);
+  const position={short:a.symbol,long:b.symbol,qty:10,credit:1000,pending:true};
+  ctx.window.positionPayoff(box,position);
+  assert.match(box.children[0].children[1].textContent,/hypothetical/);
+  position.pending=false;position.qty=5;position.credit=1500;
+  ctx.window.positionPayoff(box,position);
+  const [title,,control]=box.children[1].children;
+  control.value=a.strike;control.oninput();
+  assert.match(title.textContent,/\$75\.00/);
+  ctx.window.positionPayoff(box,position);
+  assert.equal(box.children[1].children[2],control);
+  ctx.window.positionPayoff(box,null);
+  assert.ok(box.hidden);assert.equal(box.children.length,0);
 });

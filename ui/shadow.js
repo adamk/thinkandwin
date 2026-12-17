@@ -239,6 +239,11 @@ function shadowSession(day,now){
     field('Power').textContent=cash==null?'—':dollars(cash+(t?t.realized-t.fees-t.reserve:0));
     field('Net').textContent=dollars((book.net??0)+(t?.realizedNet??0));
     positionCard(o,p,t);
+    const pending=o?.phase==='Working'&&!o.filled;
+    window.positionPayoff?.(field('Payoff'),o&&(pending||o.filled>o.closed)?{
+      short:o.short,long:o.long,pending,qty:pending?o.qty:o.filled-o.closed,
+      credit:pending?o.limit:o.gross/o.filled
+    }:null);
     field('EntryWarning').hidden=!!o||!draft?.warning;
     field('EntryWarning').textContent=o?'':draft?.warning||'';
     field('Summary').textContent=o?'':draft?.summary||'';
@@ -428,6 +433,7 @@ function shadowSession(day,now){
     // Active orders own their quote loop. Navigation only discards unsubmitted reviews.
     if(active())return;
     version++;clearTimeout(poll);clearTimeout(expiry);draft=chain=null;riskView(field,null);
+    window.positionPayoff?.(field('Payoff'),null);
     book=null;locked=false;refresh.reset();window.spreadVisual?.(field);
     if(!on)return;
     try{

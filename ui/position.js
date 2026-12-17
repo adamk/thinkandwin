@@ -26,6 +26,11 @@
     });
     const stamp=node('small','Checking quotes…');
     panel.append(header,stats,stamp);
+    if(window.positionPayoff){
+      const payoff=node('section');payoff.className='spreadVisual';
+      window.positionPayoff(payoff,{short,long,qty:quantity,credit:original*100/opened});
+      panel.append(payoff);
+    }
     if(fill.opened){
       const closed=opened-quantity, realized=ledger().realized;
       panel.append(node('small',closed+' of '+opened+' closed · '+quantity+' open · Avg debit '+

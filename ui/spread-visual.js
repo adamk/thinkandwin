@@ -16,18 +16,23 @@ window.spreadVisual=function(field,chain,p,qty,credit,blocked){
     return el;
   }
   row(a.strike+' / '+b.strike+' '+(a.side==='P'?'put':'call')+' · '+points(p.width)+' pts wide','strong');
+  if(!p.position){
   row('Open · short bid '+a.bid.toFixed(2)+' − long ask '+b.ask.toFixed(2)+' = '+points(p.credit));
   row('Close · short ask '+a.ask.toFixed(2)+' − long bid '+b.bid.toFixed(2)+' = '+points(p.debit));
   row('Mid '+((p.credit+p.debit)/20000).toFixed(3)+' · Bid–ask gap '+points(p.debit-p.credit)+' pts');
+  }else{
+    row(p.position);
+    row('Expiration payoff only · excludes fees and prior exits.');
+  }
   box.append(info);
   box.hidden=false;
-  box.expiry=setTimeout(()=>{box.hidden=true;box.replaceChildren();},Math.max(0,Math.min(p.shortTime,p.longTime)+15000-Date.now()));
+  if(!p.position)box.expiry=setTimeout(()=>{box.hidden=true;box.replaceChildren();},Math.max(0,Math.min(p.shortTime,p.longTime)+15000-Date.now()));
   if(!(credit>0&&credit<p.width&&qty>0))return;
   const t={side:a.side,strike:a.strike,width:p.width/10000,qty};
   const amounts={gain:credit*qty,risk:(p.width-credit)*qty};
   const be=t.strike+(t.side==='P'?-1:1)*credit/10000;
   const graph=settlement(t,amounts,be);
-  row((blocked?'Blocked · hypothetical at natural ':'Preview at ')+points(credit)+' × '+qty,'strong');
+  row((p.position?(p.pending?'Estimated credit ':'Avg fill credit '):blocked?'Blocked · hypothetical at natural ':'Preview at ')+(credit%100?(credit/10000).toFixed(4):points(credit))+' × '+qty,'strong');
   row('Break-even '+be.toFixed(2)+' · before fees');
   const chart=document.createElement('div');
   const label=document.createElement('strong');
@@ -75,4 +80,20 @@ window.spreadVisual=function(field,chain,p,qty,credit,blocked){
   slider.oninput();
   chart.append(label,svg,slider);
   box.append(chart);
+};
+
+// Position payoff uses contract terms and entry basis only. Quote expiry affects marks separately.
+window.positionPayoff=function(box,position){
+  const clear=()=>{box.hidden=true;box.chartKey=null;box.pairKey=null;box.replaceChildren();};
+  if(!position)return clear();
+  const {short,long,qty,credit,pending=false}=position;
+  const leg=symbol=>({symbol,side:symbol[12],strike:Number(symbol.slice(13))/1000});
+  const quotes=[leg(short),leg(long)];
+  const width=Math.abs(quotes[0].strike-quotes[1].strike)*10000;
+  if(!Number.isInteger(qty)||qty<=0||!(credit>0&&credit<width)||!['P','C'].includes(short[12]))return clear();
+  const key=[short,long,qty,credit,pending].join('|');
+  if(box.chartKey===key)return;
+  const positionLabel=pending?'Working order · hypothetical if filled':qty+' open · remaining spreads only';
+  window.spreadVisual(()=>box,{quotes},{shortId:short,longId:long,width,position:positionLabel,pending},qty,credit,false);
+  box.chartKey=key;
 };

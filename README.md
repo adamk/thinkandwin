@@ -6,13 +6,15 @@ Developed by [Foxchase Trading](https://foxchasetrading.com/). The software is M
 
 Foxchase Trader opens in **Paper**. This tab uses real SPXW quotes and simulates every order locally. **Live** can send real Schwab orders. Selecting Live requests an account snapshot. Leaving Live clears pending confirmations. Already submitted orders and previously authorized Live exit monitoring remain active independently of the selected tab. Keep the app open and the computer awake for monitoring.
 
-[Beta.4 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.4)
+[Beta.5 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.5)
 
 ## Checking for updates
 
-Install beta.4 manually if you have beta.3 or earlier. From beta.4 onward, the app checks the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.
+Install beta.5 manually if you have beta.4 or earlier. The app checks the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.
 
-Click the fox logo to see the installed version and select **Check for Updates** to retry. When a newer version is available, choose **View releases** to download it. Installation and restart are manual. Wait until you no longer need local monitoring before quitting.
+Click the fox logo to see the installed version or select **Check for Updates**. Starting with beta.5, **Update and Restart** downloads a newer package, verifies its signature and version, installs it and relaunches the app. **View releases** opens the manual downloads. The ZIP is for manual Mac installation. The .tar.gz and .sig assets support in-app updates.
+
+Finish Paper orders and local Live monitoring first. Check positions and working orders directly with Schwab. The updater checks local activity and the order journal. It cannot detect every order placed elsewhere. Restarting interrupts local monitoring.
 
 ## Paper
 
@@ -119,7 +121,7 @@ Monitoring runs locally across tabs. Keep the computer awake and the app running
 
 ## Run on Windows
 
-**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.4/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Paper. Neither the installer test nor simulated fills validate real broker execution.
+**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.5/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Paper. Neither the installer test nor simulated fills validate real broker execution.
 
 The Windows app includes the same Paper, Live, risk limits, order management and local exits as the Mac build. **Use only one computer at a time for live management.** Positions are held at Schwab, but journals, pending actions, daily limits and exit monitoring are local. They do not sync across machines. Check open orders and disarm local exits on the original computer before switching. Never assume that sleep, logout, or switching computers cancels an order.
 
@@ -137,7 +139,7 @@ After closing the app, run `npx --yes @tauri-apps/cli@2 build --bundles nsis -- 
 
 ## Run on macOS
 
-**Apple Silicon.** [Download the macOS ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.4/thinkandwin-macos-arm64.zip), extract it and move Foxchase Trader.app to Applications. The app is ad hoc signed and has not been notarized by Apple.
+**Apple Silicon.** [Download the macOS ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.5/thinkandwin-macos-arm64.zip), extract it and move Foxchase Trader.app to Applications. The app is ad hoc signed and has not been notarized by Apple.
 
 To build from source, install [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) including Xcode command line tools and stable Rust. From the repository root run
 

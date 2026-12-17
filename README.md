@@ -12,6 +12,15 @@ thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates eve
 
 *Paper order preview with synthetic quotes. No brokerage account is connected.*
 
+<details>
+<summary>Open position with expiration P&amp;L (source build after beta.6)</summary>
+
+![Paper position with two open spreads, net P&L, closing debit and an interactive expiration chart](docs/open-position.png)
+
+*This example uses synthetic quotes. The source build keeps the chart visible for working Paper entries and open Paper or confirmed Live spreads. The beta.6 downloads show the chart during entry preview only.*
+
+</details>
+
 ## Checking for updates
 
 Install beta.6 manually if you have beta.4 or earlier. The app checks the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.

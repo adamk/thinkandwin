@@ -14,7 +14,7 @@ jobs:
         run: npx --yes @tauri-apps/cli@2 build --bundles app -- --locked
       - name: Archive test build
         run: |
-          app="src-tauri/target/release/bundle/macos/Foxchase Trader.app"
+          app="src-tauri/target/release/bundle/macos/thinkandwin.app"
           test "$(uname -m)" = arm64
           test -x "$app/Contents/MacOS/thinkandwin"
           codesign --force --sign - "$app"
@@ -23,7 +23,7 @@ jobs:
           shasum -a 256 thinkandwin-mac.zip
           check_dir=$(mktemp -d)
           ditto -x -k thinkandwin-mac.zip "$check_dir"
-          codesign --verify --deep --strict "$check_dir/Foxchase Trader.app"
+          codesign --verify --deep --strict "$check_dir/thinkandwin.app"
       - uses: actions/upload-artifact@v4
         with:
           name: thinkandwin-macos-${{ runner.arch }}
@@ -60,7 +60,7 @@ jobs:
               Start-Sleep -Seconds 1
               $app.Refresh()
               if ($app.HasExited) { throw 'Unexpected app exit' }
-              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -like '*Foxchase Trader*' -and $app.Responding) { break }
+              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -like '*thinkandwin*' -and $app.Responding) { break }
             }
             if ($i -eq 60) { throw 'Desktop window did not appear' }
           } finally {
@@ -100,5 +100,5 @@ jobs:
           cd dist
           file *.exe | grep -q PE32
           unzip -tq *.zip
-          unzip -Z1 *.zip | grep -Fx 'Foxchase Trader.app/Contents/MacOS/thinkandwin'
+          unzip -Z1 *.zip | grep -Fx 'thinkandwin.app/Contents/MacOS/thinkandwin'
           sha256sum *.exe *.zip | tee SHA256SUMS.txt

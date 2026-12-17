@@ -4,13 +4,20 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const read=name=>readFileSync('ui/'+name,'utf8');
 
-test('Foxchase Trader exposes only Paper and Live and boots in simulation',()=>{
+test('thinkandwin exposes only Paper and Live and boots in simulation',()=>{
   const html=read('index.html');
   const nav=html.match(/<nav[^>]*>([\s\S]*?)<\/nav>/)[1];
   assert.deepEqual([...nav.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map(m=>m[1]),['Paper','Live']);
   assert.equal(html.match(/<main /g).length,2);
   assert.doesNotMatch(html,/practiceTab|deskTab|paperOpen|src="(?:app|picker|chain)\.js"/);
-  assert.match(html,/Foxchase Trader/);
+  assert.match(html,/<title>thinkandwin<\/title>/);
+  assert.match(html,/<strong>thinkandwin<\/strong>/);
+  assert.match(html,/Developed by .*Foxchase Trading/);
+  const config=JSON.parse(readFileSync('src-tauri/tauri.conf.json','utf8'));
+  assert.equal(config.productName,'thinkandwin');
+  assert.equal(config.app.windows[0].title,'thinkandwin');
+  assert.equal(config.identifier,'app.thinkandwin.desktop');
+  assert.equal(config.bundle.publisher,'Foxchase Trading');
   const keys=[...html.matchAll(/\bid="?([\w-]+)/g)].map(m=>m[1]);
   assert.equal(new Set(keys).size,keys.length);
 });

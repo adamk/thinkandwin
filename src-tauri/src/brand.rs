@@ -12,7 +12,7 @@ pub fn menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 sub.append(&MenuItem::with_id(
                     app,
                     "fox-about",
-                    "About Foxchase Trader",
+                    "About thinkandwin",
                     true,
                     None::<&str>,
                 )?)?;
@@ -24,7 +24,7 @@ pub fn menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         if matches!(main.items()?.first(), Some(MenuItemKind::Predefined(_))) {
             main.remove_at(0)?;
             main.insert(
-                &MenuItem::with_id(app, "fox-about", "About Foxchase Trader", true, None::<&str>)?,
+                &MenuItem::with_id(app, "fox-about", "About thinkandwin", true, None::<&str>)?,
                 0,
             )?;
         }
@@ -111,7 +111,7 @@ pub async fn check_updates() -> Result<Option<String>, ()> {
         "thinkandwin-macos-arm64.zip"
     } else {return Err(());};
     let data = reqwest::Client::builder()
-        .user_agent("Foxchase-Trader-Update-Check")
+        .user_agent("thinkandwin-Update-Check")
         .timeout(std::time::Duration::from_secs(8))
         .redirect(reqwest::redirect::Policy::none())
         .build().map_err(|_| ())?

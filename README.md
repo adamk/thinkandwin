@@ -1,14 +1,14 @@
-# Foxchase Trader
+# thinkandwin
 
 <img src="ui/fox.png" alt="Foxchase Trading" width="80">
 
 Developed by [Foxchase Trading](https://foxchasetrading.com/). The software is MIT licensed. The [branding terms](BRANDING.md) cover the fox logo separately.
 
-Foxchase Trader opens in **Paper**. This tab uses real SPXW quotes and simulates every order locally. **Live** can send real Schwab orders. Selecting Live requests an account snapshot. Leaving Live clears pending confirmations. Already submitted orders and previously authorized Live exit monitoring remain active independently of the selected tab. Keep the app open and the computer awake for monitoring.
+thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates every order locally. **Live** can send real Schwab orders. Selecting Live requests an account snapshot. Leaving Live clears pending confirmations. Already submitted orders and previously authorized Live exit monitoring remain active independently of the selected tab. Keep the app open and the computer awake for monitoring.
 
 [Beta.5 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.5)
 
-![Foxchase Trader Paper dashboard showing a simulated 6800/6790 SPXW bull put spread, a 0.85 limit credit and fee-adjusted risk](docs/paper-dashboard.png)
+![thinkandwin Paper dashboard showing a simulated 6800/6790 SPXW bull put spread, a 0.85 limit credit and fee-adjusted risk](docs/paper-dashboard.png)
 
 *Paper order preview with synthetic quotes. No brokerage account is connected.*
 
@@ -71,7 +71,7 @@ Existing users can still supply `THINKANDWIN_APP_KEY` and `THINKANDWIN_APP_SECRE
 
 1. In **Paper → Connection details → Connect to Schwab**, choose **Open Schwab sign-in**. Sign in and authorize access in the browser.
 2. A connection error at the callback address is expected because the app has no local web server. Copy the **entire redirected URL**, including everything after the question mark.
-3. Within five minutes of starting sign-in, paste it into the masked field in Foxchase Trader, choose **Complete sign-in**, and clear your clipboard. If it expires, start again.
+3. Within five minutes of starting sign-in, paste it into the masked field in thinkandwin, choose **Complete sign-in**, and clear your clipboard. If it expires, start again.
 4. During market hours, select **Fetch snapshot**. Look for a contract count and timestamp before simulating a trade.
 
 OAuth tokens are stored per client ID. macOS uses Keychain. Windows uses current-user DPAPI encryption under `%LOCALAPPDATA%\app.thinkandwin.desktop\secure`. A snapshot request refreshes the access token when fewer than 90 seconds remain. Refresh is only attempted during a data request, including optional polling. Sign in again if refresh authorization expires. **Forget market sign-in** removes the saved Market Data application settings and its local tokens. Revoke authorization separately at Schwab if needed.
@@ -143,7 +143,7 @@ After closing the app, run `npx --yes @tauri-apps/cli@2 build --bundles nsis -- 
 
 ## Run on macOS
 
-**Apple Silicon.** [Download the macOS ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.5/thinkandwin-macos-arm64.zip), extract it and move Foxchase Trader.app to Applications. The app is ad hoc signed and has not been notarized by Apple.
+**Apple Silicon.** [Download the macOS ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.5/thinkandwin-macos-arm64.zip), extract it and move the extracted app to Applications. The app is ad hoc signed and has not been notarized by Apple.
 
 To build from source, install [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) including Xcode command line tools and stable Rust. From the repository root run
 

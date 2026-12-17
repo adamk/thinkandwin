@@ -8,11 +8,11 @@ A Rust and Tauri desktop app for same-day SPXW credit spreads. Practice offline,
 
 **Live on Windows and macOS can submit real Schwab orders.** Live monitoring can continue across tabs and previously authorized exits can resume on restart. Keep account access disconnected for simulation only. This experimental software has not been validated end to end with real fills.
 
-### Download [v0.1.0-beta.1](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.1)
+### Download [v0.1.0-beta.2](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.2)
 
-[![Download for Windows x64](https://img.shields.io/badge/Windows_x64-Download_EXE-1267a3?style=for-the-badge)](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.1/thinkandwin-windows-x64-setup.exe) [![Download for macOS Apple Silicon](https://img.shields.io/badge/macOS_Apple_Silicon-Download_ZIP-136a60?style=for-the-badge)](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.1/thinkandwin-macos-arm64.zip)
+[![Download for Windows x64](https://img.shields.io/badge/Windows_x64-Download_EXE-1267a3?style=for-the-badge)](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.2/thinkandwin-windows-x64-setup.exe) [![Download for macOS Apple Silicon](https://img.shields.io/badge/macOS_Apple_Silicon-Download_ZIP-136a60?style=for-the-badge)](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.2/thinkandwin-macos-arm64.zip)
 
-[SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.1/SHA256SUMS.txt) · [All releases](https://github.com/adamk/thinkandwin/releases) · [Schwab setup](#schwab-api-setup)
+[SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.2/SHA256SUMS.txt) · [All releases](https://github.com/adamk/thinkandwin/releases) · [Schwab setup](#schwab-api-setup)
 
 The Windows installer is unsigned. The Mac app is ad hoc signed and has not been notarized by Apple.
 
@@ -32,6 +32,12 @@ Download the repository and open [ui/replay.html](ui/replay.html) in a browser. 
 - Monitor unrealized P&L after fees, premium captured before fees and closing debit. Export closed trades to CSV.
 
 ## Shadow
+
+1. Complete the [market data setup](#schwab-api-setup), open **Shadow**, and select **Fetch quotes**.
+2. Choose a strategy, width, short delta (or manual strike), and spread count. **Max per fill** caps simulated fills per fresh quote pair.
+3. **Min credit (pts)** is optional in Shadow. Leave it blank to use the natural credit at review, rounded up to a 0.05-point increment. Enter `0.70` to require at least $70 per spread before fees.
+4. Set your loss cap and exits. A 60% capture target aims to keep 60% of the opening credit before fees. A 2× credit stop sets the trigger and closing limit at twice the credit. Set capture to 0 for manual exits.
+5. Select **Review shadow order**, check the limit and maximum loss, then **Simulate entry**. Stay on Shadow for 10-second refreshes. If the natural credit stays below your limit, the entry stays unfilled.
 
 Shadow reads real same-day quotes and keeps a separate local simulation journal. Switching away pauses Shadow. Existing Live monitoring continues. Each newer synchronized pair can fill up to the simulated batch size at natural prices. The model does not measure queue position, available size, or broker acceptance. A stop starts a limit order that may remain unfilled. Archive after the session does not assume settlement.
 
@@ -112,7 +118,7 @@ Monitoring runs locally across tabs. Keep the computer awake and the app running
 
 ## Run on Windows
 
-**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.1/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Practice or Shadow. Neither the installer test nor simulated fills validate real broker execution.
+**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.2/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Practice or Shadow. Neither the installer test nor simulated fills validate real broker execution.
 
 The Windows app includes the same public Paper desk, Practice, Shadow, Live, risk limits, order management and local exits as the Mac build. **Use only one computer at a time for live management.** Positions are held at Schwab, but journals, pending actions, daily limits and exit monitoring are local. They do not sync across machines. Check open orders and disarm local exits on the original computer before switching. Never assume that sleep, logout, or switching computers cancels an order.
 
@@ -153,7 +159,7 @@ MIT licensed. Independent project with no broker affiliation.
 
 ## macOS test build
 
-[Download the Apple Silicon ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.1/thinkandwin-macos-arm64.zip), extract it and move thinkandwin.app to Applications. This development build is ad hoc signed and has not been notarized by Apple. If macOS blocks it, use the source instructions above.
+[Download the Apple Silicon ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.2/thinkandwin-macos-arm64.zip), extract it and move thinkandwin.app to Applications. This development build is ad hoc signed and has not been notarized by Apple. If macOS blocks it, use the source instructions above.
 
 ## Expiration payoff
 

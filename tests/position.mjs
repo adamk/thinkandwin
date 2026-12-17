@@ -10,12 +10,12 @@ test('manual exit marks expire, require price-bound confirmation and prevent dup
   const quotes=[6900,6880].map((strike,i)=>({symbol:'SPXW  261216P0'+strike+'000',strike,side:'P',bid:i?.20:.45,ask:i?.25:.50,time:now}));
   const fill={short:quotes[0].symbol,long:quotes[1].symbol,credit:70,width:2000};
   const invoke=async(cmd,args)=>{
-    if(cmd==='schwab_snapshot')return {date:'2026-12-16',quotes};
+    if(cmd==='monitor_pair')return {date:'2026-12-16',quotes};
     calls.push({cmd,args});
   };
   const window={__TAURI__:{core:{invoke}},syncMonitor:async()=>{},loadPortfolio:async()=>{}};
   let expiry;
-  const ctx={window,el,document:{createElement:node},dollars:n=>String(n/100),clearTimeout(){},setTimeout(fn,ms){if(ms!==10000)expiry=fn;}};
+  const ctx={window,el,document:{createElement:node},dollars:n=>String(n/100),clearTimeout(){},setTimeout(fn,ms){if(ms!==4000)expiry=fn;}};
   runInNewContext(['book','position'].map(n=>readFileSync('ui/'+n+'.js','utf8')).join('\n'),ctx);
   async function show(){
     window.renderPosition({suffix:'1234',management:{fill}},{key:'v1'});
@@ -52,7 +52,7 @@ test('Live scales out only the confirmed quantity, invalidates edits and locks p
   const fill={short:quotes[0].symbol,long:quotes[1].symbol,width:1000,credit:70,quantity:20,opened:30,gross:2115,closedDebit:350,closeRequested:30,closeFilled:10,closeId:'12'};
   const calls=[];
   const window={__TAURI__:{core:{invoke:async(cmd,args)=>{
-    if(cmd==='schwab_snapshot')return {date:'2026-12-16',quotes};
+    if(cmd==='monitor_pair')return {date:'2026-12-16',quotes};
     calls.push({cmd,args});
   }}},syncMonitor:async()=>{},loadPortfolio:async()=>{}};
   const ctx={window,el,document:{createElement:node},dollars:n=>String(n/100),clearTimeout(){},setTimeout(){}};

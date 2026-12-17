@@ -203,6 +203,7 @@ struct Plan {
     key: String,
 }
 struct State {
+    health: V,
     waiting: bool,
     plan: Option<Plan>,
     message: String,
@@ -210,6 +211,7 @@ struct State {
     attempted: bool,
 }
 static STATE: Mutex<State> = Mutex::new(State {
+    health: V::Null,
     waiting: false,
     plan: None,
     message: String::new(),
@@ -256,7 +258,7 @@ fn debit(chain: &V, f: &V, now: i64) -> Option<i64> {
     let get = |side: &str, field: &str| -> Option<_> {
         let q = rows.iter().find(|q| q["symbol"] == f[side])?;
         let t = q["time"].as_i64()?;
-        if !(now - 14999..=now).contains(&t) {
+        if !(now - 4999..=now).contains(&t) {
             return None;
         }
         Some((cents(&q[field])?, t))
@@ -264,11 +266,37 @@ fn debit(chain: &V, f: &V, now: i64) -> Option<i64> {
     let (ask, t) = get("short", "ask")?;
     let (bid, u) = get("long", "bid")?;
     let d = ask - bid;
-    (t.abs_diff(u) <= 3000 && d > 0 && d < f["width"].as_i64()?).then_some(d)
+    (t.abs_diff(u) <= 1500 && d > 0 && d < f["width"].as_i64()?).then_some(d)
+}
+// Observations never authorize submissions. Only the plan that initiated the
+// request may publish its check. Discard results after an edit or disarm.
+async fn probe(f: &V, plan: Option<&Plan>) -> Option<i64> {
+    let start = std::time::Instant::now();
+    let result = crate::market::monitor::monitor_pair(
+        f["short"].as_str()?.into(),
+        f["long"].as_str()?.into(),
+    ).await;
+    let now = Utc::now().timestamp_millis();
+    let price = result.as_ref().ok()
+        .and_then(|pair| debit(&serde_json::to_value(pair).ok()?, f, now));
+    if let Some(p) = plan {
+        let mut s = STATE.lock().unwrap();
+        if !current(&s, p) { return None; }
+        if s.health["key"] != p.key { s.health = json!({"key":p.key}); }
+        s.health["latency"] = json!(start.elapsed().as_millis() as u64);
+        if let (Ok(pair), Some(_)) = (&result, price) {
+            s.health["last"] = json!(now);
+            s.health["oldest"] = json!(pair.oldest);
+            s.health["source"] = json!(pair.source);
+            s.health["error"] = V::Null;
+        } else {
+            s.health["error"] = json!(result.err().unwrap_or_else(|| "Invalid closing quote.".into()));
+        }
+    }
+    price
 }
 async fn quote(f: &V) -> Option<i64> {
-    let chain = serde_json::to_value(crate::market::schwab_snapshot().await.ok()?).ok()?;
-    debit(&chain, f, Utc::now().timestamp_millis())
+    probe(f, None).await
 }
 fn closing(p: &Plan, d: i64) -> Option<V> {
     let limit = if d <= p.target {
@@ -338,15 +366,16 @@ async fn watch(p: Plan) {
             }
             checked = std::time::Instant::now();
         }
-        let Some(d) = quote(&p.fill).await else {
+        let Some(d) = probe(&p.fill, Some(&p)).await else {
             update(&p, QUOTES.into(), false);
-            tokio::time::sleep(Duration::from_secs(3)).await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
             continue;
         };
         let credit = gross(&p.fill) as f64 * size(&p.fill) as f64 / opened(&p.fill) as f64;
         let total = (d * size(&p.fill)) as f64;
-        update(&p,format!("Local snapshots · 3s + request time · Debit {:.2} · Est. gross P&L ${:+.2} · {:.1}% captured · Target ≤ {:.2} · Stop ≥ {:.2} · Max debit {:.2} · {} ET",d as f64/100.,credit-total,100.*(credit-total)/credit,p.target as f64/100.,p.stop as f64/100.,p.cap as f64/100.,Utc::now().with_timezone(&New_York).format("%T")),false);
+        update(&p,format!("Local · 2s between requests · Debit {:.2} · Est. gross P&L ${:+.2} · {:.1}% captured · Target ≤ {:.2} · Stop ≥ {:.2} · Max debit {:.2} · {} ET",d as f64/100.,credit-total,100.*(credit-total)/credit,p.target as f64/100.,p.stop as f64/100.,p.cap as f64/100.,Utc::now().with_timezone(&New_York).format("%T")),false);
         if closing(&p, d).is_some() {
+            update(&p, "Trigger observed · Rechecking position and quotes. No confirmed fill.".into(), false);
             let _lock = ACCOUNT_SESSION.lock().await;
             if !current(&STATE.lock().unwrap(), &p) {
                 return;
@@ -361,7 +390,7 @@ async fn watch(p: Plan) {
                 Ok(false) => {}
             }
         }
-        tokio::time::sleep(Duration::from_secs(3)).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
     }
 }
 async fn recheck(p: &Plan) -> Result<String, String> {
@@ -375,11 +404,12 @@ async fn recheck(p: &Plan) -> Result<String, String> {
 async fn trigger(p: &Plan) -> Result<bool, String> {
     let token = recheck(p).await?;
     let base = &p.base;
-    let Some(d) = quote(&p.fill).await else {
+    let Some(d) = probe(&p.fill, Some(p)).await else {
         update(p, QUOTES.into(), false);
         return Ok(false);
     };
     let Some(payload) = closing(p, d) else {
+        update(p, "Trigger cleared on confirmation · Monitoring locally.".into(), false);
         return Ok(false);
     };
     submit_close(base, &token, &p.fill, payload, Some(&p.key)).await?;
@@ -567,7 +597,8 @@ pub async fn arm_live(
 #[tauri::command]
 pub fn monitor_status() -> V {
     let s = STATE.lock().unwrap();
-    json!({"tracking":recovery::running(),"rules":s.plan.as_ref().map(|p|json!({"id":p.fill["id"],"take":p.take,"multiple":p.multiple,"cap":p.cap})),"key":s.plan.as_ref().map(|p|&p.key),"attempted":s.attempted,"armed":s.waiting||s.plan.is_some(),"waiting":s.waiting,"busy":s.busy,"message":s.message})
+    let health = s.plan.as_ref().filter(|p| s.health["key"] == p.key).map(|_| &s.health);
+    json!({"health":health,"tracking":recovery::running(),"rules":s.plan.as_ref().map(|p|json!({"id":p.fill["id"],"take":p.take,"multiple":p.multiple,"cap":p.cap})),"key":s.plan.as_ref().map(|p|&p.key),"attempted":s.attempted,"armed":s.waiting||s.plan.is_some(),"waiting":s.waiting,"busy":s.busy,"message":s.message})
 }
 #[tauri::command]
 pub async fn disarm_live() -> Result<(), String> {
@@ -723,6 +754,7 @@ mod tests {
         let f = fill(&o, &pos, "261216").unwrap();
         let mut chain = json!({"quotes":[{"symbol":f["short"],"time":5000,"ask":1.60},{"symbol":f["long"],"time":5000,"bid":0.20}]});
         assert_eq!(debit(&chain, &f, 5001), Some(140));
+        assert_eq!(debit(&chain, &f, 10000), None);
         assert_eq!(debit(&chain, &f, 20000), None);
         chain["quotes"][1]["time"] = json!(1000);
         assert_eq!(debit(&chain, &f, 5001), None);
@@ -892,6 +924,7 @@ mod close_tests {
             key: "current".into(),
         };
         let mut s = State {
+            health: V::Null,
             waiting: false,
             busy: false,
             attempted: false,

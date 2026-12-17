@@ -459,7 +459,7 @@ async fn reconcile() -> Result<bool, String> {
         {
             let (working, detail) = remainder::reconcile(&a, prior, &broker).ok_or(PARTIAL)?;
             if working {
-                message(detail);
+                message(format!("Exit partially filled · {detail}"));
                 return Ok(true);
             }
             clear()?;
@@ -495,6 +495,7 @@ async fn reconcile() -> Result<bool, String> {
     }
     match state {
         Phase::Pending => {
+            if order.fill.is_some() { text.push_str(" · Exit unfilled. Check Schwab."); }
             message(text);
             return Ok(true);
         }

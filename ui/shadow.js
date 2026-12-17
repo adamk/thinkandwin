@@ -7,6 +7,11 @@ function shadowSession(day,now){
 }
 (() => {
   const field=k=>el('sh'+k), number=k=>Number(field(k).value);
+  let lastGood='',lastRequest='';
+  function alarm(message=''){
+    field('Alert').hidden=!message;
+    field('Alert').textContent=message?'Paper · '+message+(lastGood?' · Last good check '+lastGood:'')+lastRequest:'';
+  }
   const key='thinkandwin.shadow.v1',pts=v=>(v/10000).toFixed(4).replace(/00$/,'');
   const status=v=>field('Status').textContent=v;
   let book,raw,chain,draft,poll,expiry,version=0,visible=false;
@@ -31,6 +36,8 @@ function shadowSession(day,now){
   function pair(o){
     if(!chain||chain.date!==o.date||!shadowSession(o.date,Date.now()))throw Error('Use fresh same-day quotes during the regular session.');
     const p=paperPair(chain,o.short,o.long,Date.now());
+    if(book.order&&(Date.now()-Math.min(p.shortTime,p.longTime)>=5000||Math.abs(p.shortTime-p.longTime)>1500))
+      throw Error('Stale or unsynchronized quotes.');
     const short=chain.quotes.find(q=>q.symbol===o.short),long=chain.quotes.find(q=>q.symbol===o.long);
     const size=(a,b)=>[a,b].filter(Number.isSafeInteger).reduce((n,v)=>Math.min(n,v),Infinity);
     const entry=size(short.bidSize,long.askSize),close=size(short.askSize,long.bidSize);
@@ -68,6 +75,7 @@ function shadowSession(day,now){
   function render(p){
     clearTimeout(expiry);
     const o=book.order;
+    if(!active()){alarm();lastGood=lastRequest='';}
     if(!draft&&field('Price').readOnly)field('Price').value='';
     field('Ticket').hidden=field('Review').hidden=!!o;
     field('Submit').hidden=!draft||!!o;
@@ -107,7 +115,7 @@ function shadowSession(day,now){
     field('Net').textContent=dollars((book.net??0)+(t?.realizedNet??0));
     field('Summary').textContent=o?describe(o,p):draft?.summary||'';
     field('History').textContent=book.history.join('\n\n')||'No archived simulations.';
-    if(p)expiry=setTimeout(()=>{draft=null;riskView(field,null);render();status('Quotes expired.');},Math.max(0,Math.min(p.shortTime,p.longTime)+15000-Date.now()));
+    if(p)expiry=setTimeout(()=>{draft=null;riskView(field,null);render();status('Quotes expired.');if(active())alarm('Checks suspended · Stale quotes.');},Math.max(0,Math.min(p.shortTime,p.longTime)+(active()?5000:15000)-Date.now()));
   }
   function run(action){
     if(!visible||!book)return;
@@ -116,23 +124,36 @@ function shadowSession(day,now){
   async function fetchQuotes(background=false){
     if(!book||(!visible&&!(background===true&&active())))return;
     if(book.order&&today()>book.order.date){
-      render();status('DAY expired. Settle remaining spreads or archive flat orders.');return;
+      render();if(active())alarm('Session ended · Checks stopped.');status('DAY expired. Settle remaining spreads or archive flat orders.');return;
     }
     clearTimeout(poll);riskView(field,null);
     const token=++version;
-    chain=draft=null;render();status('Fetching quotes…');
+    const started=Date.now();
+    const slow=active()?setTimeout(()=>{
+      if(token===version&&active())alarm('Quote check overdue · Verify the position.');
+    },4000):null;
+    chain=draft=null;render();if(!active())status('Fetching quotes…');
     try{
-      const data=await window.__TAURI__.core.invoke('schwab_snapshot');
+      const data=book.order?await window.__TAURI__.core.invoke('monitor_pair',{short:book.order.short,long:book.order.long}):
+        await window.__TAURI__.core.invoke('schwab_snapshot');
       if(token!==version||(!visible&&!active()))return;
       chain=data;
       status('Received '+new Date().toLocaleTimeString());
       if(book.order){
         const o={...book.order},p=pair(o);
-        status('Local snapshots · Oldest leg '+Math.ceil((Date.now()-Math.min(p.shortTime,p.longTime))/1000)+'s old · Last check '+new Date(Date.now()).toLocaleTimeString());
         shadowTick(o,p,Date.now());save(o);render(p);
+        lastGood=new Date(Date.now()).toLocaleTimeString();
+        lastRequest=' · Quote request '+(data.requestMs??(Date.now()-started))+' ms';
+        status('Local · Oldest quote '+((Date.now()-Math.min(p.shortTime,p.longTime))/1000).toFixed(1)+'s at check · Last good check '+lastGood+lastRequest);
+        alarm(o.phase==='Closing'?'Exit not fully filled · '+o.closed+' of '+o.closeTo+' closed.':'');
       }else review();
-    }catch(e){if(token===version){render();if(chain&&!book.order)field('Violation').textContent=e.message;status(chain?e.message:'Quotes unavailable. No simulated fills.'+(active()?' Retrying…':''));}}
-    finally{if(token===version&&active()&&today()===book.order.date)poll=setTimeout(()=>fetchQuotes(true),3000);}
+    }catch(e){if(token===version){render();
+      if(active()){
+        lastRequest=' · Failed check '+(Date.now()-started)+' ms';
+        alarm('Checks suspended · '+(chain?e.message:'Feed unavailable or quotes stale.')+' Retrying.'+(book.order.phase==='Closing'?' Exit unconfirmed.':''));
+      }
+      if(chain&&!book.order)field('Violation').textContent=e.message;status(chain?e.message:'Quotes unavailable. No simulated fills.'+(active()?' Retrying…':''));}}
+    finally{clearTimeout(slow);if(token===version&&active()&&today()===book.order.date)poll=setTimeout(()=>fetchQuotes(true),2000);}
   }
   function review(){
     draft=null;riskView(field,null);render();

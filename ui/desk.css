@@ -121,3 +121,7 @@ nav button[aria-pressed=true]{background:#203948;color:#c5f7ed}
 .riskGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin:10px 0}
 .riskGrid strong{display:block;font-size:1.06rem;margin-top:5px;font-variant-numeric:tabular-nums}
 .riskError:not(:empty){background:#701828;color:#fff;padding:10px;border-radius:6px;font-weight:700}
+
+#exitBar.monitorAlarm,#shAlert.monitorAlarm{background:#73172a;color:white;border:2px solid #ff8a87;padding:12px;border-radius:9px;margin:9px 0;font-weight:700}
+#exitBar.monitorAlarm span{color:white}
+#exitBar.monitorAlarm{position:sticky;top:0;z-index:3}

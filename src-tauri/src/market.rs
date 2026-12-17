@@ -5,7 +5,10 @@ use serde::Serialize;
 use serde_json::Value;
 use std::time::Duration;
 
-#[derive(Serialize, Debug)]
+#[cfg(any(target_os = "macos", windows))]
+pub mod monitor;
+
+#[derive(Serialize, Debug, Clone)]
 pub struct Quote {
     symbol: String,
     strike: u32,
@@ -82,6 +85,10 @@ fn parse(data: &Value, date: NaiveDate, now: i64) -> Result<Snapshot, String> {
 
 #[tauri::command]
 pub async fn schwab_snapshot() -> Result<Snapshot, String> {
+    snapshot(12).await
+}
+
+async fn snapshot(timeout: u64) -> Result<Snapshot, String> {
     #[cfg(any(target_os = "macos", windows))]
     let token = crate::auth::access().await?;
     #[cfg(not(any(target_os = "macos", windows)))]
@@ -91,7 +98,7 @@ pub async fn schwab_snapshot() -> Result<Snapshot, String> {
     let date = Utc::now().with_timezone(&New_York).date_naive();
     let day = date.to_string();
     let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(12)).build().map_err(|_| "Market client unavailable")?;
+        .timeout(Duration::from_secs(timeout)).build().map_err(|_| "Market client unavailable")?;
     let mut response = client.get("https://api.schwabapi.com/marketdata/v1/chains")
         .query(&[("symbol", "$SPX"), ("contractType", "ALL"), ("strategy", "SINGLE"),
                  ("fromDate", day.as_str()), ("toDate", day.as_str())])
@@ -114,7 +121,10 @@ pub async fn schwab_snapshot() -> Result<Snapshot, String> {
     if now.with_timezone(&New_York).date_naive() != date {
         return Err("Session date changed. Refresh again.".into());
     }
-    parse(&data, date, now.timestamp_millis())
+    let result = parse(&data, date, now.timestamp_millis())?;
+    #[cfg(any(target_os = "macos", windows))]
+    monitor::remember(&result);
+    Ok(result)
 }
 
 #[cfg(test)]

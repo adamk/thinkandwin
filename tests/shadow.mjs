@@ -36,7 +36,7 @@ test('Shadow review, partial cancel, background monitoring, return and close use
     return {date:'2026-12-16',quotes:[6900,6890].map((strike,i)=>({strike,side:'P',symbol:'SPXW  261216P0'+strike+'000',bid:i?.25:price,ask:i?.30:price+.05,time:now}))};
   }}}};
   runInNewContext([read('book'),read('costs'),source].join('\n'),{el,window,Date:class extends Date{static now(){return now;}},dollars:String,
-    localStorage:{getItem:()=>raw,setItem:(_,v)=>raw=v},setTimeout:(fn,ms)=>{if(ms===3000)callback=fn;return fn;},clearTimeout:fn=>{if(callback===fn)callback=null;}});
+    localStorage:{getItem:()=>raw,setItem:(_,v)=>raw=v},setTimeout:(fn,ms)=>{if(ms===2000)callback=fn;return fn;},clearTimeout:fn=>{if(callback===fn)callback=null;}});
   window.showShadow(true);
   await el('shFetch').onclick();assert.equal(el('shSubmit').hidden,false);
   assert.equal(el('shPrice').value,'0.75');
@@ -55,14 +55,14 @@ test('Shadow review, partial cancel, background monitoring, return and close use
   const scheduled=callback;
   window.showShadow(false);assert.equal(callback,scheduled);
   const saved=raw;price=null;await callback();
-  assert.equal(raw,saved);assert.match(el('shStatus').textContent,/Retrying/);
-  price=.45;await callback();
+  assert.equal(raw,saved);assert.match(el('shAlert').textContent,/suspended/);assert.match(el('shStatus').textContent,/Retrying/);
+  price=.45;await callback();assert.match(el('shAlert').textContent,/not fully filled/);
   assert.equal(state().phase,'Closing');
   const pending=callback;
   window.showShadow(true);window.showShadow(false);assert.equal(callback,pending);
   await callback();
   assert.equal(state().closed,5);assert.equal(state().phase,'Closed');
-  assert.deepEqual([...new Set(calls)],['schwab_snapshot']);
+  assert.deepEqual([...new Set(calls)],['schwab_snapshot','monitor_pair']);
 });
 
 test('Shadow stop labels show credit multiples without changing numerical values',()=>{

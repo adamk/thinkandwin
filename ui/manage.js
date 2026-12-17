@@ -1,4 +1,21 @@
 'use strict';
+function monitorHealth(status,now){
+  const h=status.health;
+  const text=status.message||'';
+  const age=h?.oldest!=null?now-h.oldest:null;
+  const stale=age!==null&&(age>=5000||age<0);
+  const unfilled=status.busy||/Exit (unfilled|partially filled)|No fill|Close #.*(REJECTED|EXPIRED|CANCELED)/i.test(text);
+  const warning=!!(h?.error||stale||unfilled||/paused|disconnected|stopped|unconfirmed|unavailable|unknown|check Schwab|unresolved/i.test(text));
+  const title=unfilled?'Exit fill unconfirmed · Check Schwab':h?.error?'Checks suspended · '+h.error:
+    stale?'Stale quote · Waiting for fresh data':warning?'Check monitoring':h?.last?'Local monitoring':'';
+  const details=h?[
+    h.source,age!==null&&age>=0?'Oldest quote '+(age/1000).toFixed(1)+'s':'Quote age unavailable',
+    h.last?'Last good check '+new Date(h.last).toLocaleTimeString():'Awaiting first good check',
+    'Quote request '+h.latency+' ms'
+  ].filter(Boolean).join(' · '):'';
+  return {warning,text:[title,text,details].filter(Boolean).join(' — ')};
+}
+
 (() => {
   const call=(cmd,args)=>window.__TAURI__.core.invoke(cmd,args);
   const receipt=el('liveReceipt'), bar=el('exitBar'), state=el('exitState'), stop=el('disarmLive');
@@ -9,24 +26,32 @@
   async function sync(){
     const request=++epoch;
     clearTimeout(poll);
+    const slow=active?setTimeout(()=>{
+      if(request===epoch){
+        bar.hidden=false;bar.className='monitorAlarm';state.textContent='Monitor status overdue. Verify your orders at Schwab.';
+      }
+    },4000):null;
     try{
       const status=await call('monitor_status');
-      if(request!==epoch)return;
+      if(request!==epoch){clearTimeout(slow);return;}
       const reload=(status.tracking&&status.message?.includes('of ')&&monitor.message!==status.message)||(monitor.tracking&&!status.tracking)||(monitor.waiting&&!status.waiting)||(monitor.busy&&!status.busy)||(!monitor.attempted&&status.attempted);
       const changed=monitor.key!==status.key;
       monitor=status;
       active=status.armed||status.busy||status.tracking;
-      bar.hidden=!status.message;
-      state.textContent=status.message;
+      const health=monitorHealth(status,Date.now());
+      bar.hidden=!health.text;
+      bar.className=health.warning?'monitorAlarm':'';
+      state.textContent=health.text;
       stop.hidden=!status.armed;
       stop.textContent=status.waiting?'Remove automatic exits · Keep order':'Disarm exits';
       el('exitPanel').hidden=!!(status.waiting||status.busy||status.attempted);
       if(reload&&!el('portfolio').hidden)window.loadPortfolio();
       else if(changed&&snapshot)window.manageOrders(snapshot);
     }catch{
-      if(active){bar.hidden=false;state.textContent='Monitor status unavailable. Check Schwab immediately.';}
+      active=true;bar.hidden=false;bar.className='monitorAlarm';state.textContent='Monitor status unavailable. Check Schwab immediately.';
     }
-    if(active&&request===epoch)poll=setTimeout(sync,2000);
+    clearTimeout(slow);
+    if(active&&request===epoch)poll=setTimeout(sync,1000);
   }
   stop.onclick=async()=>{
     stop.disabled=true;
@@ -127,7 +152,7 @@
     const box=node('details'),grid=node('div'),summary=node('pre');
     grid.className='ticketGrid';
     box.append(node('summary','Automatic exits · '+fill.short+' / '+fill.long+' · '+qty+' × '+(gross/qty/100).toFixed(basis%opened?4:2)+' avg credit'),
-      node('small','Local only · Snapshots every 3s plus request time while awake. Missing quotes pause triggers. Quitting ends monitoring. One DAY debit limit, no retries. A triggered order may remain unfilled. Verify fills at Schwab.'),grid,summary);
+      node('small','Local only · 2s between checks plus request and account verification time while awake. Missing quotes pause triggers. Quitting ends monitoring. One DAY debit limit, no retries. A triggered order may remain unfilled. Verify fills at Schwab.'),grid,summary);
     exits.append(box);
     const take=select(grid,'Premium captured',[[50,'50%'],[25,'25%'],[60,'60%'],[75,'75%']]);
     window.addCaptureChoices?.(take);
@@ -163,7 +188,7 @@
   window.syncMonitor=sync;
   window.restoreOrders=async()=>{
     try{await call('restore_orders');await sync();}
-    catch{bar.hidden=false;stop.hidden=true;state.textContent='Live recovery unavailable. Verify orders at Schwab.';}
+    catch{bar.hidden=false;bar.className='monitorAlarm';stop.hidden=true;state.textContent='Live recovery unavailable. Verify orders at Schwab.';}
   };
   if(window.__TAURI__&&typeof document.addEventListener==='function')window.restoreOrders();
 })();

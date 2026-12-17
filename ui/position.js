@@ -72,21 +72,23 @@
     }
     async function mark(){
       try{
-        const chain=await call('schwab_snapshot');
+        const chain=await call('monitor_pair',{short,long});
         if(request!==generation)return;
         const pair=paperPair(chain,short,long,Date.now());
         if(pair.debit<=0||pair.debit>=pair.width||pair.width!==width*100)throw Error();
         natural=pair.debit/100;
-        until=Math.min(pair.shortTime,pair.longTime)+15000;
+        const oldest=Math.min(pair.shortTime,pair.longTime);
+        until=oldest+5000;
+        if(until<=Date.now()||Math.abs(pair.shortTime-pair.longTime)>1500)throw Error();
         pnl.textContent=dollars(ledger(pair.debit).unrealized);
         capture.textContent=((gross-natural*quantity)*100/gross).toFixed(1)+'%';
         debit.textContent=pts(natural);
-        stamp.textContent='Short ask − long bid · Before fees · '+new Date(until-15000).toLocaleTimeString();
+        stamp.textContent='Short ask − long bid · Before fees · '+new Date(oldest).toLocaleTimeString()+' · Quote age at check '+((Date.now()-oldest)/1000).toFixed(1)+'s · '+(chain.requestMs??'—')+' ms';
         clearTimeout(expiry);
         expiry=setTimeout(stale,Math.max(0,until-Date.now()));
         validate();
       }catch{if(request===generation)stale();}
-      if(request===generation)poll=setTimeout(mark,10000);
+      if(request===generation)poll=setTimeout(mark,4000);
     }
     count.oninput=price.oninput=()=>{code.value='';validate();};
     code.oninput=validate;

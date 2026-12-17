@@ -20,13 +20,14 @@
 <script src="brand.js"></script>
 
 <div id="exitBar" hidden role="status"><strong>Live · </strong><span id="exitState"></span> <button id="disarmLive">Disarm exits</button></div>
+<div id="shAlert" class="monitorAlarm" role="alert" hidden></div>
 <main id="shadow" hidden>
 <div class="feedBar"><h2>Paper · Real quotes, simulated DAY orders</h2><button id="shFetch">Fetch quotes</button></div>
 <div class="markGrid" id="paperBalances">
 <div>Paper equity<strong id="shEquity">—</strong></div>
 <div>Est. buying power<strong id="shPower">—</strong></div>
 <div>Closed net P&amp;L<strong id="shNet">—</strong></div></div>
-<small>Paper continues while you view Live. Only Live can send real orders. Fills use natural prices on fresh snapshots (3s between checks). Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
+<small>Paper continues while you view Live. Only Live can send real orders. Fills use natural prices on fresh snapshots (2s between checks plus request time). Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
 <div id="shTicket" class="ticketGrid">
 <label>Execution<select id="shParity"><option selected value="live">Live parity</option><option value="flex">Paper only · Allow market orders</option></select></label>
 <details open class="drawer riskSettings"><summary>Risk Settings</summary><label>Maximum allowed risk per trade ($)<input id="shCap" type="number" step=".01" value="2000"></label><label id="shLossRow">Paper daily loss budget ($)<input id="shDayLoss" type="number" step=".01" min=".01" placeholder="Required"></label>

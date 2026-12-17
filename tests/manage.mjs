@@ -18,7 +18,7 @@ test('exit and cancellation confirmations are separate, reset on edit, and submi
     calls.push([name,args]);return 'Confirmed';
   };
   const window={__TAURI__:{core:{invoke}},loadPortfolio:async()=>{}};
-  runInNewContext(readFileSync('ui/manage.js','utf8'),{el,window,document:{createElement:t=>new Element(t)},Option:Element,clearTimeout(){},dollars:String});
+  runInNewContext(readFileSync('ui/manage.js','utf8'),{el,window,document:{createElement:t=>new Element(t)},Option:Element,setTimeout(){},clearTimeout(){},dollars:String});
   const order={id:'1001',legs:'SELL_TO_OPEN 1 XYZ',kind:'LIMIT',status:'WORKING'};
   const fill={short:'short',long:'long',credit:70,width:2000};
   window.manageOrders({management:{cancel:[order],fill},suffix:'1234',positions:[{},{}]});

@@ -12,7 +12,7 @@
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.0-beta.10 · Public</p>
+<p id="aboutVersion">Version 0.1.0-beta.11 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>
@@ -27,6 +27,19 @@
 
 <div id="exitBar" hidden role="status"><strong>Live · </strong><span id="exitState"></span> <button id="disarmLive">Disarm exits</button></div>
 <div id="shAlert" class="monitorAlarm" role="alert" hidden></div>
+<details class="drawer" id="gexPanel">
+<summary>Foxchase GEX · 0DTE <span id="gexState">Off</span></summary>
+<div class="gexTools">
+<label><input type="checkbox" id="gexEnable"> Connect to local foxchase-gex</label>
+<button id="gexRefresh" type="button" hidden>Refresh GEX</button>
+</div>
+<small id="gexHint">Run foxchase-gex on this computer at 127.0.0.1:8765. Enabling this requests SPX and NDX every 30 seconds while expanded.</small>
+<div id="gexResults" hidden>
+<table aria-label="0DTE gamma exposure"><thead><tr><th>Index</th><th>Spot</th><th>Net GEX</th><th>Top +GEX</th><th>Top −GEX</th><th>Computed ET</th></tr></thead>
+<tbody id="gexRows"></tbody></table>
+<small>Scaled shares per $ move · Calculation time only. Underlying quote freshness is unverified. Display only.</small>
+</div>
+</details>
 <main id="shadow" hidden>
 <div class="feedBar"><h2>Paper · Real quotes, simulated DAY limits</h2><button id="shFetch">Fetch quotes</button></div>
 <div class="entryRefresh"><label><input type="checkbox" id="shAuto" checked> Auto-refresh · 5s</label><small id="shAge"></small></div>
@@ -222,4 +235,4 @@
 <details id="brokerPast"><summary>Order history · Last 60 days</summary><div id="brokerHistory"></div></details>
 </div></main>
 <script src="common.js"></script><script src="market.js"></script><script src="auth.js"></script><script src="targets.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script>
-<script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="simulated.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="tabs.js"></script></body></html>
+<script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="simulated.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="gex.js"></script><script src="tabs.js"></script></body></html>

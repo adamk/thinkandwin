@@ -8,6 +8,7 @@
     current=next;
     live.hidden=!real;
     paper.hidden=real;
+    window.renderGex?.();
     el('paperTab').setAttribute('aria-pressed',String(!real));
     el('liveTab').setAttribute('aria-pressed',String(real));
     el('modeBadge').textContent=real?'● Live · Real Schwab orders':'● Paper · Simulated';

@@ -183,3 +183,19 @@ section.tradeRisk,section#shPosition{display:block}
 .strikePicker details div{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
 .strikePicker details button{white-space:pre-line;background:#193645;color:#e9fbff;border:1px solid #48867f;border-radius:7px;padding:8px;line-height:1.6;cursor:pointer;text-align:left}
 .strikePicker details button:hover{border-color:#8cebd1;background:#214954}
+
+#gexPanel{border-bottom:1px solid #294050;padding-bottom:4px}
+#gexPanel summary{font-weight:600}
+#gexState{float:right;font-size:12px;font-weight:400}
+.gexTools{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:4px 0}
+.gexTools label{width:auto;display:flex;align-items:center;gap:8px}
+.gexTools input{width:auto;margin:0;accent-color:#78edce}
+.gexTools button{background:#142d38;color:#97edd7;border:1px solid #31565a;border-radius:6px;padding:6px 10px}
+#gexResults{overflow:auto}
+#gexPanel small{display:block;font-size:12px;margin:5px 0}
+#gexPanel table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap;font-size:13px;font-variant-numeric:tabular-nums}
+#gexPanel th,#gexPanel td{padding:5px 7px;border-bottom:1px solid #223849}
+#gexPanel th{font-weight:500;color:#a6b8ca}
+#gexPanel tr>:first-child{text-align:left}
+#gexPanel .positive{color:#78edce}
+#gexPanel .negative,#gexPanel .demo{color:#ffac93}

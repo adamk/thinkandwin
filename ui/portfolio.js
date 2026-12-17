@@ -54,7 +54,11 @@
         table(id,['Legs','Type','Price','Status','Filled / left','Entered'],list.map(o=>[o.legs,o.kind,usd(o.price),o.status,(o.filled??'—')+' / '+(o.remaining??'—'),time(o.entered)]),
           data.complete?'No matching orders returned.':'Unable to confirm orders.');
       }
-      showOrders('brokerWorking',orders.filter(o=>!['FILLED','CANCELED','REPLACED','REJECTED','EXPIRED'].includes(o.status)));
+      const working=orders.filter(o=>!['FILLED','CANCELED','REPLACED','REJECTED','EXPIRED'].includes(o.status));
+      // Keep known Live exposure across tab changes until a complete refresh clears it.
+      window.liveRestartBlocked=!data.complete||data.positions.length>0||working.length>0||
+        !!(data.management?.tracked||data.management?.unresolved||data.management?.fill||data.management?.cancel?.length);
+      showOrders('brokerWorking',working);
       const end=Date.parse(data.asOf);
       const recent=orders.filter(o=>Date.parse(o.entered)>=end-60*86400000 && Date.parse(o.entered)<=end);
       showOrders('brokerHistory',recent);

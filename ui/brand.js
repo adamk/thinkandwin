@@ -8,18 +8,53 @@
   const releases=document.getElementById('releaseLink');
   const install=document.getElementById('installUpdate');
   let offered=null;
-  function paperIdle(){
+  const confirm=document.getElementById('confirmPaperRestart');
+  let pending=null;
+  function resetConfirmation(){
+    pending=null;
+    confirm.hidden=true;
+    install.hidden=!offered;
+  }
+  about.onclose=()=>{
+    if(pending)status.textContent='Update postponed. Paper monitoring continues.';
+    resetConfirmation();
+  };
+  function paperState(){
     try{
       const raw=localStorage.getItem('thinkandwin.shadow.v1');
-      if(raw===null)return true;
-      const book=JSON.parse(raw);
-      return book.order===null||['Closed','Canceled'].includes(book.order?.phase);
-    }catch{return false;}
+      const o=raw===null?null:JSON.parse(raw).order;
+      if(['Working','Closing'].includes(o?.phase))return 'working';
+      if(window.paperJournalMatches?.(raw)===false)return 'unavailable';
+      if(o===null||(['Closed','Canceled'].includes(o.phase)&&Number.isSafeInteger(o.filled)&&o.closed===o.filled))return 'idle';
+      if(o.phase==='Open'&&o.filled>o.closed&&window.paperRestartReady?.(raw))
+        return JSON.stringify([o.date,o.short,o.long,o.filled,o.closed,o.gross,o.take,o.stop]);
+    }catch{}
+    return 'unavailable';
   }
-  install.onclick=async()=>{
+  install.onclick=()=>begin(false);
+  confirm.onclick=()=>begin(true);
+  async function begin(confirmed){
     if(!offered||check.disabled||install.disabled)return;
-    if(!paperIdle()){
-      status.textContent='Finish Paper orders and positions before restarting. Check the Paper journal.';
+    const previous=pending;
+    resetConfirmation();
+    if(window.liveRestartBlocked){
+      status.textContent='Check Live positions and orders. Refresh the account when flat before restarting.';
+      return;
+    }
+    const state=paperState();
+    if(state==='working'||state==='unavailable'){
+      status.textContent=state==='working'?'Finish or cancel the working Paper order before restarting.':'Cannot verify the saved Paper position. Check the Paper journal before restarting.';
+      return;
+    }
+    if(confirmed&&(!previous||state!==previous)){
+      status.textContent='Paper position changed. Check Paper and try again.';
+      return;
+    }
+    if(!confirmed&&state!=='idle'){
+      pending=state;
+      install.hidden=true;
+      confirm.hidden=false;
+      status.textContent='Your Paper position is saved. Monitoring pauses during restart and may miss exits. Checks resume automatically with fresh quotes for unexpired positions. Choose Done to stay here.';
       return;
     }
     const done=about.querySelector('form button');
@@ -36,6 +71,7 @@
   };
   async function checkUpdates(){
     if(check.disabled)return;
+    resetConfirmation();
     check.disabled=true;
     install.hidden=true;
     offered=null;
@@ -46,7 +82,7 @@
       install.hidden=!version;
       badge.hidden=!version;
       if(releases)releases.hidden=!version;
-      status.textContent=version?'Version '+version+' available. Update and Restart will close and reopen the app. Finish trading first.':'You’re up to date.';
+      status.textContent=version?'Version '+version+' available. Verify Live is flat with no working orders before restarting.':'You’re up to date.';
     }catch{
       status.textContent='Could not check for updates. Try again later.';
     }finally{check.disabled=false;}

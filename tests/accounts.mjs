@@ -50,7 +50,13 @@ test('Live isolates account snapshots and ignores replies after leaving',async()
   assert.equal(el('brokerCash').textContent,'—');
   assert.equal(el('brokerWorking').children[0].children.length,2);
   assert.equal(el('brokerHistory').children[0].children.length,3);
-  reply=()=>({...data,complete:false,orders:[]});
+  assert.equal(window.liveRestartBlocked,true);
+  for(const [positions,orders,blocked] of [[data.positions,[],true],[[],data.orders,true],[[],[],false]]){
+    reply=()=>({...data,positions,orders});
+    await el('brokerRefresh').onclick();
+    assert.equal(window.liveRestartBlocked,blocked);
+  }
+  reply=()=>({...data,complete:false,positions:[],orders:[]});
   await el('brokerRefresh').onclick();
   assert.equal(el('orderWarning').hidden,false);
   let resolve;
@@ -62,4 +68,5 @@ test('Live isolates account snapshots and ignores replies after leaving',async()
   assert.equal(el('brokerData').hidden,true);
   assert.equal(el('brokerEquity').textContent,'');
   assert.equal(el('shadow').hidden,false);
+  assert.equal(window.liveRestartBlocked,true);
 });

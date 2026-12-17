@@ -454,6 +454,11 @@ function shadowSession(day,now){
     save(null,[describe(o),...book.history],(book.net??0)+paperTotals(o).realizedNet,paperDay(book.day,o));
     version++;clearTimeout(poll);chain=null;restoreDefaults();render();status('Simulation archived.');locked=false;refresh.reset();
   });
+  // Only a saved, loaded position can opt into an interrupted quote loop.
+  window.paperJournalMatches=saved=>!active()||saved===raw;
+  window.paperRestartReady=saved=>book?.order?.phase==='Open'&&saved===raw&&
+    book.order.date===today()&&book.order.filled>book.order.closed&&
+    [book.order.st,book.order.lt].every(Number.isSafeInteger);
   window.showShadow=on=>{
     visible=on;
     // Active orders own their quote loop. Navigation only discards unsubmitted reviews.
@@ -478,7 +483,11 @@ function shadowSession(day,now){
       field('Fetch').disabled=false;refresh.schedule();
       render();status('Fetch real quotes to review a simulation.');
       if(book.order&&today()>book.order.date)status('DAY expired. Settle remaining spreads or archive flat orders.');
-      else if(['Working','Open','Closing'].includes(book.order?.phase))fetchQuotes();
+      else if(active()){
+        status('Paper position or order restored. Waiting for fresh quotes on both legs.');
+        alarm('Resuming checks · Waiting for fresh quotes.');
+        fetchQuotes();
+      }
     }catch{
       book=null;
       field('BudgetBar').hidden=true;

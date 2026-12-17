@@ -1,7 +1,8 @@
 {
- "productName":"Foxchase Trader","version":"0.1.0-beta.4","identifier":"app.thinkandwin.desktop",
+ "productName":"Foxchase Trader","version":"0.1.0-beta.5","identifier":"app.thinkandwin.desktop",
  "build":{"frontendDist":"../ui"},
  "app":{"withGlobalTauri":true,"windows":[{"title":"Foxchase Trader","width":1060,"height":830,"minWidth":520,"minHeight":540}],
  "security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'"}},
+ "plugins":{"updater": {"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA0NjAyMUFCMzk2MjFCNjQKUldSa0cySTVxeUZnQkxaSktvcUVtZU80VnRvenhvQnNiUTZXRCtXUmNSNUh6REk3L25ibTRuVkcK", "requireSignedVersion": true, "windows": {"installMode": "passive"}}},
  "bundle":{"active":true,"targets":["app"],"publisher":"Foxchase Trading","icon":["icons/thinkandwin.icns","icons/icon.ico","icons/icon.png"]}
 }

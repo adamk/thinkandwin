@@ -42,15 +42,13 @@
     if(!chain||!Number.isSafeInteger(width)||width<=0)throw Error('Choose a width and fetch quotes.');
     const now=Date.now(),target=Number(field('Delta').value);
     if(target){
-      const matched=matchDelta(chain,side,width,target,now);
+      const matched=matchDelta(chain,side,width,target,now,field('Pricing').value);
       if(!matched)throw Error('No fresh delta match. Fetch quotes or choose a strike.');
       if(field('Strike').value&&Number(field('Strike').value)!==matched.strike)setEntryMode(field);
       field('Strike').value=matched.strike;
     }
     const strike=Number(field('Strike').value);
-    const find=k=>chain.quotes.find(q=>q.side===side&&q.strike===k)?.symbol;
-    const short=find(strike),long=find(strike+(side==='P'?-width:width));
-    if(!short||!long)throw Error('Choose a listed short strike and width or select delta.');
+    const {short,long}=ticketLegs(chain,side,strike,width,now);
     const pair=paperPair(chain,short,long,now);
     if(pair.credit<=0)throw Error('No positive natural credit.');
     return {short,long,pair};

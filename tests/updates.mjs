@@ -25,3 +25,28 @@ test('launch check, no overlapping requests, manual retry and offline state',asy
  assert.equal(fields.checkUpdates.disabled,false);
  assert.equal(calls,3);
 });
+
+test('update requires a click, blocks active paper orders, handles failure and prevents duplicates',async()=>{
+ const calls=[],done={},fields={aboutApp:{querySelectorAll:()=>[],querySelector:()=>done}};
+ const document={getElementById:id=>fields[id]??={hidden:true}};
+ let journal='invalid';
+ const localStorage={getItem:()=>journal};
+ const invoke=async (cmd,args)=>{
+   if(cmd==='check_updates')return '0.1.0-beta.9';
+   calls.push([cmd,args.version]);throw 'Live order pending';
+ };
+ runInNewContext(readFileSync('ui/brand.js','utf8'),{document,localStorage,window:{__TAURI__:{core:{invoke}}}});
+ await new Promise(setImmediate);
+ assert.equal(fields.installUpdate.hidden,false);
+ await fields.installUpdate.onclick();
+ for(const phase of ['Working','Open','Closing']){
+   journal=JSON.stringify({order:{phase}});
+   await fields.installUpdate.onclick();
+ }
+ assert.equal(calls.length,0);
+ journal=null;
+ await Promise.all([fields.installUpdate.onclick(),fields.installUpdate.onclick()]);
+ assert.deepEqual(calls,[['install_update','0.1.0-beta.9']]);
+ assert.equal(fields.updateStatus.textContent,'Live order pending');
+ assert.equal(done.disabled,false);
+});

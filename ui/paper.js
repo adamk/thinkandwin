@@ -1,5 +1,5 @@
 'use strict';
-function matchDelta(snapshot,side,width,target,now) {
+function matchDelta(snapshot,side,width,target,now,pricing) {
   if(!Number.isInteger(width)||width<=0||![5,10,15,20].includes(target)) return null;
   const fresh=q=>q.side===side && now>=q.time && now-q.time<15000;
   const legs=snapshot.quotes.filter(fresh);
@@ -12,7 +12,12 @@ function matchDelta(snapshot,side,width,target,now) {
     if(error>3.000001) continue;
     const wing=legs.find(x=>x.strike===q.strike+direction*width);
     if(!wing) continue;
-    try { paperPair(snapshot,q.symbol,wing.symbol,now); } catch { continue; }
+    try {
+      const p=paperPair(snapshot,q.symbol,wing.symbol,now);
+      if(p.credit<=0||p.debit>=p.width)continue;
+      const raw=pricing==='Mid'?(p.credit+p.debit)/2:p.credit;
+      if(['Mid','Natural'].includes(pricing)&&Math.ceil(raw/500)*500>=p.width)continue;
+    } catch { continue; }
     candidates.push({q,error:Math.round(error*1e6)});
   }
   candidates.sort((a,b)=>a.error-b.error||Math.abs(a.q.delta)-Math.abs(b.q.delta));

@@ -8,17 +8,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node --test tests/*.mjs
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
-      - run: cargo build --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo build --locked --manifest-path src-tauri/Cargo.toml
       - name: Build macOS test app
-        run: npx --yes @tauri-apps/cli@2 build --bundles app
+        run: npx --yes @tauri-apps/cli@2 build --bundles app -- --locked
       - name: Archive test build
         run: |
           app="src-tauri/target/release/bundle/macos/Foxchase Trader.app"
+          test "$(uname -m)" = arm64
           test -x "$app/Contents/MacOS/thinkandwin"
           codesign --force --sign - "$app"
           codesign --verify --deep --strict "$app"
           ditto -c -k --keepParent "$app" thinkandwin-mac.zip
+          shasum -a 256 thinkandwin-mac.zip
           check_dir=$(mktemp -d)
           ditto -x -k thinkandwin-mac.zip "$check_dir"
           codesign --verify --deep --strict "$check_dir/Foxchase Trader.app"
@@ -64,19 +66,20 @@ jobs:
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }
-          Get-FileHash -Algorithm SHA256 $bundle[0].FullName | Format-List
+          Write-Output (Get-FileHash -Algorithm SHA256 $bundle[0].FullName).Hash
       - uses: actions/upload-artifact@v4
         with:
           name: thinkandwin-windows-x64
           path: src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
-  release:
+  # Publishing follows local version-bound signing of the tested packages.
+  verify-packages:
     needs: [mac, windows]
     if: github.repository == 'adamk/thinkandwin' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       actions: read
-      contents: write
+      contents: read
     env:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
@@ -99,31 +102,3 @@ jobs:
           unzip -tq *.zip
           unzip -Z1 *.zip | grep -Fx 'Foxchase Trader.app/Contents/MacOS/thinkandwin'
           sha256sum *.exe *.zip | tee SHA256SUMS.txt
-      - name: Publish and verify downloadable assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          flags=()
-          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease --latest=false); fi
-          cat > notes.md <<'NOTES'
-          Desktop builds for Windows x64 and Apple Silicon Macs. Includes Paper and optional Schwab Live trading.
-
-          **Experimental. Live can submit real orders.** Real fills and broker-side recovery have not been fully validated. Start with Paper. Use one computer for live management. Local exits require the app to remain running and awake.
-
-          - Windows x64 · Download the setup EXE. This installer is unsigned.
-          - macOS Apple Silicon · Extract the ZIP and move Foxchase Trader.app to Applications. The app is ad hoc signed and not Apple notarized.
-          - SHA256SUMS.txt contains checksums for both packages.
-
-          See the [setup guide](https://github.com/adamk/thinkandwin#schwab-api-setup) for Schwab sign-in. Paper uses real quotes and simulated orders.
-          NOTES
-          gh release create "$TAG" dist/* --verify-tag --title "Foxchase Trader $TAG" --notes-file notes.md "${flags[@]}"
-          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$TARGET"
-          mkdir verify
-          cd verify
-          for asset in ../dist/*; do
-            name=$(basename "$asset")
-            curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GH_REPO/releases/download/$TAG/$name" -o "$name"
-            cmp "$asset" "$name"
-          done
-          sha256sum -c SHA256SUMS.txt

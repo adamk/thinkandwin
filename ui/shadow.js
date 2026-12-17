@@ -161,21 +161,28 @@ function shadowSession(day,now){
     const side=field('Side').value,w=number('Width'),qty=number('Qty'),batch=number('Batch'),take=number('Take'),stop=number('Stop');
     if(![w,qty,batch,take].every(Number.isSafeInteger)||w<1||qty<1||qty>30||batch<1||batch>30||take<0||take>99||![1.5,2,3].includes(stop))throw Error('Check quantity, batch size and exit settings.');
     if(number('Delta')){
-      const strike=matchDelta(chain,side,w,number('Delta'),Date.now())?.strike??'';
+      const target=number('Delta');
+      const mode=field('Kind').value==='Market'?null:field('Pricing').value;
+      const strike=matchDelta(chain,side,w,target,Date.now(),mode)?.strike??'';
+      if(!strike){
+        field('Strike').value='';
+        setEntryMode(field);
+        throw Error('Quotes received. No fresh '+w+'-point pair within 3 delta points of '+target+' has usable credit and closing quotes. Refresh or choose a strike manually.');
+      }
       if(field('Strike').value&&Number(field('Strike').value)!==strike)setEntryMode(field);
       field('Strike').value=strike;
     }
-    const k=number('Strike'),find=x=>chain.quotes.find(q=>q.side===side&&q.strike===x)?.symbol;
-    const short=find(k),long=find(k+(side==='P'?-w:w)),date=chain.date;
-    if(!short||!long)throw Error('Choose a listed strike and width.');
+    const k=number('Strike'),date=chain.date;
+    const {short,long}=ticketLegs(chain,side,k,w,Date.now());
     const p=pair({date,short,long}),fee=contractCost(field('Fee').value);
     const market=field('Kind').value==='Market';
     const impact=rate('Impact',100,10000)*100;
+    if(p.credit<=0||p.debit>=p.width)
+      throw Error('Quotes received for '+k+' / '+(k+(side==='P'?-w:w))+'. Natural credit '+pts(p.credit)+' pts, closing debit '+pts(p.debit)+' pts. Refresh or choose another pair.');
     const limit=market?p.credit-impact:entryCredit(field,p);
     const exit=stopOptions(field,!parity());
     const stopCap=!field('StopCapRow').hidden&&field('StopCap').value?rate('StopCap',100)*100:null;
     if(limit<=0||limit>=p.width)throw Error('No executable credit available.');
-    if(p.credit<=0||p.debit>=p.width)throw Error('Check quotes and minimum credit in 0.05 steps.');
     const risk=(p.width-limit)*qty;
     const {target,stop:trigger}=shadowLevels({gross:limit,filled:1,take,stop});
     if(take&&(target<500||trigger>=p.width||stopCap!==null&&(stopCap%500||stopCap<trigger||stopCap>=p.width)))throw Error('Exit levels must fit inside the spread. Adjust capture or select manual.');

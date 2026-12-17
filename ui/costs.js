@@ -29,6 +29,8 @@ function entryCredit(field,pair){
     if(mode!=='Mid'&&mode!=='Natural')throw Error('Choose entry pricing.');
     const raw=mode==='Mid'?(pair.credit+pair.debit)/2:pair.credit;
     limit=Math.ceil(raw/500)*500;
+    if(!Number.isSafeInteger(limit)||limit<=0||limit>=pair.width)
+      throw Error((mode==='Mid'?'Midpoint':'Natural')+' quote '+(raw/10000).toFixed(3)+' pts cannot produce a valid limit for a '+pair.width/10000+'-point spread. Refresh or choose another pair.');
   }
   if(!Number.isSafeInteger(limit)||limit<500||limit%500||limit>=pair.width)
     throw Error('Use a positive credit below the width in 0.05-point steps.');

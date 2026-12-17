@@ -154,3 +154,30 @@ function localBook(mode) {
     return createBook();
   }
 }
+
+// Resolve the requested legs exactly. Nearby quotes are informational only.
+function ticketLegs(chain,side,strike,width,now){
+  if(!Number.isSafeInteger(strike)||strike<=0)
+    throw Error('Enter a whole-number short strike or select a short delta.');
+  if(!['P','C'].includes(side)||!Number.isSafeInteger(width)||width<1)
+    throw Error('Select a strategy and a positive whole-number width.');
+  const step=side==='P'?-width:width;
+  const wing=strike+step, type=side==='P'?'put':'call';
+  const quotes=new Map(chain.quotes.filter(q=>q.side===side).map(q=>[q.strike,q]));
+  const short=quotes.get(strike)?.symbol,long=quotes.get(wing)?.symbol;
+  if(short&&long)return {short,long};
+  const missing=[!short&&'short '+strike,!long&&'long '+wing].filter(Boolean).join(' and ');
+  const choices=[];
+  for(const [k,q] of quotes){
+    const next=quotes.get(k+step);
+    if(!next)continue;
+    try{
+      const p=paperPair(chain,q.symbol,next.symbol,now);
+      if(p.credit>0&&p.debit<p.width)choices.push(k);
+    }catch{continue;}
+  }
+  const nearby=choices.sort((a,b)=>Math.abs(a-strike)-Math.abs(b-strike)||a-b)
+    .slice(0,3).map(k=>k+' / '+(k+step));
+  throw Error('Requested '+type+' spread '+strike+' / '+wing+' ('+width+' pts). No quote for '+missing+
+    ' in this snapshot. '+(nearby.length?'Nearby quoted pairs at this width: '+nearby.join(', ')+'.':'Refresh quotes to check again.'));
+}

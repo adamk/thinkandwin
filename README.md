@@ -8,9 +8,9 @@ Foxchase Trader opens in **Paper**. This tab uses real SPXW quotes and simulates
 
 [Beta.5 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.5)
 
-![Paper desk showing a simulated 6800/6790 SPXW bull put spread with $80 credit and $920 maximum risk before fees](docs/paper-desk.png)
+![Foxchase Trader Paper dashboard showing a simulated 6800/6790 SPXW bull put spread, a 0.85 limit credit and fee-adjusted risk](docs/paper-dashboard.png)
 
-*Earlier Paper dashboard with synthetic quotes. The current app combines Paper and Shadow in the Paper tab and keeps Live separate.*
+*Paper order preview with synthetic quotes. No brokerage account is connected.*
 
 ## Checking for updates
 

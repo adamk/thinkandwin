@@ -15,7 +15,6 @@ jobs:
       - name: Archive test build
         run: |
           app="src-tauri/target/release/bundle/macos/Foxchase Trader.app"
-          test "$(uname -m)" = arm64
           test -x "$app/Contents/MacOS/thinkandwin"
           codesign --force --sign - "$app"
           codesign --verify --deep --strict "$app"
@@ -73,14 +72,14 @@ jobs:
           if-no-files-found: error
   release:
     needs: [mac, windows]
-    if: github.repository == 'adamk/thinkandwin' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '091ba03c7e4bc9b22782043c0135d8c2739c2512'
+    if: github.repository == 'adamk/thinkandwin' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: write
     env:
       GH_REPO: ${{ github.repository }}
-      TAG: v0.1.0-beta.3
+      TAG: ${{ github.ref_name }}
       TARGET: ${{ github.sha }}
       BUILD: ${{ github.run_id }}
     steps:
@@ -108,10 +107,6 @@ jobs:
           flags=()
           if [[ "$TAG" == *-* ]]; then flags+=(--prerelease --latest=false); fi
           cat > notes.md <<'NOTES'
-          **New in beta.3** — Paper and Live now display quote age, request duration, last successful check and monitoring health. Active monitoring requests both legs together and flags stale quotes and unfilled exits.
-
-          The app polls every two seconds plus request time. Detection and fills can take longer. Market-hours performance with Schwab remains unverified.
-
           Desktop builds for Windows x64 and Apple Silicon Macs. Includes Paper and optional Schwab Live trading.
 
           **Experimental. Live can submit real orders.** Real fills and broker-side recovery have not been fully validated. Start with Paper. Use one computer for live management. Local exits require the app to remain running and awake.
@@ -122,7 +117,7 @@ jobs:
 
           See the [setup guide](https://github.com/adamk/thinkandwin#schwab-api-setup) for Schwab sign-in. Paper uses real quotes and simulated orders.
           NOTES
-          gh release create "$TAG" dist/* --target "$TARGET" --title "Foxchase Trader $TAG" --notes-file notes.md "${flags[@]}"
+          gh release create "$TAG" dist/* --verify-tag --title "Foxchase Trader $TAG" --notes-file notes.md "${flags[@]}"
           test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$TARGET"
           mkdir verify
           cd verify

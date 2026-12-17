@@ -6,6 +6,8 @@ Developed by [Foxchase Trading](https://foxchasetrading.com/). The software is M
 
 Foxchase Trader opens in **Paper**. This tab uses real SPXW quotes and simulates every order locally. **Live** can send real Schwab orders. Selecting Live requests an account snapshot. Leaving Live clears pending confirmations. Already submitted orders and previously authorized Live exit monitoring remain active independently of the selected tab. Keep the app open and the computer awake for monitoring.
 
+[Beta.3 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.3)
+
 ## Paper
 
 1. Complete the [market data setup](#schwab-api-setup), open **Paper**, set your daily loss and entry limits, and select **Fetch quotes**.
@@ -111,9 +113,7 @@ Monitoring runs locally across tabs. Keep the computer awake and the app running
 
 ## Run on Windows
 
-The linked beta predates this two-tab change. Build from source for the updated interface.
-
-**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.2/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Paper. Neither the installer test nor simulated fills validate real broker execution.
+**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.3/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Paper. Neither the installer test nor simulated fills validate real broker execution.
 
 The Windows app includes the same Paper, Live, risk limits, order management and local exits as the Mac build. **Use only one computer at a time for live management.** Positions are held at Schwab, but journals, pending actions, daily limits and exit monitoring are local. They do not sync across machines. Check open orders and disarm local exits on the original computer before switching. Never assume that sleep, logout, or switching computers cancels an order.
 
@@ -131,7 +131,9 @@ After closing the app, run `npx --yes @tauri-apps/cli@2 build --bundles nsis -- 
 
 ## Run on macOS
 
-Install [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) including Xcode command line tools and stable Rust. From the repository root run
+**Apple Silicon.** [Download the macOS ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.3/thinkandwin-macos-arm64.zip), extract it and move Foxchase Trader.app to Applications. The app is ad hoc signed and has not been notarized by Apple.
+
+To build from source, install [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) including Xcode command line tools and stable Rust. From the repository root run
 
 ```sh
 cargo test --manifest-path src-tauri/Cargo.toml

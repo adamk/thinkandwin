@@ -1,14 +1,17 @@
 <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>thinkandwin • Spread lab</title>
+<title>Foxchase Trader</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="dashboard.css">
 <link rel="stylesheet" href="desk.css">
 <link rel="stylesheet" href="brand.css">
 <body>
-<header><button type="button" id="brandButton" title="About thinkandwin" aria-label="About thinkandwin" aria-haspopup="dialog"><img src="fox.png" alt="" width="36" height="36"><strong>thinkandwin</strong></button><nav aria-label="Workspace"><button id="deskTab" aria-pressed="true" aria-controls="market">Paper desk</button><button id="shadowTab" aria-pressed="false" aria-controls="shadow">Shadow</button><button id="liveTab" aria-pressed="false" aria-controls="portfolio">Live</button><button id="practiceTab" aria-pressed="false" aria-controls="practice">Practice</button></nav><b id="modeBadge">● Simulation</b></header>
+<header><button type="button" id="brandButton" title="About Foxchase Trader" aria-label="About Foxchase Trader" aria-haspopup="dialog"><img src="fox.png" alt="" width="36" height="36"><strong>Foxchase Trader</strong></button><nav aria-label="Trading mode">
+<button id="paperTab" aria-pressed="true" aria-controls="shadow">Paper</button>
+<button id="liveTab" aria-pressed="false" aria-controls="portfolio">Live</button>
+</nav><b id="modeBadge">● Paper · Simulated</b></header>
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
-<h2 id="aboutTitle">thinkandwin</h2>
+<h2 id="aboutTitle">Foxchase Trader</h2>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <output role="status"></output>
@@ -16,30 +19,132 @@
 </dialog>
 <script src="brand.js"></script>
 
-<div id="exitBar" hidden role="status"><span id="exitState"></span> <button id="disarmLive">Disarm exits</button></div>
+<div id="exitBar" hidden role="status"><strong>Live · </strong><span id="exitState"></span> <button id="disarmLive">Disarm exits</button></div>
 <main id="shadow" hidden>
-<div class="feedBar"><h2>Shadow · Real quotes, simulated DAY orders</h2><button id="shFetch">Fetch quotes</button></div>
-<small>Only this tab runs Shadow. Existing Live exits continue independently. Fills use natural prices on new quotes every 10s. Batch size models partial fills, independent of market depth.</small>
+<div class="feedBar"><h2>Paper · Real quotes, simulated DAY orders</h2><button id="shFetch">Fetch quotes</button></div>
+<div class="markGrid" id="paperBalances">
+<div>Paper equity<strong id="shEquity">—</strong></div>
+<div>Est. buying power<strong id="shPower">—</strong></div>
+<div>Closed net P&amp;L<strong id="shNet">—</strong></div></div>
+<small>Paper continues while you view Live. Only Live can send real orders. Fills use natural prices on new quotes every 10s. Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
 <div id="shTicket" class="ticketGrid">
+<label>Execution<select id="shParity"><option selected value="live">Live parity</option><option value="flex">Paper only · Allow market orders</option></select></label>
+<label id="shLossRow">Paper daily loss budget ($)<input id="shDayLoss" type="number" step=".01" min=".01" placeholder="Required"></label>
+<label id="shTradesRow">Paper entries per day<input id="shDayTrades" type="number" min="1" max="10000" placeholder="Required"></label>
 <label>Strategy<select id="shSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
 <label>Width (pts)<input id="shWidth" type="number" value="10" min="1"></label>
 <label>Short delta<select id="shDelta"><option>10</option><option>5</option><option>15</option><option>20</option><option value="">Manual</option></select></label>
 <label>Short strike<input id="shStrike" type="number" min="1"></label>
 <label>Spreads<input id="shQty" type="number" value="1" min="1" max="30"></label>
-<label>Max per fill<input id="shBatch" type="number" value="5" min="1" max="30"></label>
-<label>Min credit (pts)<input id="shPrice" type="number" step=".05" placeholder="Natural ↑"></label>
-<label>Loss cap ($)<input id="shCap" type="number" value="2000"></label>
+<label>DAY order<select id="shKind"><option>Limit</option><option>Market</option></select></label>
+<label id="shPricingRow">Entry pricing<select id="shPricing"><option value="Mid">Midpoint</option><option value="Natural">Natural</option><option value="Custom">Custom</option></select></label>
+<label id="shPriceRow">Limit credit (pts)<input id="shPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
+<label>Total trade loss cap ($)<input id="shCap" type="number" value="2000"></label>
 <label>Capture % (0 manual)<input id="shTake" type="number" value="60" min="0" max="99"></label>
-<label>Stop debit and limit<select id="shStop"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
-<label>Cost / contract / side ($)<input id="shFee" type="number" value="0.65" step=".01" min="0"></label>
+<label>Stop trigger<select id="shStop"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
+<label id="shStopCapRow">Stop max debit (optional)<input id="shStopCap" type="number" step=".05" placeholder="At trigger"></label>
+<details class="drawer" id="shModel"><summary>Paper execution &amp; fees</summary>
+<label>Starting funds ($)<input id="shFunds" type="number" value="100000" step=".01"></label>
+<label>Max spreads per fill<input id="shBatch" type="number" value="5" min="1" max="30"></label>
+<label>Minimum latency (ms)<input id="shDelay" type="number" value="500" min="0" max="60000"></label>
+<label>Adverse slippage (pts per fill)<input id="shImpact" type="number" value="0" min="0" step=".01"></label>
+<label>Exchange fee ($ per contract)<input id="shExchange" type="number" value="0" min="0" step=".000001"></label>
+<label>Regulatory fee ($ per contract)<input id="shRegulatory" type="number" value="0" min="0" step=".000001"></label>
+<label>Additional fee ($ per sale contract)<input id="shSaleFee" type="number" value="0" min="0" step=".000001"></label>
+<label>Online buy-to-close waiver<select id="shWaive"><option>At $0.05 or less</option><option>Off</option></select></label>
+<small>Additional fees are excluded until entered. Use your Schwab confirmations. Buying power estimates reserve spread risk.</small>
+</details>
+<label>Commission / contract ($)<input id="shFee" type="number" value="0.65" step=".01" min="0"></label>
 </div>
 <pre id="shSummary"></pre><small id="shStatus" role="status"></small>
-<div class="creditChoice"><button id="shReview">Review shadow order</button><button id="shSubmit" hidden>Simulate entry</button>
-<label id="shEdit" hidden>New limit (pts)<input id="shLimit" type="number" min=".05" step=".05"></label><button id="shReplace" hidden>Replace shadow limit</button>
-<button id="shCancel" hidden>Cancel remainder</button><button id="shClose" hidden>Simulate close at natural</button>
+<div class="creditChoice"><button id="shReview">Review paper order</button><button id="shSubmit" hidden>Simulate entry</button>
+<label id="shEdit" hidden>New limit (pts)<input id="shLimit" type="number" min=".05" step=".05"></label><button id="shReplace" hidden>Replace paper limit</button>
+<button id="shCancel" hidden>Cancel remainder</button><div id="shClosePanel" hidden><div class="ticketGrid">
+<label>Spreads to close<input id="shCloseQty" type="number" min="1"></label>
+<label>Close order<select id="shCloseKind"><option>Limit</option><option>Market</option></select></label>
+<label id="shDebitRow">Max debit (pts)<input id="shDebit" type="number" step=".05" placeholder="Natural rounded up"></label>
+</div><small>A manual close turns off automatic exits for this position.</small>
+<button id="shClose">Simulate close</button></div>
+<div id="shSettlement" hidden><label>Final SPX level<input type="number" id="shLevel" step=".01"></label>
+<button id="shSettle">Record simulated settlement</button></div>
 <button id="shReset" hidden>Archive simulation</button></div>
-<details><summary>Shadow history</summary><pre id="shHistory"></pre></details></main>
+<details><summary>Paper history</summary><pre id="shHistory"></pre></details>
+<section id="market">
+<details class="drawer"><summary>Connection details</summary><p id="feedMode">Read-only market data. Quotes expire after 60 seconds.</p>
+<details id=auth>
+<summary>Connect to Schwab</summary>
+<p>Use your own market-data app. Sign in at Schwab in your browser. After redirect, copy the full loopback address into this field within five minutes, even if the local page does not load. Never share that address. Clear your clipboard afterward.</p>
+<div class="accountFields">
+<label>Market Data client ID<input id="marketClient" type="password" autocomplete="off" spellcheck="false"></label>
+<label>Market Data client secret<input id="marketSecret" type="password" autocomplete="off" spellcheck="false"></label>
+</div>
+<small>Saved on this computer. Leave both blank to reuse your settings.</small>
+<button id=login>Open Schwab sign-in</button>
+<input type=password id=callback autocomplete=off spellcheck=false aria-label="Schwab redirect URL" placeholder="Paste the full redirect URL here" disabled>
+<button id=finish disabled>Complete sign-in</button>
+<button id=forget>Forget market sign-in</button>
+<output id=authStatus aria-live=polite></output>
+</details>
+
+
+</details>
+<details class="drawer"><summary>Option chain</summary>
+<div class="feedBar"><h2>SPXW quotes</h2><output id="chainStatus" aria-live="polite">No snapshot</output><button id="fetchChain">Fetch snapshot</button></div>
+<div id=tableWrap><table><thead><tr><th>Contract</th><th>Bid</th><th>Ask</th><th>Delta</th><th>Quote ET</th></tr></thead>
+<tbody id=quotes></tbody></table></div>
+</details>
+
+<small id="journalNote" role="alert"></small>
+<details class="drawer" id="archive" hidden><summary>Earlier paper journal</summary>
+<div class="stats">
+<div>Net realized P&amp;L<strong id="realized"></strong></div>
+<div>Open risk<strong id="riskNow"></strong></div>
+<div>Closed<strong id="tradeCount"></strong></div>
+<div>Win rate<strong id="winRate"></strong></div>
+</div>
+<div id="legacyPosition" hidden>
+<div id="liveMark" hidden>
+<output id="paperActive"></output><div class="markGrid">
+<div>Unrealized P&amp;L <small>after fees</small><strong id="openNet">—</strong></div>
+<div>Premium captured<strong id="captured">—</strong></div>
+<div>Closing debit <small>pts</small><strong id="closeDebit">—</strong></div>
+</div><small id="markTime"></small>
+</div>
+
+ <span id="guard"></span>
+<button id="paperClose" disabled>Simulate exit</button>
+<small>Use Option chain → Fetch snapshot to check existing exits or close this earlier spread.</small>
+<details id="expiry">
+<summary>Record a simulated settlement after expiration day</summary>
+<label>Final SPX level (manual)<input id="finalLevel" type="number" step="0.01" min="0"></label>
+<button id="settle">Record paper settlement</button>
+</details></div>
+<output id="paperStatus" role="status"></output>
+<div class="deskTop"><span>Fees paid <strong id="feesPaid"></strong></span><button id="export" disabled>Export CSV</button></div>
+<div class="deskBottom"><svg viewBox="0 0 400 64" role="img" aria-label="Cumulative net P&amp;L by closed spread"><path id="baseline" stroke="#526e82" stroke-dasharray="5 4"/><polyline id="netLine" fill="none" stroke="#78edce" stroke-width="3"/></svg></div>
+<pre id=paperHistory></pre></details>
+</section>
+</main>
 <main id="portfolio" hidden>
+<strong id="realAccount">LIVE · Real Schwab orders</strong>
+<details class="drawer" id="accounts">
+<summary>Schwab account · Live trading sign-in</summary>
+<p>Use your Schwab Accounts and Trading app. Credentials use the operating system’s secure storage. Leave both fields blank for later sign-ins. Refresh the account after signing in.</p>
+<div class="accountFields">
+<label>Client ID<input id="accountId" type="password" autocomplete="off" spellcheck="false"></label>
+<label>Client Secret<input id="accountSecret" type="password" autocomplete="off" spellcheck="false"></label>
+</div>
+<button id="accountBegin">Save &amp; sign in</button>
+<button id="accountCheck">Check linked accounts</button>
+<button id="accountForget">Forget account sign-in</button>
+<div id="accountReturn" hidden>
+<p>After authorizing at Schwab, copy the full address starting with https://127.0.0.1:8182 into the field below within five minutes. The local page may fail to load. Keep this address private and clear the clipboard after pasting.</p>
+<label>Schwab redirect URL<input type="password" id="accountCallback" autocomplete="off" spellcheck="false"></label>
+<button id="accountFinish">Complete &amp; check</button>
+</div>
+<output id="accountStatus" aria-live="polite">No account check this session.</output>
+</details>
+
 <div class="feedBar"><h2 id="brokerTitle">Schwab account</h2><button id="brokerRefresh">Refresh account</button></div>
 <small id="brokerStatus" role="status"></small>
 <div class="creditChoice" id="riskActions"><button id="pauseEntries">Pause new entries</button><button id="quickCancel" hidden>Cancel working order…</button><button id="quickClose" hidden>Close position…</button><small id="pauseStatus" role="status"></small></div>
@@ -59,11 +164,12 @@
 <label>Short delta<select id="ltDelta"><option value="">Manual</option><option>5</option><option>10</option><option>15</option><option>20</option></select></label>
 <label>Short strike<input id="ltStrike" type="number" min="1"></label>
 <label>Spreads<input id="ltQty" type="number" min="1" max="30" step="1" value="1"></label>
-<label>Min. credit (pts)<input id="ltPrice" type="number" min=".05" step=".05"></label>
+<label>Entry pricing<select id="ltPricing"><option value="Mid">Midpoint</option><option value="Natural">Natural</option><option value="Custom">Custom</option></select></label>
+<label>Limit credit (pts)<input id="ltPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
 <label>Total trade loss cap ($)<input id="ltCap" type="number" min="1" value="2000"></label>
 <button id="ltQuote">Fetch quotes</button><button id="ltReview" disabled>Review order</button>
 </div>
-<div class="creditChoice"><button id="ltNatural" disabled>Use natural</button><button id="ltMid" disabled>Use midpoint</button><small id="ltMoney">Minimum credit before fees. A limit may not fill.</small></div>
+<div class="creditChoice"><small id="ltMoney">Minimum credit before fees. A limit may not fill.</small></div>
 <div class="creditChoice"><label>After fill<select id="ltTake"><option value="0">Manual exits</option><option value="25">Capture 25%</option><option value="50">Capture 50%</option><option value="60">Capture 60%</option><option value="75">Capture 75%</option></select></label><label id="ltStopRow" hidden>Stop debit and limit<select id="ltStop"><option value="15">1.5× credit</option><option value="20" selected>2× credit</option><option value="30">3× credit</option></select></label></div>
 <div class="creditChoice"><label>Est. commission + fees / contract / side ($)<input id="ltFee" type="number" value="0.65" min="0" step=".01"></label><small id="ltCosts"></small></div>
 <small id="ltStamp"></small><pre id="ltSummary" role="status"></pre>
@@ -75,139 +181,5 @@
 <div id="brokerWorking"></div><div id="cancelPanel"></div>
 <details id="brokerPast"><summary>Order history · Last 60 days</summary><div id="brokerHistory"></div></details>
 </div></main>
-<main id="market">
-<div class="stats">
-<div>Net realized P&amp;L<strong id="realized"></strong></div>
-<div>Open risk<strong id="riskNow"></strong></div>
-<div>Closed<strong id="tradeCount"></strong></div>
-<div>Win rate<strong id="winRate"></strong></div>
-</div>
-<div class="feedBar"><h2>SPXW quotes</h2><output id="chainStatus" aria-live="polite">No snapshot</output><button id="fetchChain">Fetch snapshot</button></div>
-<div id="paper">
-<div id="entryPanel">
-<div class="titleRow"><h2>SPXW credit spread</h2><div class="execution"><label>Execution<select id="fillModel"><option>Natural</option><option>Midpoint</option><option value="Custom">Custom slippage</option></select></label>
-<label id="slipRow" hidden>Slippage (pts per fill)<input id="fillSlip" type="number" value="0.02" step="0.01" min="0"></label>
-</div></div>
-<div class="ticketGrid">
-<label>Strategy<select id="paperSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
-<label>Sell strike<input type="text" inputmode="numeric" autocomplete="off" list="strikes" id="paperShort" placeholder="Type a strike"><datalist id="strikes"></datalist></label>
-<label>Width (points)<input id="spreadWidth" type="number" min="1" step="1" list="widths" value="10"><datalist id="widths"><option value="5"><option value="10"><option value="15"><option value="20"><option value="25"><option value="30"><option value="50"><option value="100"></datalist></label>
-<label>Buy strike<input id="paperLong" readonly placeholder="Auto"></label>
-</div>
-<div class="deltaBar"><strong>Short delta</strong><button id="pick5" type="button">5Δ</button><button id="pick10" type="button">10Δ</button><button id="pick15" type="button">15Δ</button><button id="pick20" type="button">20Δ</button><small id="deltaInfo" aria-live="polite"></small></div>
-</div>
-<div id="liveMark" hidden>
-<output id="paperActive"></output><div class="markGrid">
-<div>Unrealized P&amp;L <small>after fees</small><strong id="openNet">—</strong></div>
-<div>Premium captured<strong id="captured">—</strong></div>
-<div>Closing debit <small>pts</small><strong id="closeDebit">—</strong></div>
-</div><small id="markTime"></small>
-</div>
-
-<div class="actionRow">
-<div id="priceRow" class="ticketMetrics"><div>Credit (pts)<b id="netCredit"></b></div><div>Max risk<b id="maxRisk"></b></div><div>Max ROC<b id="maxRoc"></b></div></div>
-<span id="guard"></span>
-<button id=paperOpen disabled>Simulate entry</button><button id=paperClose disabled>Simulate exit</button>
-</div>
-<div class="notice"><output id="pairInfo"></output><output id=paperStatus aria-live=polite></output></div>
-<div class="watchLine"><label><input type="checkbox" id="watch"> Auto-refresh · 10s</label><output id="watchState"></output></div>
-<details id="expiry" hidden>
-<summary>Record a simulated settlement after expiration day</summary>
-<label>Final SPX level (manual)<input id="finalLevel" type="number" step="0.01" min="0"></label>
-<button id="settle">Record paper settlement</button>
-</details>
-</div>
-<details class="drawer"><summary>Risk &amp; exits <span id="settingsSummary"></span></summary>
-<div class="ticketGrid"><label>Maximum paper risk ($)<input id=paperCap type=number value=2000></label>
-<label>Round-trip fees ($)<input id=paperFee type=number step=.01 value=0></label>
-
-<label>Profit target<select id="take"><option value="0">Manual exits</option><option value="25">25% of credit</option><option value="50" selected>50% of credit</option><option value="60">60% of credit</option><option value="75">75% of credit</option></select></label>
-<label>Stop debit<select id="multiple"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
-</div>
-
-<div class="bounds"><div>Target debit<b id="targetDebit"></b></div><div>Stop debit<b id="stopDebit"></b></div>
-</div>
-
-<small id="fillHint"></small><small>Debits are in points. Max ROC uses profit after fees divided by max risk. Fills require both legs under 15 seconds old. Exits use observed prices and can cross thresholds.</small>
-
-</details>
-<details class="drawer"><summary>Option chain</summary><div id=tableWrap><table><thead><tr><th>Contract</th><th>Bid</th><th>Ask</th><th>Delta</th><th>Quote ET</th></tr></thead>
-<tbody id=quotes></tbody></table></div>
-</details>
-
-<details class="drawer"><summary>Trade history</summary>
-<div class="deskTop"><span>Fees paid <strong id="feesPaid"></strong></span><button id="export" disabled>Export CSV</button></div>
-<div class="deskBottom"><svg viewBox="0 0 400 64" role="img" aria-label="Cumulative net P&amp;L by closed spread"><path id="baseline" stroke="#526e82" stroke-dasharray="5 4"/><polyline id="netLine" fill="none" stroke="#78edce" stroke-width="3"/></svg></div>
-<pre id=paperHistory></pre></details>
-<details class="drawer" id="accounts">
-<summary>Schwab account · Live trading sign-in</summary>
-<p>Use your thinkandwin Accounts and Trading app. Credentials use the operating system’s secure storage. Leave both fields blank for later sign-ins. Paper trading stays active.</p>
-<div class="accountFields">
-<label>Client ID<input id="accountId" type="password" autocomplete="off" spellcheck="false"></label>
-<label>Client Secret<input id="accountSecret" type="password" autocomplete="off" spellcheck="false"></label>
-</div>
-<button id="accountBegin">Save &amp; sign in</button>
-<button id="accountCheck">Check linked accounts</button>
-<button id="accountForget">Forget account sign-in</button>
-<div id="accountReturn" hidden>
-<p>After authorizing at Schwab, copy the full address starting with https://127.0.0.1:8182 into the field below within five minutes. The local page may fail to load. Keep this address private and clear the clipboard after pasting.</p>
-<label>Schwab redirect URL<input type="password" id="accountCallback" autocomplete="off" spellcheck="false"></label>
-<button id="accountFinish">Complete &amp; check</button>
-</div>
-<output id="accountStatus" aria-live="polite">No account check this session.</output>
-</details>
-<details class="drawer"><summary>Connection details</summary><p id="feedMode">Read-only market data. Quotes expire after 60 seconds.</p>
-<details id=auth>
-<summary>Connect to Schwab</summary>
-<p>Use your own market-data app. Sign in at Schwab in your browser. After redirect, copy the full loopback address into this field within five minutes, even if the local page does not load. Never share that address. Clear your clipboard afterward.</p>
-<div class="accountFields">
-<label>Market Data client ID<input id="marketClient" type="password" autocomplete="off" spellcheck="false"></label>
-<label>Market Data client secret<input id="marketSecret" type="password" autocomplete="off" spellcheck="false"></label>
-</div>
-<small>Saved on this computer. Leave both blank to reuse your settings.</small>
-<button id=login>Open Schwab sign-in</button>
-<input type=password id=callback autocomplete=off spellcheck=false aria-label="Schwab redirect URL" placeholder="Paste the full redirect URL here" disabled>
-<button id=finish disabled>Complete sign-in</button>
-<button id=forget>Forget market sign-in</button>
-<output id=authStatus aria-live=polite></output>
-</details>
-
-
-</details>
-<small id="journalNote" role="alert"></small>
-</main>
-<main id="practice" hidden>
-<p id="practiceNotice"></p>
-<a id="replayLink" href="replay.html">Open offline replay →</a>
-<h1>Practice spread</h1><p>Synthetic PM contracts &nbsp; / &nbsp; Dec 16, 2026 &nbsp; / &nbsp; Simulated ticket</p>
-<section><article><h2>01 &nbsp; Ticket</h2>
-<label>Strategy<select id=side><option value=P>Bull put</option><option value=C>Bear call</option></select></label>
-<label>Test scenario<select id=scenario><option value=ok>Same day</option><option value=mix>Mixed roots</option><option value=next>Next day</option><option value=am>AM settlement</option><option value=closed>Session closed</option></select></label>
-<label>Short strike<input type=number id=strike value=6800></label>
-<label>Width in points<input type=number id=width value=10></label>
-<label>Net credit ($)<input type=number id=credit step=.05 value=1></label>
-<label>Spreads<input type=number id=qty value=1></label>
-<details><summary>Choose a simulated spread</summary>
-<small>Short / long · Short bid · Long ask · Net credit</small>
-<div id=choices></div>
-<small>Select a row to copy its short strike and credit. Re-select after edits. Prices are invented.</small>
-</details>
-<h2>02 &nbsp; Risk limits</h2>
-<label>Trade cap ($)<input id=cap type=number value=2000></label>
-<label>Total cap ($)<input id=total type=number value=3000></label>
-<label>Open risk ($)<input id=used type=number value=0></label>
-<label>Fees per spread ($)¹<input id=fee type=number value=0 step=.01></label>
-</article><article><h2>03 &nbsp; Spread preview</h2><output id=status aria-live=polite></output><pre id=legs></pre><pre id=metrics></pre><div id=payoff hidden>
-<h2>Expiration P&amp;L</h2>
-<svg viewBox="0 0 400 136" role="img" aria-label="Expiration payoff across both strikes">
-<path stroke="#38495b" d="M110 8V110 M290 8V110"/>
-<path id=zero stroke="#8295ae" stroke-dasharray="4 4"/>
-<path id=curve stroke="#65e3bc" stroke-width="3" fill="none"/>
-<circle id=dot r="5" fill="white" stroke="#0b131d"/>
-<g font-size="12" fill="#adc2d9" text-anchor="middle">
-<text id=low x="110" y="129"></text><text id=high x="290" y="129"></text>
-</g></svg>
-<label>SPX settlement<input type=number step=.01 min=0 id=spot value=6800></label>
-<strong id=profit aria-live=polite></strong>
-</div></article></section><footer><small>¹ Enter estimated total fees per spread. Limits are illustrative and reset on reload. The simulated ticket is independent of the Schwab panel. No buying power or exit monitoring. Strikes are generated for testing and may not be listed. Practice cannot send orders.</small></footer></main><script src="payoff.js"></script><script src="app.js"></script><script src="chain.js"></script><script src="picker.js"></script><script src="market.js"></script><script src="auth.js"></script><script src="targets.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script>
-<script src="costs.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="tabs.js"></script></body></html>
+<script src="common.js"></script><script src="market.js"></script><script src="auth.js"></script><script src="targets.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script>
+<script src="costs.js"></script><script src="simulated.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="tabs.js"></script></body></html>

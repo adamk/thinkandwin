@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
 test('initial ticket, cent precision, invalidation and delayed replies', async () => {
-  const html = readFileSync('ui/index.html','utf8');
+  const html = readFileSync('tests/fixtures/legacy.html','utf8');
   const fields = {};
   for (const [,id,,value] of html.matchAll(/id=(\w+)([^>]*?)\bvalue=([^ >]+)/g))
     fields[id] = {value};

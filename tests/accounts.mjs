@@ -45,7 +45,7 @@ test('Live isolates account snapshots and ignores replies after leaving',async()
   assert.equal(calls,0);
   el('liveTab').onclick();
   await new Promise(setImmediate);
-  assert.equal(el('market').hidden,true);
+  assert.equal(el('shadow').hidden,true);
   assert.equal(el('brokerEquity').textContent,'$1,000.00');
   assert.equal(el('brokerCash').textContent,'—');
   assert.equal(el('brokerWorking').children[0].children.length,2);
@@ -56,10 +56,10 @@ test('Live isolates account snapshots and ignores replies after leaving',async()
   let resolve;
   reply=()=>new Promise(r=>resolve=r);
   const pending=el('brokerRefresh').onclick();
-  el('deskTab').onclick();
+  el('paperTab').onclick();
   resolve(data);
   await pending;
   assert.equal(el('brokerData').hidden,true);
   assert.equal(el('brokerEquity').textContent,'');
-  assert.equal(el('market').hidden,false);
+  assert.equal(el('shadow').hidden,false);
 });

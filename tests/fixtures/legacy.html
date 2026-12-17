@@ -1,0 +1,100 @@
+<header><button type="button" id="brandButton" title="About thinkandwin" aria-label="About thinkandwin" aria-haspopup="dialog"><img src="fox.png" alt="" width="36" height="36"><strong>thinkandwin</strong></button><nav aria-label="Workspace"><button id="deskTab" aria-pressed="true" aria-controls="market">Paper desk</button><button id="shadowTab" aria-pressed="false" aria-controls="shadow">Shadow</button><button id="liveTab" aria-pressed="false" aria-controls="portfolio">Live</button><button id="practiceTab" aria-pressed="false" aria-controls="practice">Practice</button></nav><b id="modeBadge">● Simulation</b></header>
+<div id=shadow></div><div id=portfolio></div><main id="market">
+<div class="stats">
+<div>Net realized P&amp;L<strong id="realized"></strong></div>
+<div>Open risk<strong id="riskNow"></strong></div>
+<div>Closed<strong id="tradeCount"></strong></div>
+<div>Win rate<strong id="winRate"></strong></div>
+</div>
+<div class="feedBar"><h2>SPXW quotes</h2><output id="chainStatus" aria-live="polite">No snapshot</output><button id="fetchChain">Fetch snapshot</button></div>
+<div id="paper">
+<div id="entryPanel">
+<div class="titleRow"><h2>SPXW credit spread</h2><div class="execution"><label>Execution<select id="fillModel"><option>Natural</option><option>Midpoint</option><option value="Custom">Custom slippage</option></select></label>
+<label id="slipRow" hidden>Slippage (pts per fill)<input id="fillSlip" type="number" value="0.02" step="0.01" min="0"></label>
+</div></div>
+<div class="ticketGrid">
+<label>Strategy<select id="paperSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
+<label>Sell strike<input type="text" inputmode="numeric" autocomplete="off" list="strikes" id="paperShort" placeholder="Type a strike"><datalist id="strikes"></datalist></label>
+<label>Width (points)<input id="spreadWidth" type="number" min="1" step="1" list="widths" value="10"><datalist id="widths"><option value="5"><option value="10"><option value="15"><option value="20"><option value="25"><option value="30"><option value="50"><option value="100"></datalist></label>
+<label>Buy strike<input id="paperLong" readonly placeholder="Auto"></label>
+</div>
+<div class="deltaBar"><strong>Short delta</strong><button id="pick5" type="button">5Δ</button><button id="pick10" type="button">10Δ</button><button id="pick15" type="button">15Δ</button><button id="pick20" type="button">20Δ</button><small id="deltaInfo" aria-live="polite"></small></div>
+</div>
+<div id="liveMark" hidden>
+<output id="paperActive"></output><div class="markGrid">
+<div>Unrealized P&amp;L <small>after fees</small><strong id="openNet">—</strong></div>
+<div>Premium captured<strong id="captured">—</strong></div>
+<div>Closing debit <small>pts</small><strong id="closeDebit">—</strong></div>
+</div><small id="markTime"></small>
+</div>
+
+<div class="actionRow">
+<div id="priceRow" class="ticketMetrics"><div>Credit (pts)<b id="netCredit"></b></div><div>Max risk<b id="maxRisk"></b></div><div>Max ROC<b id="maxRoc"></b></div></div>
+<span id="guard"></span>
+<button id=paperOpen disabled>Simulate entry</button><button id=paperClose disabled>Simulate exit</button>
+</div>
+<div class="notice"><output id="pairInfo"></output><output id=paperStatus aria-live=polite></output></div>
+<div class="watchLine"><label><input type="checkbox" id="watch"> Auto-refresh · 10s</label><output id="watchState"></output></div>
+<details id="expiry" hidden>
+<summary>Record a simulated settlement after expiration day</summary>
+<label>Final SPX level (manual)<input id="finalLevel" type="number" step="0.01" min="0"></label>
+<button id="settle">Record paper settlement</button>
+</details>
+</div>
+<details class="drawer"><summary>Risk &amp; exits <span id="settingsSummary"></span></summary>
+<div class="ticketGrid"><label>Maximum paper risk ($)<input id=paperCap type=number value=2000></label>
+<label>Round-trip fees ($)<input id=paperFee type=number step=.01 value=0></label>
+
+<label>Profit target<select id="take"><option value="0">Manual exits</option><option value="25">25% of credit</option><option value="50" selected>50% of credit</option><option value="60">60% of credit</option><option value="75">75% of credit</option></select></label>
+<label>Stop debit<select id="multiple"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
+</div>
+
+<div class="bounds"><div>Target debit<b id="targetDebit"></b></div><div>Stop debit<b id="stopDebit"></b></div>
+</div>
+
+<small id="fillHint"></small><small>Debits are in points. Max ROC uses profit after fees divided by max risk. Fills require both legs under 15 seconds old. Exits use observed prices and can cross thresholds.</small>
+
+</details>
+<details class="drawer"><summary>Option chain</summary><div id=tableWrap><table><thead><tr><th>Contract</th><th>Bid</th><th>Ask</th><th>Delta</th><th>Quote ET</th></tr></thead>
+<tbody id=quotes></tbody></table></div>
+</details>
+
+<details class="drawer"><summary>Trade history</summary>
+<div class="deskTop"><span>Fees paid <strong id="feesPaid"></strong></span><button id="export" disabled>Export CSV</button></div>
+<div class="deskBottom"><svg viewBox="0 0 400 64" role="img" aria-label="Cumulative net P&amp;L by closed spread"><path id="baseline" stroke="#526e82" stroke-dasharray="5 4"/><polyline id="netLine" fill="none" stroke="#78edce" stroke-width="3"/></svg></div>
+<pre id=paperHistory></pre></details>
+</main>
+<main id="practice" hidden>
+<p id="practiceNotice"></p>
+<a id="replayLink" href="replay.html">Open offline replay →</a>
+<h1>Practice spread</h1><p>Synthetic PM contracts &nbsp; / &nbsp; Dec 16, 2026 &nbsp; / &nbsp; Simulated ticket</p>
+<section><article><h2>01 &nbsp; Ticket</h2>
+<label>Strategy<select id=side><option value=P>Bull put</option><option value=C>Bear call</option></select></label>
+<label>Test scenario<select id=scenario><option value=ok>Same day</option><option value=mix>Mixed roots</option><option value=next>Next day</option><option value=am>AM settlement</option><option value=closed>Session closed</option></select></label>
+<label>Short strike<input type=number id=strike value=6800></label>
+<label>Width in points<input type=number id=width value=10></label>
+<label>Net credit ($)<input type=number id=credit step=.05 value=1></label>
+<label>Spreads<input type=number id=qty value=1></label>
+<details><summary>Choose a simulated spread</summary>
+<small>Short / long · Short bid · Long ask · Net credit</small>
+<div id=choices></div>
+<small>Select a row to copy its short strike and credit. Re-select after edits. Prices are invented.</small>
+</details>
+<h2>02 &nbsp; Risk limits</h2>
+<label>Trade cap ($)<input id=cap type=number value=2000></label>
+<label>Total cap ($)<input id=total type=number value=3000></label>
+<label>Open risk ($)<input id=used type=number value=0></label>
+<label>Fees per spread ($)¹<input id=fee type=number value=0 step=.01></label>
+</article><article><h2>03 &nbsp; Spread preview</h2><output id=status aria-live=polite></output><pre id=legs></pre><pre id=metrics></pre><div id=payoff hidden>
+<h2>Expiration P&amp;L</h2>
+<svg viewBox="0 0 400 136" role="img" aria-label="Expiration payoff across both strikes">
+<path stroke="#38495b" d="M110 8V110 M290 8V110"/>
+<path id=zero stroke="#8295ae" stroke-dasharray="4 4"/>
+<path id=curve stroke="#65e3bc" stroke-width="3" fill="none"/>
+<circle id=dot r="5" fill="white" stroke="#0b131d"/>
+<g font-size="12" fill="#adc2d9" text-anchor="middle">
+<text id=low x="110" y="129"></text><text id=high x="290" y="129"></text>
+</g></svg>
+<label>SPX settlement<input type=number step=.01 min=0 id=spot value=6800></label>
+<strong id=profit aria-live=polite></strong>
+</div></article></section><footer><small>¹ Enter estimated total fees per spread. Limits are illustrative and reset on reload. The simulated ticket is independent of the Schwab panel. No buying power or exit monitoring. Strikes are generated for testing and may not be listed. Practice cannot send orders.</small></footer></main>

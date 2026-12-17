@@ -20,6 +20,7 @@
     el('riskSummary').textContent='Daily limits · '+(configured?numbers:'Set limits to enable entries');
   };
   el('pauseEntries').onclick=async()=>{
+    if(el('portfolio').hidden)return;
     window.invalidateReview();
     displayPause(true);
     status.textContent='Pausing entries…';
@@ -27,6 +28,7 @@
     catch{status.textContent='Pause not verified. Check Schwab immediately.';el('pauseEntries').disabled=false;}
   };
   el('saveLimits').onclick=async()=>{
+    if(el('portfolio').hidden)return;
     const n=Number(trades.value),x=Number(loss.value)*100;
     if(!Number.isSafeInteger(n)||n<=0||x<=0||!Number.isFinite(x)||Math.abs(x-Math.round(x))>1e-6){
       status.textContent='Enter a positive dollar amount and whole trade count.';return;

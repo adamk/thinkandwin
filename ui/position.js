@@ -15,6 +15,9 @@
     const opened=fill.opened??quantity;
     const original=fill.gross??fill.credit*opened;
     const gross=original*quantity/opened;
+    // Schwab execution totals use premium cents. Actual commissions are absent here.
+    const ledger=mark=>spreadLedger({gross:original*100,filled:opened,closed:opened-quantity,
+      paid:(fill.closedDebit??0)*100},mark);
     panel.hidden=false;
     const header=node('h2','SPXW · '+(short[12]==='P'?'Bull put':'Bear call')+' '+Number(short.slice(13))/1000+' / '+Number(long.slice(13))/1000+' · '+quantity+' × '+(gross/quantity/100).toFixed(original%opened?4:2)+' avg credit');
     const stats=node('div');stats.className='markGrid';
@@ -24,9 +27,9 @@
     const stamp=node('small','Checking quotes…');
     panel.append(header,stats,stamp);
     if(fill.opened){
-      const closed=opened-quantity, realized=original*closed/opened-fill.closedDebit;
+      const closed=opened-quantity, realized=ledger().realized;
       panel.append(node('small',closed+' of '+opened+' closed · '+quantity+' open · Avg debit '+
-        (fill.closedDebit/closed/100).toFixed(4)+' · Est. realized gross P&L '+dollars(Math.round(realized*100))));
+        (fill.closedDebit/closed/100).toFixed(4)+' · Est. realized gross P&L '+dollars(realized)));
       if(fill.working)panel.append(node('small','Closing order #'+fill.closeId+' · '+(fill.closeRequested-fill.closeFilled)+' still pending. Wait for a final status before closing again.'));
       else if(!monitor.key&&!monitor.busy&&!monitor.attempted&&!data.management.tracked&&data.complete!==false)panel.append(node('small','Local exits off. Review remaining spreads or arm new exits.'));
     }else if(fill.requested)panel.append(node('small',quantity+' of '+fill.requested+' filled · '+(fill.working?'Cancel remainder to resolve entry. Exits paused.':'Remainder ended.')));
@@ -75,7 +78,7 @@
         if(pair.debit<=0||pair.debit>=pair.width||pair.width!==width*100)throw Error();
         natural=pair.debit/100;
         until=Math.min(pair.shortTime,pair.longTime)+15000;
-        pnl.textContent=dollars((gross-natural*quantity)*100);
+        pnl.textContent=dollars(ledger(pair.debit).unrealized);
         capture.textContent=((gross-natural*quantity)*100/gross).toFixed(1)+'%';
         debit.textContent=pts(natural);
         stamp.textContent='Short ask − long bid · Before fees · '+new Date(until-15000).toLocaleTimeString();
@@ -90,7 +93,7 @@
     use.onclick=()=>{if(!use.disabled){price.value=pts(Math.ceil(natural/5)*5);price.oninput();}};
     send.onclick=async()=>{
       const limit=validate();
-      if(request!==generation||send.disabled)return;
+      if(el('portfolio').hidden||request!==generation||send.disabled)return;
       const confirmation=code.value;
       sending=true;count.disabled=price.disabled=true;code.value='';validate();
       const receipt=el('liveReceipt');

@@ -14,6 +14,10 @@ pub struct Quote {
     ask: f64,
     time: i64,
     delta: Option<f64>,
+    #[serde(rename = "bidSize")]
+    bid_size: Option<u64>,
+    #[serde(rename = "askSize")]
+    ask_size: Option<u64>,
 }
 
 #[derive(Serialize, Debug)]
@@ -43,7 +47,11 @@ fn quote(row: &Value, side: char, date: NaiveDate, strike: u32, now: i64) -> Opt
     }
     let delta = row["delta"].as_f64().filter(|d| d.abs() <= 1.0 &&
         (if side == 'P' { *d < 0.0 } else { *d > 0.0 }));
-    Some(Quote { symbol, strike, side, bid, ask, time, delta })
+    let size = |key: &str| row[key].as_f64()
+        .filter(|n| n.fract() == 0. && (0.0..=1_000_000.).contains(n))
+        .map(|n| n as u64);
+    Some(Quote { symbol, strike, side, bid, ask, time, delta,
+        bid_size: size("bidSize"), ask_size: size("askSize") })
 }
 
 fn parse(data: &Value, date: NaiveDate, now: i64) -> Result<Snapshot, String> {

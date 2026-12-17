@@ -25,5 +25,5 @@ fn main() {
     ]);
     #[cfg(not(any(target_os = "macos", windows)))]
     let app = app.invoke_handler(tauri::generate_handler![preview, market::schwab_snapshot]);
-    app.run(tauri::generate_context!()).expect("Could not start thinkandwin");
+    app.run(tauri::generate_context!()).expect("Could not start Foxchase Trader");
 }

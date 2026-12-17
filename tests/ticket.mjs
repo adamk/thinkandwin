@@ -36,7 +36,7 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
     assert.match(el('ltCosts').textContent,/round trip 260 .*7240/);
     assert.match(el('ltMoney').textContent,/Max ROC 3.90%/);
     if(side==='P'){el('ltTake').value='60';el('ltTake').oninput();assert.match(el('ltMoney').textContent,/0.30 pts/);}
-    if(side==='C'){el('ltQty').value='2';el('ltQty').oninput();assert.match(el('ltMoney').textContent,/Max profit 15000.*Max loss 385000/);}
+    if(side==='C'){el('ltQty').value='2';el('ltQty').oninput();assert.match(el('ltMoney').textContent,/Total credit at limit 15000.*Max loss 385000/);}
     const initial=el('ltQty').value;
     for(const n of [20,30,31]){
       el('ltQty').value=String(n);el('ltQty').oninput();
@@ -44,9 +44,19 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
       else assert.ok(el('ltMoney').textContent.includes('Max loss '+(192500*n)));
     }
     el('ltQty').value=initial;el('ltQty').oninput();
-    el('ltMid').onclick();
+    const mode=v=>{el('ltPricing').value=v;el('ltPricing').oninput();};
+    assert.equal(el('ltPrice').readOnly,true);
+    mode('Custom');
+    assert.equal(el('ltPrice').readOnly,false);
+    for(const v of ['','0.701','0.71','0','20']){
+      el('ltPrice').value=v;el('ltPrice').oninput();
+      assert.equal(el('ltReview').disabled,true);
+    }
+    el('ltPrice').value='0.80';el('ltPrice').oninput();
+    assert.equal(el('ltReview').disabled,false);
+    mode('Mid');
     assert.equal(el('ltPrice').value,'0.75');
-    el('ltNatural').onclick();
+    mode('Natural');
     assert.equal(el('ltPrice').value,'0.70');
     await el('ltReview').onclick();
   }
@@ -59,11 +69,29 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
   function type(v){el('ltText').value=v;el('ltText').oninput();}
   type('SEND 0000');assert.equal(el('ltSend').disabled,true);
   type('SEND 1234');assert.equal(el('ltSend').disabled,false);
-  el('ltCap').oninput();await el('ltSend').onclick();
+  el('ltPricing').value='Custom';el('ltPricing').oninput();await el('ltSend').onclick();
+  assert.equal(el('ltConfirm').hidden,true);
   await start();type('SEND 1234');window.resetTicket();await el('ltSend').onclick();
   assert.equal(calls.includes('send_vertical'),false);
   await start();type('SEND 1234');
+  el('portfolio').hidden=true;
+  await el('ltSend').onclick();
+  assert.equal(calls.includes('send_vertical'),false);
+  el('portfolio').hidden=false;
   await Promise.all([el('ltSend').onclick(),el('ltSend').onclick()]);
   assert.equal(calls.filter(c=>c==='send_vertical').length,1);
   assert.equal(el('liveReceipt').textContent,'Mock result');
+});
+
+test('automatic credit rounds up by a nickel for midpoint and natural',()=>{
+  const ctx={};
+  runInNewContext(read('costs'),ctx);
+  const fields={Price:{},Pricing:{value:'Mid'}},field=k=>fields[k];
+  const pair={credit:7100,debit:8200,width:100000};
+  assert.equal(ctx.entryCredit(field,pair),8000);
+  fields.Pricing.value='Natural';
+  assert.equal(ctx.entryCredit(field,pair),7500);
+  fields.Pricing.value='Custom';
+  fields.Price.value='0.65';
+  assert.equal(ctx.entryCredit(field,pair),6500);
 });

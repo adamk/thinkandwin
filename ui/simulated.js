@@ -1,0 +1,121 @@
+'use strict';
+// Paper-only adapter. No IPC, broker references, storage or background tasks.
+// Amounts in account cents, one SPXW vertical is one short and one long contract.
+function shadowLevels(o){
+  return {
+    target:Math.floor(o.gross*(100-o.take)/(50000*o.filled))*500,
+    stop:Math.ceil(o.gross*o.stop/(500*o.filled))*500
+  };
+}
+
+function paperCosts(o,qty,closing,buyPrice){
+  const waiver=closing && o.waive!==false && Number.isFinite(buyPrice) && buyPrice<=500;
+  const contracts=qty*2;
+  // Supplemental rates are millionths of a dollar. Round per fill and component.
+  return (contracts-(waiver?qty:0))*(o.fee??0)+
+    Math.round((o.exchange??0)*contracts/10000)+Math.round((o.regulatory??0)*contracts/10000)+
+    Math.round((o.saleFee??0)*qty/10000);
+}
+
+function paperTotals(o,mark){
+  const n=o.filled-o.closed;
+  const entryFees=o.entryFees??o.filled*2*(o.fee??0);
+  const exitFees=o.exitFees??o.closed*2*(o.fee??0);
+  const ledger=spreadLedger({...o,entryFees,exitFees},mark);
+  const reserve=n*o.width-ledger.basis+(o.phase==='Working'?
+    (o.qty-o.filled)*(o.width-(o.market?0:o.limit)):0);
+  return {...ledger,reserve};
+}
+
+function paperEntryGuard(o,day){
+  if(!o.parity)return;
+  if(o.market||!Number.isSafeInteger(o.limit)||o.limit<500||o.limit%500||o.limit>=o.width||
+     !Number.isInteger(o.qty)||o.qty<1||o.qty>30)
+    throw Error('Live parity requires a DAY credit limit and 1–30 spreads.');
+  if(!Number.isSafeInteger(o.dayLoss)||o.dayLoss<=0||o.dayLoss>10000000000||
+     !Number.isInteger(o.dayTrades)||o.dayTrades<1||o.dayTrades>10000)
+    throw Error('Set Paper daily loss and entry limits first.');
+  const daily=day?.date===o.date?day:{trades:0,pnl:0};
+  if(!Number.isSafeInteger(daily.trades)||daily.trades<0||!Number.isSafeInteger(daily.pnl))
+    throw Error('Paper daily totals unavailable.');
+  if(daily.trades>=o.dayTrades)throw Error('Paper daily trade limit reached.');
+  const risk=(o.width-o.limit)*o.qty;
+  if(risk>o.cap||risk>o.dayLoss+Math.min(0,daily.pnl))
+    throw Error('Maximum loss exceeds your remaining Paper budget.');
+}
+
+// The only active ticket blocks new entries until archived. Commit its daily
+// effect with the archive, never on quote refresh or on restored partial fills.
+function paperDay(day,o){
+  if(!o.filled)return day;
+  if(o.closed!==o.filled)throw Error('Close the remaining spreads first.');
+  const prior=day?.date===o.date?day:{date:o.date,trades:0,pnl:0};
+  return {date:o.date,trades:prior.trades+1,pnl:prior.pnl+o.gross-o.paid};
+}
+
+function paperClose(o,qty,limit,p,now,reason='Manual'){
+  if(o.parity&&limit===null)throw Error('Live parity requires a debit limit.');
+  if(o.phase!=='Open'||!Number.isInteger(qty)||qty<1||qty>o.filled-o.closed)
+    throw Error('Choose a whole number of open spreads.');
+  if(limit!==null&&(!Number.isSafeInteger(limit)||limit<500||limit%500||limit>=o.width))
+    throw Error('Choose a closing debit below width in 0.05 steps.');
+  if(reason==='Manual')o.take=0;
+  Object.assign(o,{phase:'Closing',reason,closeMarket:limit===null,maxDebit:limit,
+    closeStart:o.closed,closeTo:o.closed+qty,st:p.shortTime,lt:p.longTime,ready:now+(o.delay??0)});
+}
+
+function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
+  if(!['Working','Open','Closing'].includes(o.phase)||p.shortTime<=o.st||p.longTime<=o.lt||
+    Math.min(p.shortTime,p.longTime)<(o.ready??0)||Math.max(p.shortTime,p.longTime)>now||
+    now-Math.min(p.shortTime,p.longTime)>=15000||Math.abs(p.shortTime-p.longTime)>3000||
+    p.shortId!==o.short||p.longId!==o.long||p.width!==o.width||
+    !(p.debit>0&&p.debit<o.width&&p.credit<=p.debit))return;
+  o.st=p.shortTime;o.lt=p.longTime;
+  const closing=o.phase==='Closing';
+  if(closing||o.phase==='Working'){
+    const size=closing?p.closeSize:p.entrySize;
+    const n=Math.min((closing?(o.closeTo??o.filled)-o.closed:o.qty-o.filled),o.batch,size??o.batch);
+    o.liquidity=size==null?'Modeled size':'Displayed size capped at '+o.batch;
+    if(!Number.isSafeInteger(n)||n<=0)return;
+    const price=closing?p.debit+(o.impact??0):p.credit-(o.impact??0);
+    if(!(price>0&&price<o.width))return;
+    if(closing){
+      if(!o.closeMarket&&price>o.maxDebit)return;
+      o.exitFees=(o.exitFees??o.closed*2*(o.fee??0))+paperCosts(o,n,true,p.shortAsk+(o.impact??0));
+      o.closed+=n;o.paid+=n*price;
+      o.slip+=n*(price-(p.credit+p.debit)/2);
+      if(o.closed===o.filled)o.phase='Closed';
+      else if(o.closed===o.closeTo){o.phase='Open';o.reason='Partial close · manual exits';o.take=0;}
+      return;
+    }
+    if(!o.market&&price<o.limit)return;
+    if((o.filled+n)*o.width-o.gross-n*price>o.cap){
+      o.phase=o.filled?'Open':'Canceled';o.reason='Entry remainder rejected · loss cap exceeded';o.take=0;return;
+    }
+    o.entryFees=(o.entryFees??o.filled*2*(o.fee??0))+paperCosts(o,n,false);
+    o.filled+=n;o.gross+=n*price;
+    o.slip+=n*(o.mid-price);
+    if(o.filled===o.qty)o.phase='Open';
+  }
+  if(o.phase==='Open'&&o.take){
+    const {target,stop}=shadowLevels(o);
+    const cap=o.stopCap??stop;
+    if(target<500||cap<stop||cap>=o.width){o.take=0;o.reason='Exit limits incompatible with fills · manual only';return;}
+    if(p.debit<=target||p.debit>=stop){
+      const profit=p.debit<=target;
+      paperClose(o,o.filled-o.closed,profit?target:cap,p,now,profit?'Target':'Stop');
+    }
+  }
+}
+
+function settlePaper(o,level,today){
+  if(!(today>o.date)||!Number.isSafeInteger(level)||level<=0||level>9999999||o.closed>=o.filled)
+    throw Error('Enter the official closing level after expiration day.');
+  const strike=Number(o.short.slice(13))/10;
+  const intrinsic=(level-strike)*(o.short[12]==='C'?100:-100);
+  const debit=Math.min(o.width,Math.max(0,intrinsic));
+  if(!Number.isSafeInteger(debit))throw Error('Invalid strike.');
+  o.exitFees??=o.closed*2*o.fee;
+  o.paid+=(o.filled-o.closed)*debit;
+  o.closed=o.filled;o.phase='Closed';o.reason='Cash settlement at '+(level/100).toFixed(2);
+}

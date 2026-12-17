@@ -108,3 +108,11 @@ nav button[aria-pressed=true]{background:#203948;color:#c5f7ed}
 #dailyLimits .ticketGrid{align-items:end}
 #dailyLimits label{width:100%}
 #shadow pre{white-space:pre-wrap;line-height:1.65;color:#c5f7ed} #shStatus{display:block;margin:10px 0} #shadow .ticketGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:12px} #shadow input,#shadow select{width:100%;box-sizing:border-box}
+
+#realAccount{display:block;color:#ffcf91;background:#392313;border-left:4px solid #ffac58;padding:10px 14px;margin-bottom:12px}
+#liveTab[aria-pressed=true]{background:#ffbf76;color:#2b1706}
+#paperTab[aria-pressed=true]{background:#8cebd1;color:#08201a}
+#shClosePanel,#shSettlement,#shModel[open]{grid-column:1/-1;width:100%}
+#shModel summary{cursor:pointer}
+#shModel[open] label{display:inline-block;max-width:235px;margin:6px}
+#paperBalances{margin-bottom:10px}

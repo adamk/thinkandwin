@@ -1,0 +1,10 @@
+{
+  "entry": [
+    {"legId":1,"price":1.00,"quantity":2},{"legId":2,"price":0.30,"quantity":2},
+    {"legId":1,"price":1.01,"quantity":1},{"legId":2,"price":0.30,"quantity":1}
+  ],
+  "exit": [{"legId":1,"price":0.51,"quantity":2},{"legId":2,"price":0.20,"quantity":2}],
+  "final": [{"legId":1,"price":0.55,"quantity":1},{"legId":2,"price":0.20,"quantity":1}],
+  "finalGross":11400, "finalFees":780, "finalNet":10620,
+  "gross":21100, "paid":6200, "realized":7867, "realizedNet":7347
+}

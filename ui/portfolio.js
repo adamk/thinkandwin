@@ -35,7 +35,7 @@
     box.replaceChildren(grid);
   }
   window.loadPortfolio=async()=>{
-    if(refresh.disabled)return;
+    if(el('portfolio').hidden||refresh.disabled)return;
     window.clearPortfolio();
     const request=generation;
     refresh.disabled=true;
@@ -66,7 +66,7 @@
     }catch{
       if(request!==generation)return;
       window.clearPortfolio();
-      status.textContent='Account unavailable. Check Schwab sign-in on Paper desk, then retry.';
+      status.textContent='Account unavailable. Check Live sign-in above, then refresh.';
     }finally{
       if(request===generation)refresh.disabled=false;
     }

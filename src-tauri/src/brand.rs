@@ -12,7 +12,7 @@ pub fn menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 sub.append(&MenuItem::with_id(
                     app,
                     "fox-about",
-                    "About thinkandwin",
+                    "About Foxchase Trader",
                     true,
                     None::<&str>,
                 )?)?;
@@ -24,7 +24,7 @@ pub fn menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         if matches!(main.items()?.first(), Some(MenuItemKind::Predefined(_))) {
             main.remove_at(0)?;
             main.insert(
-                &MenuItem::with_id(app, "fox-about", "About thinkandwin", true, None::<&str>)?,
+                &MenuItem::with_id(app, "fox-about", "About Foxchase Trader", true, None::<&str>)?,
                 0,
             )?;
         }

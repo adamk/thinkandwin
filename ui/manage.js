@@ -35,13 +35,14 @@
     await sync();
   };
   function authorize(box,phrase,title,command,params){
+    const owner=snapshot;
     const label=node('label','Type '+phrase+' to confirm');
     const input=node('input'),button=node('button',title);
     input.autocomplete='off';input.spellcheck=false;
     label.append(input);button.disabled=true;
     input.oninput=()=>{button.disabled=input.value!==phrase;};
     button.onclick=async()=>{
-      if(busy||input.value!==phrase||button.disabled)return;
+      if(el('portfolio').hidden||snapshot!==owner||busy||input.value!==phrase||button.disabled)return;
       const args=params();
       if(!args)return;
       button.disabled=busy=true;
@@ -100,7 +101,7 @@
         code.oninput=check;check();
         send.onclick=async()=>{
           const limit=check();
-          if(busy||send.disabled||snapshot!==data)return;
+          if(el('portfolio').hidden||busy||send.disabled||snapshot!==data)return;
           const confirmation=code.value;
           code.value='';busy=send.disabled=amount.disabled=code.disabled=true;
           receipt.textContent='Rechecking order before replacement…';

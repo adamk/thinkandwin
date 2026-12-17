@@ -1,35 +1,31 @@
 'use strict';
 (() => {
-  const desk=el('market'), practice=el('practice');
-  const replay=el('replayLink');
-  window.syncDesk=()=>{
-    const active=!el('liveMark').hidden;
-    replay.hidden=active;
-    el('practiceNotice').textContent=active?
-      'Paper spread open · '+(el('watch').checked?'Monitoring continues.':'Monitoring paused.')+' Return to Paper desk to manage it.':
-      'Offline replay uses a separate journal.';
-    el('deskTab').textContent=active?'Paper desk ●':'Paper desk';
-  };
-  function showPractice(on,live=false,shadow=false) {
-    el('shadow').hidden=!shadow;
-    el('shadowTab').setAttribute('aria-pressed',String(shadow));
-    window.showShadow?.(shadow);
-    el('portfolio').hidden=!live;
-    el('liveTab').setAttribute('aria-pressed',String(live));
-    el('modeBadge').textContent=shadow?'● Shadow · Simulated':live?'● Live · Real account':'● Simulation';
-    if(live) window.loadPortfolio();
-    else window.clearPortfolio?.();
-    desk.hidden=on||live||shadow;
-    practice.hidden=!on;
-    el('deskTab').setAttribute('aria-pressed',String(!on&&!live&&!shadow));
-    el('practiceTab').setAttribute('aria-pressed',String(on));
-    if(on && el('liveMark').hidden) window.stopPaperMonitor();
-    window.syncDesk();
+  const paper=el('shadow'), live=el('portfolio');
+  let current;
+  function select(next) {
+    if(current===next)return;
+    const real=next===live;
+    current=next;
+    live.hidden=!real;
+    paper.hidden=real;
+    el('paperTab').setAttribute('aria-pressed',String(!real));
+    el('liveTab').setAttribute('aria-pressed',String(real));
+    el('modeBadge').textContent=real?'● Live · Real Schwab orders':'● Paper · Simulated';
+    if(real){
+      window.showShadow?.(false);
+      window.clearMarket?.();
+      el('auth').open=false;
+      el('callback').value='';
+      window.loadPortfolio();
+    }else{
+      window.clearPortfolio?.();
+      el('accounts').open=false;
+      for(const id of ['accountId','accountSecret','accountCallback','resumeCode'])el(id).value='';
+      window.showShadow?.(true);
+    }
     window.scrollTo(0,0);
   }
-  el('shadowTab').onclick=()=>showPractice(false,false,true);
-  el('liveTab').onclick=()=>showPractice(false,true);
-  el('deskTab').onclick=()=>showPractice(false);
-  el('practiceTab').onclick=()=>showPractice(true);
-  window.syncDesk();
+  el('paperTab').onclick=()=>select(paper);
+  el('liveTab').onclick=()=>select(live);
+  select(paper);
 })();

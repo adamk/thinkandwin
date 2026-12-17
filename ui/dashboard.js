@@ -34,10 +34,14 @@ function dashboard(book,fmt,mode) {
   get('riskNow').textContent=fmt(p?.risk || 0);
   get('guard').textContent=exitSummary(p,fmt);
   get('guard').title='Closing debit in points and estimated P&L after fees at each trigger. Actual fills may differ.';
-  for (const id of ['take','multiple']) get(id).disabled=!!p;
-  if (p) {
-    get('take').value=String(p.stop?Math.round(100*(1-p.target/p.credit)):0);
-    if(p.stop) get('multiple').value=String(p.stop/p.credit);
+  // Only the offline replay fixture still has editable single-spread rules.
+  const take=get('take'),multiple=get('multiple');
+  if(take&&multiple){
+    take.disabled=multiple.disabled=!!p;
+    if(p){
+      take.value=String(p.stop?Math.round(100*(1-p.target/p.credit)):0);
+      if(p.stop)multiple.value=String(p.stop/p.credit);
+    }
   }
   const line=get('netLine');
   const min=totals.curve.reduce((a,b)=>Math.min(a,b),0);

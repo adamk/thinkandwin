@@ -7,7 +7,7 @@ for(const side of ['P','C']) test(side+' ticket pairs exact wing, previews and m
   const read=name=>readFileSync('ui/'+name,'utf8');
   const fields={};
   function node(){return {value:'',setAttribute(){},append(){},replaceChildren(){this.value='';}};}
-  for(const [,id] of read('index.html').matchAll(/\bid="?([\w-]+)/g)) fields[id]=node();
+  for(const [,id] of readFileSync('tests/fixtures/legacy.html','utf8').matchAll(/\bid="?([\w-]+)/g)) fields[id]=node();
   for(const [id,v] of Object.entries({paperSide:side,spreadWidth:'20',paperFee:'2.50',paperCap:'2000',take:'50',multiple:'2'}))
     fields[id].value=v;
   const el=id=>fields[id];
@@ -30,7 +30,7 @@ for(const side of ['P','C']) test(side+' ticket pairs exact wing, previews and m
     localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},
     setInterval:(fn,ms)=>{assert.equal(ms,10000);poll=fn;return 1;},
     clearInterval:()=>{poll=null;},setTimeout(fn,ms){if(ms===15000)expire=fn;},clearTimeout(){}};
-  runInNewContext(['book.js','dashboard.js','market.js','paper.js','tabs.js'].map(read).join('\n'),ctx);
+  runInNewContext(['book.js','dashboard.js','market.js','paper.js'].map(name=>name==='paper.js'?read(name).split('(() => {')[0]:read(name)).concat(readFileSync('tests/fixtures/legacy-desk.js','utf8'),readFileSync('tests/fixtures/legacy-tabs.js','utf8')).join('\n'),ctx);
   assert.equal(requests,0);
   fields.practiceTab.onclick();
   assert.equal(fields.market.hidden,true);

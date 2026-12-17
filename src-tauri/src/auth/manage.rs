@@ -651,6 +651,34 @@ mod tests {
         assert!(fill(&o, &pos, "261216").is_none());
     }
     #[test]
+    fn paper_parity_execution_vector() {
+        let v: V = serde_json::from_str(include_str!("../../../tests/vertical.json")).unwrap();
+        let (mut o, mut pos) = fixture();
+        o["filledQuantity"] = json!(3);
+        for leg in o["orderLegCollection"].as_array_mut().unwrap() {
+            leg["quantity"] = json!(3);
+        }
+        pos[0]["qty"] = json!(-3);
+        pos[1]["qty"] = json!(3);
+        o["orderActivityCollection"][0]["executionLegs"] = v["entry"].clone();
+        let f = fill(&o, &pos, "261216").unwrap();
+        assert_eq!(gross(&f) * 100, v["gross"].as_i64().unwrap());
+        assert_eq!(thresholds(&f, 50, 20, 145).unwrap(), (35, 145));
+        o["orderActivityCollection"][0]["executionLegs"] = v["exit"].clone();
+        let total = |i: usize| super::super::limits::leg_total(&o, &o["orderLegCollection"][i], 2).unwrap();
+        let paid = (total(0) - total(1)) * 100;
+        assert_eq!(paid, v["paid"].as_i64().unwrap());
+        let realized = (gross(&f) * 200 + 1) / 3 - paid;
+        assert_eq!(realized, v["realized"].as_i64().unwrap());
+        // Explicit mock fees only. The Live position feed does not supply actual charges.
+        assert_eq!(realized - 2 * 4 * 65, v["realizedNet"].as_i64().unwrap());
+        o["orderActivityCollection"][0]["executionLegs"] = v["final"].clone();
+        let last = |i: usize| super::super::limits::leg_total(&o, &o["orderLegCollection"][i], 1).unwrap();
+        let result = gross(&f) * 100 - paid - (last(0) - last(1)) * 100;
+        assert_eq!(result, v["finalGross"].as_i64().unwrap());
+        assert_eq!(result - 3 * 4 * 65, v["finalNet"].as_i64().unwrap());
+    }
+    #[test]
     fn multi_spread_split_fills_preserve_total_and_exit_size() {
         let (mut o, mut pos) = fixture();
         o["filledQuantity"] = json!(2);

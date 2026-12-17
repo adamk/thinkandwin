@@ -42,6 +42,8 @@ test('exit and cancellation confirmations are separate, reset on edit, and submi
   confirm.value='CANCEL 1001';confirm.oninput();await Promise.all([cancel.onclick(),cancel.onclick()]);
   assert.equal(calls.length,2);assert.equal(calls[1][0],'cancel_live');
   window.manageOrders();assert.equal(el('cancelPanel').children.length,0);
+  confirm.value='CANCEL 1001';confirm.oninput();await cancel.onclick();
+  assert.equal(calls.length,2,'detached confirmation must not cancel an order');
 });
 test('replace limit is limited to tracked working orders and binds confirmation to the price',async()=>{
   const nodes={},calls=[];

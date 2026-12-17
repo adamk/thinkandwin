@@ -14,14 +14,14 @@ jobs:
         run: npx --yes @tauri-apps/cli@2 build --bundles app
       - name: Archive test build
         run: |
-          app=src-tauri/target/release/bundle/macos/thinkandwin.app
+          app="src-tauri/target/release/bundle/macos/Foxchase Trader.app"
           test -x "$app/Contents/MacOS/thinkandwin"
           codesign --force --sign - "$app"
           codesign --verify --deep --strict "$app"
           ditto -c -k --keepParent "$app" thinkandwin-mac.zip
           check_dir=$(mktemp -d)
           ditto -x -k thinkandwin-mac.zip "$check_dir"
-          codesign --verify --deep --strict "$check_dir/thinkandwin.app"
+          codesign --verify --deep --strict "$check_dir/Foxchase Trader.app"
       - uses: actions/upload-artifact@v4
         with:
           name: thinkandwin-macos-${{ runner.arch }}
@@ -58,7 +58,7 @@ jobs:
               Start-Sleep -Seconds 1
               $app.Refresh()
               if ($app.HasExited) { throw 'Unexpected app exit' }
-              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -like '*thinkandwin*' -and $app.Responding) { break }
+              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -like '*Foxchase Trader*' -and $app.Responding) { break }
             }
             if ($i -eq 60) { throw 'Desktop window did not appear' }
           } finally {
@@ -97,7 +97,7 @@ jobs:
           cd dist
           file *.exe | grep -q PE32
           unzip -tq *.zip
-          unzip -Z1 *.zip | grep -Fx 'thinkandwin.app/Contents/MacOS/thinkandwin'
+          unzip -Z1 *.zip | grep -Fx 'Foxchase Trader.app/Contents/MacOS/thinkandwin'
           sha256sum *.exe *.zip | tee SHA256SUMS.txt
       - name: Publish and verify downloadable assets
         env:
@@ -107,17 +107,17 @@ jobs:
           flags=()
           if [[ "$TAG" == *-* ]]; then flags+=(--prerelease --latest=false); fi
           cat > notes.md <<'NOTES'
-          Desktop builds for Windows x64 and Apple Silicon Macs. Includes Practice, Paper desk, Shadow, and optional Schwab Live trading.
+          Desktop builds for Windows x64 and Apple Silicon Macs. Includes Paper and optional Schwab Live trading.
 
-          **Experimental. Live can submit real orders.** Real fills and broker-side recovery have not been fully validated. Start with Practice or Shadow. Use one computer for live management. Local exits require the app to remain running and awake.
+          **Experimental. Live can submit real orders.** Real fills and broker-side recovery have not been fully validated. Start with Paper. Use one computer for live management. Local exits require the app to remain running and awake.
 
           - Windows x64 · Download the setup EXE. This installer is unsigned.
-          - macOS Apple Silicon · Extract the ZIP and move thinkandwin.app to Applications. The app is ad hoc signed and not Apple notarized.
+          - macOS Apple Silicon · Extract the ZIP and move Foxchase Trader.app to Applications. The app is ad hoc signed and not Apple notarized.
           - SHA256SUMS.txt contains checksums for both packages.
 
-          See the [setup guide](https://github.com/adamk/thinkandwin#schwab-api-setup) for Schwab sign-in. Offline Practice requires no brokerage account.
+          See the [setup guide](https://github.com/adamk/thinkandwin#schwab-api-setup) for Schwab sign-in. Paper uses real quotes and simulated orders.
           NOTES
-          gh release create "$TAG" dist/* --verify-tag --title "thinkandwin $TAG" --notes-file notes.md "${flags[@]}"
+          gh release create "$TAG" dist/* --verify-tag --title "Foxchase Trader $TAG" --notes-file notes.md "${flags[@]}"
           test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$TARGET"
           mkdir verify
           cd verify

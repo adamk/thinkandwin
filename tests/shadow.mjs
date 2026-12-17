@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const read=k=>readFileSync('ui/'+k+'.js','utf8');
-const source=read('shadow');
+const source=read('simulated')+'\n'+read('shadow');
 const ctx={dollars:n=>String(n)};
 runInNewContext(read('costs')+'\n'+source.split('(() => {')[0],ctx);
 const order=()=>({short:'S',long:'L',st:0,lt:0,width:100000,qty:30,batch:5,limit:7000,mid:7500,phase:'Working',gross:0,filled:0,closed:0,paid:0,slip:0,take:60,stop:2});
@@ -27,10 +27,10 @@ test('target rounds down and fee is charged four times',()=>{
   assert.match(ctx.costPreview({credit:7000,debit:8000},7000,30,60,65),/7800 .*127200 .*15000/);
   assert.throws(()=>ctx.contractCost('-1'));
 });
-test('Shadow review, partial cancel, tab pause, resume and close use quote IPC alone',async()=>{
+test('Shadow review, partial cancel, background monitoring, return and close use quote IPC alone',async()=>{
   let now=Date.UTC(2026,11,16,16),raw=null,callback,price=1;
   const fields={},el=id=>fields[id]??={value:''},calls=[];
-  for(const [k,v] of Object.entries({Side:'P',Width:10,Qty:30,Strike:6900,Batch:5,Cap:30000,Fee:'0.65',Take:60,Stop:2}))el('sh'+k).value=String(v);
+  for(const [k,v] of Object.entries({Side:'P',Width:10,Qty:30,Strike:6900,Batch:5,DayLoss:30000,DayTrades:3,Cap:30000,Fee:'0.65',Take:60,Stop:2}))el('sh'+k).value=String(v);
   const window={__TAURI__:{core:{invoke:async cmd=>{
     calls.push(cmd);now+=1000;
     return {date:'2026-12-16',quotes:[6900,6890].map((strike,i)=>({strike,side:'P',symbol:'SPXW  261216P0'+strike+'000',bid:i?.25:price,ask:i?.30:price+.05,time:now}))};
@@ -39,13 +39,26 @@ test('Shadow review, partial cancel, tab pause, resume and close use quote IPC a
     localStorage:{getItem:()=>raw,setItem:(_,v)=>raw=v},setTimeout:(fn,ms)=>{if(ms===10000)callback=fn;return fn;},clearTimeout:fn=>{if(callback===fn)callback=null;}});
   window.showShadow(true);
   await el('shFetch').onclick();assert.equal(el('shSubmit').hidden,false);
+  assert.equal(el('shPrice').value,'0.75');
+  assert.match(el('shSummary').textContent,/Total credit at limit 225000/);
+  const mode=v=>{el('shPricing').value=v;el('shTicket').oninput({target:el('shPricing')});};
+  mode('Custom');
+  assert.equal(el('shSubmit').hidden,true);
+  el('shPrice').value='0.80';el('shTicket').oninput({target:el('shPrice')});
+  assert.equal(el('shSubmit').hidden,false);
+  mode('Natural');
+  assert.equal(el('shPrice').value,'0.70');
   el('shSubmit').onclick();await new Promise(setImmediate);
   const state=()=>JSON.parse(raw).order;
   assert.equal(state().filled,5);
   el('shCancel').onclick();await new Promise(setImmediate);assert.equal(state().phase,'Open');
-  window.showShadow(false);assert.equal(callback,null);
-  price=.45;window.showShadow(true);await new Promise(setImmediate);
-  assert.equal(state().phase,'Closing');await callback();
+  const scheduled=callback;
+  window.showShadow(false);assert.equal(callback,scheduled);
+  price=.45;await callback();
+  assert.equal(state().phase,'Closing');
+  const pending=callback;
+  window.showShadow(true);window.showShadow(false);assert.equal(callback,pending);
+  await callback();
   assert.equal(state().closed,5);assert.equal(state().phase,'Closed');
   assert.deepEqual([...new Set(calls)],['schwab_snapshot']);
 });
@@ -54,4 +67,10 @@ test('Shadow stop labels show credit multiples without changing numerical values
   const html=readFileSync('ui/index.html','utf8');
   const choices=html.split('id="shStop">')[1].split('</select>')[0];
   for(const n of [1.5,2,3])assert.ok(choices.includes('<option value="'+n+'"'+(n===2?' selected':'')+'>'+n+'× credit</option>'));
+});
+
+test('midpoint limit waits for a qualifying natural credit',()=>{
+  const o=order();o.limit=7500;
+  tick(o,1,7000,8000);assert.equal(o.filled,0);
+  tick(o,2,7500,8500);assert.equal(o.filled,5);
 });

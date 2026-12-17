@@ -1,5 +1,22 @@
 'use strict';
 // All monetary results in cents. One point of premium per spread is $100.
+// Maintain the original denominator through partial exits. All inputs in account cents.
+function spreadBasis(total,opened,qty){
+  return opened?Math.round(total*qty/opened):0;
+}
+// All cash totals in cents. Allocate cumulatively so the last close absorbs rounding.
+function spreadLedger({gross,filled,closed,paid,entryFees,exitFees},mark){
+  const open=filled-closed,allocated=spreadBasis(gross,filled,closed);
+  const basis=gross-allocated,realized=allocated-paid;
+  const unrealized=!open?0:mark==null?null:basis-mark*open;
+  const known=Number.isSafeInteger(entryFees)&&Number.isSafeInteger(exitFees);
+  const fees=known?entryFees+exitFees:null;
+  const taken=known?spreadBasis(entryFees,filled,closed):null;
+  const realizedNet=known?realized-taken-exitFees:null;
+  const unrealizedNet=known&&unrealized!==null?unrealized-(entryFees-taken):null;
+  const net=unrealizedNet===null?null:realizedNet+unrealizedNet;
+  return {basis,fees,realized,realizedNet,unrealized,unrealizedNet,net};
+}
 function validExecution({model='Natural',slip=0}) {
   return ['Natural','Midpoint','Custom'].includes(model) &&
     Number.isSafeInteger(slip) && slip>=0 && slip%100===0 && (model==='Custom'||slip===0);

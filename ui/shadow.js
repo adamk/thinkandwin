@@ -1,42 +1,4 @@
 'use strict';
-// Prices and totals are account cents. Only the quote reader below crosses IPC.
-function shadowLevels(o){
-  return {
-    target:Math.floor(o.gross*(100-o.take)/(50000*o.filled))*500,
-    stop:Math.ceil(o.gross*o.stop/(500*o.filled))*500
-  };
-}
-function shadowTick(o,p){
-  if(p.shortTime<=o.st||p.longTime<=o.lt||p.shortId!==o.short||p.longId!==o.long||
-    p.width!==o.width||p.debit<=0||p.debit>=p.width)return;
-  o.st=p.shortTime;o.lt=p.longTime;
-  const open=o.filled-o.closed;
-  if(o.phase==='Closing'){
-    if(p.debit<=o.maxDebit){
-      const n=Math.min(open,o.batch);
-      o.closed+=n;o.paid+=n*p.debit;
-      o.slip+=n*(p.debit-(p.credit+p.debit)/2);
-      if(o.closed===o.filled)o.phase='Closed';
-    }
-    return;
-  }
-  if(o.phase!=='Working'&&o.phase!=='Open')return;
-  if(o.phase==='Working'&&p.credit>=o.limit){
-    const n=Math.min(o.qty-o.filled,o.batch);
-    o.filled+=n;o.gross+=n*p.credit;
-    o.slip+=n*(o.mid-p.credit);
-    if(o.filled===o.qty)o.phase='Open';
-  }
-  if(o.phase==='Open'&&o.take){
-    const {target,stop}=shadowLevels(o);
-    if(target<500||stop>=o.width){o.take=0;o.reason='Invalid exit levels · manual only';return;}
-    if(p.debit<=target||p.debit>=stop){
-      o.maxDebit=p.debit<=target?target:stop;
-      o.reason=p.debit<=target?'Target':'Stop';
-      o.phase='Closing';
-    }
-  }
-}
 function shadowSession(day,now){
   const et=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',weekday:'short'});
   const t=Object.fromEntries(et.formatToParts(now).map(x=>[x.type,x.value]));
@@ -48,131 +10,245 @@ function shadowSession(day,now){
   const key='thinkandwin.shadow.v1',pts=v=>(v/10000).toFixed(4).replace(/00$/,'');
   const status=v=>field('Status').textContent=v;
   let book,raw,chain,draft,poll,expiry,version=0,visible=false;
-  function save(order,history=book.history){
-    if(localStorage.getItem(key)!==raw)throw Error('Shadow journal changed. Reopen this tab.');
-    const next=JSON.stringify({order,history});
+  const parity=()=>field('Parity').value!=='flex';
+  const active=()=>['Working','Open','Closing'].includes(book?.order?.phase);
+  const settings=['Parity','DayLoss','DayTrades','Funds','Fee','Batch','Delay','Impact','Exchange','Regulatory','SaleFee','Waive'];
+  const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(new Date(Date.now()));
+  function rate(name,scale=1,max=1000000){
+    const n=number(name)*scale;
+    if(!Number.isFinite(n)||n<0||n>max||Math.abs(n-Math.round(n))>1e-6)
+      throw Error('Check paper funds, latency, fees and slippage.');
+    return Math.round(n);
+  }
+  function funds(){return field('Funds').value===''?10000000:rate('Funds',100,100000000000);}
+  function save(order,history=book.history,net=book.net??0,day=book.day){
+    if(localStorage.getItem(key)!==raw)throw Error('Paper journal changed. Reopen this tab.');
+    const next=JSON.stringify({...book,order,history,net,day,
+      settings:Object.fromEntries(settings.map(k=>[k,field(k).value]))});
     localStorage.setItem(key,next);
     raw=next;book=JSON.parse(next);
   }
   function pair(o){
     if(!chain||chain.date!==o.date||!shadowSession(o.date,Date.now()))throw Error('Use fresh same-day quotes during the regular session.');
-    return paperPair(chain,o.short,o.long,Date.now());
+    const p=paperPair(chain,o.short,o.long,Date.now());
+    const short=chain.quotes.find(q=>q.symbol===o.short),long=chain.quotes.find(q=>q.symbol===o.long);
+    const size=(a,b)=>[a,b].filter(Number.isSafeInteger).reduce((n,v)=>Math.min(n,v),Infinity);
+    const entry=size(short.bidSize,long.askSize),close=size(short.askSize,long.bidSize);
+    return {...p,shortAsk:Math.round(short.ask*100)*100,
+      entrySize:isFinite(entry)?entry:null,closeSize:isFinite(close)?close:null};
   }
   function describe(o,p){
     const n=o.filled-o.closed,avg=o.filled?o.gross/o.filled:0;
+    const t=paperTotals(o,p?.debit);
     const lines=[o.date+' · '+o.phase+' · '+o.short+' / '+o.long,
-      o.filled+' of '+o.qty+' filled at ≥ '+pts(o.limit)+' · '+n+' open · '+o.closed+' closed'];
+      o.filled+' of '+o.qty+' filled · '+(o.market?'Market':'Min credit '+pts(o.limit))+
+      ' · '+n+' open · '+o.closed+' closed'];
+    if(o.phase==='Working')lines.push((o.qty-o.filled)+' remaining to open');
+    if(o.phase==='Closing')lines.push(((o.closeTo??o.filled)-o.closed)+' remaining to close');
+    if(o.liquidity)lines.push(o.liquidity);
     if(o.filled){
-      lines.push('Avg credit '+pts(avg)+' · Est. round trip '+dollars(o.fee*4*o.filled)+' · Slippage '+dollars(o.slip));
-      if(!n||p)lines.push('Est. net P&L '+dollars(o.gross-o.paid-(n?p.debit*n:0)-o.fee*4*o.filled)+
-        (n?' · Debit '+pts(p.debit)+' · Captured '+((1-p.debit/avg)*100).toFixed(1)+'%':''));
+      lines.push('Avg credit '+pts(avg)+' · Remaining basis '+dollars(t.basis)+
+        ' · Est. fees '+dollars(t.fees)+' · Slippage '+dollars(o.slip));
+      lines.push('Realized gross '+dollars(t.realized)+' · Realized net '+dollars(t.realizedNet));
+      if(n)lines.push('Open gross P&L '+(p?dollars(t.unrealized)+' · Debit '+pts(p.debit)+
+        ' · Captured '+((1-p.debit/avg)*100).toFixed(1)+'%':'—'));
+      if(n&&t.unrealizedNet!==null)lines.push('Open net after entry fees '+dollars(t.unrealizedNet));
+      if(t.net!==null)lines.push('Est. net P&L '+dollars(t.net));
       if(o.phase==='Working')lines.push('Exits paused until entry completes or remainder is canceled.');
       if(o.phase==='Open'&&o.take){
         const {target,stop}=shadowLevels(o);
-        lines.push('Target ≤ '+pts(target)+' · Stop ≥ '+pts(stop));
+        lines.push('Target ≤ '+pts(target)+' · Stop ≥ '+pts(stop)+' · Max debit '+pts(o.stopCap??stop));
       }
     }
-    if(o.reason)lines.push(o.reason+(o.phase==='Closing'?' · Limit '+pts(o.maxDebit):''));
+    if(today()>o.date&&['Working','Closing'].includes(o.phase))
+      lines.push('DAY remainder expired · no further fills');
+    if(o.reason)lines.push(o.reason+(o.phase==='Closing'?(o.closeMarket?' · Market':' · Limit '+pts(o.maxDebit)):''));
     return lines.join('\n');
   }
   function render(p){
     clearTimeout(expiry);
     const o=book.order;
+    if(!draft&&field('Price').readOnly)field('Price').value='';
     field('Ticket').hidden=field('Review').hidden=!!o;
     field('Submit').hidden=!draft||!!o;
-    field('Edit').hidden=field('Replace').hidden=!(o?.phase==='Working'&&!o.filled||o?.phase==='Closing'&&!o.closed);
-    field('Cancel').hidden=!['Working','Closing'].includes(o?.phase);
-    field('Close').hidden=o?.phase!=='Open';
-    field('Reset').hidden=!o||(!['Closed','Canceled'].includes(o.phase)&&shadowSession(o.date,Date.now()));
+    const expired=!!o&&today()>o.date,open=o?o.filled-o.closed:0;
+    field('Edit').hidden=field('Replace').hidden=expired||!(o?.phase==='Working'&&!o.filled&&!o.market||
+      o?.phase==='Closing'&&o.closed===(o.closeStart??0)&&!o.closeMarket);
+    field('Cancel').hidden=expired||!['Working','Closing'].includes(o?.phase);
+    field('ClosePanel').hidden=expired||o?.phase!=='Open';
+    field('Close').disabled=!p;
+    field('Review').disabled=!chain;
+    field('Replace').disabled=!p;
+    if(!o)field('Limit').value='';
+    if(field('CloseQty').max!==String(open)){
+      field('CloseQty').max=field('CloseQty').value=String(open);
+      field('Debit').value='';
+      field('CloseKind').value='Limit';field('DebitRow').hidden=false;
+    }
+    field('Settlement').hidden=!(expired&&open);
+    field('Reset').hidden=!o||!!open||(!expired&&!['Closed','Canceled'].includes(o.phase));
+    field('LossRow').hidden=field('TradesRow').hidden=!parity();
+    field('Kind').disabled=field('StopCapRow').hidden=parity();
+    if(parity())field('Kind').value='Limit';
+    field('CloseKind').disabled=o?.parity??parity();
+    if(field('CloseKind').disabled){
+      field('CloseKind').value='Limit';field('DebitRow').hidden=false;
+    }
+    field('PriceRow').hidden=field('PricingRow').hidden=field('Kind').value==='Market';
+    const t=o?paperTotals(o,p?.debit):null;
+    let cash;
+    try{cash=funds()+(book.net??0);}catch{}
+    field('Equity').textContent=cash==null||t?.net===null?'—':dollars(cash+(t?.net??0));
+    field('Power').textContent=cash==null?'—':dollars(cash+(t?t.realized-t.fees-t.reserve:0));
+    field('Net').textContent=dollars((book.net??0)+(t?.realizedNet??0));
     field('Summary').textContent=o?describe(o,p):draft?.summary||'';
     field('History').textContent=book.history.join('\n\n')||'No archived simulations.';
     if(p)expiry=setTimeout(()=>{draft=null;render();status('Quotes expired.');},Math.max(0,Math.min(p.shortTime,p.longTime)+15000-Date.now()));
   }
   function run(action){
-    try{action();}catch(e){draft=null;if(book)render();status(e.message||'Shadow unavailable.');}
+    if(!visible||!book)return;
+    try{action();}catch(e){draft=null;if(book)render();status(e.message||'Paper unavailable.');}
   }
-  async function fetchQuotes(){
+  async function fetchQuotes(background=false){
+    if(!book||(!visible&&!(background===true&&active())))return;
+    if(book.order&&today()>book.order.date){
+      render();status('DAY expired. Settle remaining spreads or archive flat orders.');return;
+    }
     clearTimeout(poll);
     const token=++version;
     chain=draft=null;render();status('Fetching quotes…');
     try{
       const data=await window.__TAURI__.core.invoke('schwab_snapshot');
-      if(token!==version||!visible)return;
+      if(token!==version||(!visible&&!active()))return;
       chain=data;
       status('Received '+new Date().toLocaleTimeString());
       if(book.order){
         const o={...book.order},p=pair(o);
-        shadowTick(o,p);save(o);render(p);
+        shadowTick(o,p,Date.now());save(o);render(p);
       }else review();
     }catch(e){if(token===version){render();status(chain?e.message:'Quotes unavailable. No simulated fills.');}}
-    finally{if(token===version&&visible&&['Working','Open','Closing'].includes(book.order?.phase))poll=setTimeout(fetchQuotes,10000);}
+    finally{if(token===version&&active()&&today()===book.order.date)poll=setTimeout(()=>fetchQuotes(true),10000);}
   }
   function review(){
     draft=null;render();
     if(book.order||!chain)throw Error('Fetch quotes first.');
     const side=field('Side').value,w=number('Width'),qty=number('Qty'),batch=number('Batch'),take=number('Take'),stop=number('Stop');
     if(![w,qty,batch,take].every(Number.isSafeInteger)||w<1||qty<1||qty>30||batch<1||batch>30||take<0||take>99||![1.5,2,3].includes(stop))throw Error('Check quantity, batch size and exit settings.');
-    if(number('Delta'))field('Strike').value=matchDelta(chain,side,w,number('Delta'),Date.now())?.strike??'';
+    if(number('Delta')){
+      const strike=matchDelta(chain,side,w,number('Delta'),Date.now())?.strike??'';
+      if(field('Strike').value&&Number(field('Strike').value)!==strike)setEntryMode(field);
+      field('Strike').value=strike;
+    }
     const k=number('Strike'),find=x=>chain.quotes.find(q=>q.side===side&&q.strike===x)?.symbol;
     const short=find(k),long=find(k+(side==='P'?-w:w)),date=chain.date;
     if(!short||!long)throw Error('Choose a listed strike and width.');
     const p=pair({date,short,long}),fee=contractCost(field('Fee').value);
-    const limit=field('Price').value?Math.round(number('Price')*10000):Math.ceil(p.credit/500)*500;
-    if(!Number.isSafeInteger(limit)||limit<500||limit%500||limit>=p.width||p.credit<=0||p.debit>=p.width)throw Error('Check quotes and minimum credit in 0.05 steps.');
+    const market=field('Kind').value==='Market';
+    const impact=rate('Impact',100,10000)*100;
+    const limit=market?p.credit-impact:entryCredit(field,p);
+    const stopCap=!parity()&&field('StopCap').value?rate('StopCap',100)*100:null;
+    if(limit<=0||limit>=p.width)throw Error('No executable credit available.');
+    if(p.credit<=0||p.debit>=p.width)throw Error('Check quotes and minimum credit in 0.05 steps.');
     const risk=(p.width-limit)*qty;
     const {target,stop:trigger}=shadowLevels({gross:limit,filled:1,take,stop});
-    if(take&&(target<500||trigger>=p.width))throw Error('Exit levels must fit inside the spread. Adjust capture or select manual.');
+    if(take&&(target<500||trigger>=p.width||stopCap!==null&&(stopCap%500||stopCap<trigger||stopCap>=p.width)))throw Error('Exit levels must fit inside the spread. Adjust capture or select manual.');
     if(!(risk<=number('Cap')*100))throw Error('Gross max loss '+dollars(risk)+' exceeds the simulation cap.');
-    const order={short,long,date,cap:number('Cap')*100,qty,batch,take,stop,fee,limit,width:p.width,mid:(p.credit+p.debit)/2,st:p.shortTime,lt:p.longTime,
+    const order={short,long,date,market,parity:parity(),
+      dayLoss:parity()?rate('DayLoss',100,10000000000):0,dayTrades:parity()?rate('DayTrades',1,10000):0,impact,stopCap,delay:rate('Delay',1,60000),
+      exchange:rate('Exchange',1e6,99000000),regulatory:rate('Regulatory',1e6,99000000),
+      saleFee:rate('SaleFee',1e6,99000000),waive:field('Waive').value!=='Off',cap:number('Cap')*100,qty,batch,take,stop,fee,limit,width:p.width,mid:(p.credit+p.debit)/2,st:p.shortTime,lt:p.longTime,
       filled:0,closed:0,gross:0,paid:0,slip:0,phase:'Working'};
-    draft={order,summary:qty+' × '+short+' / '+long+' · Limit '+pts(limit)+' · Natural '+pts(p.credit)+' · Mid '+pts(order.mid)+
-      '\nMax loss before fees '+dollars(risk)+' · '+costPreview(p,limit,qty,take,fee)};
+    paperEntryGuard(order,book.day);
+    const extra=paperCosts(order,qty,false)-2*fee*qty;
+    if((market?p.width*qty:risk)+paperCosts(order,qty,false)>funds()+(book.net??0))
+      throw Error('Insufficient simulated buying power.');
+    draft={order,summary:qty+' × '+short+' / '+long+(market?' · Market estimate '+pts(limit)+' · Estimated credit ':' · Limit '+pts(limit)+' · Total credit at limit ')+dollars(limit*qty)+' before fees'+' · Natural '+pts(p.credit)+' · Mid '+pts(order.mid)+
+      '\nMax loss before fees '+dollars(risk)+' · '+costPreview(p,limit,qty,take,fee,extra*2)+(market?' · Market estimate only. Final fill may differ.':'')};
     render(p);
   }
-  field('Ticket').oninput=e=>{if(e.target===field('Strike'))field('Delta').value='';draft=null;render();};
+  field('Pricing').value='Mid';setEntryMode(field);
+  field('Ticket').oninput=e=>{
+    if(!visible||!book)return;
+    if(e.target===field('Strike'))field('Delta').value='';
+    if(['Pricing','Side','Width','Delta','Strike'].some(k=>field(k)===e.target))setEntryMode(field);
+    draft=null;render();
+    if(chain&&!book.order)run(()=>{review();status('Check the updated order before simulating.');});
+  };
   field('Review').onclick=()=>run(review);
   field('Fetch').onclick=fetchQuotes;
   field('Submit').onclick=()=>run(()=>{
     if(!draft||book.order)return;
-    const o=draft.order;pair(o);save(o);draft=null;fetchQuotes();
+    const o=draft.order;pair(o);o.ready=Date.now()+o.delay;save(o);draft=null;fetchQuotes();
   });
   field('Replace').onclick=()=>run(()=>{
     const o={...book.order},p=pair(o),limit=Math.round(number('Limit')*10000);
-    if(!Number.isSafeInteger(limit)||limit<500||limit%500||limit>=o.width)throw Error('Choose a nickel limit below width.');
-    if(o.phase==='Working'&&!o.filled){
+    if(Math.abs(number('Limit')*10000-limit)>1e-6||!Number.isSafeInteger(limit)||limit<500||limit%500||limit>=o.width)throw Error('Choose a nickel limit below width.');
+    if(o.parity&&limit===(o.phase==='Working'?o.limit:o.maxDebit))throw Error('Choose a different limit.');
+    if(o.phase==='Working'&&!o.filled&&!o.market){
       const {target,stop}=shadowLevels({...o,gross:limit,filled:1});
-      if((o.width-limit)*o.qty>o.cap||o.take&&(target<500||stop>=o.width))throw Error('Replacement exceeds cap or has invalid exits.');
+      if((o.width-limit)*o.qty>o.cap||(o.width-limit)*o.qty+paperCosts(o,o.qty,false)>funds()+(book.net??0)||o.take&&(target<500||stop>=o.width||stop>(o.stopCap??stop)))throw Error('Replacement exceeds cap or has invalid exits.');
+      paperEntryGuard({...o,limit},book.day);
       o.limit=limit;o.mid=(p.credit+p.debit)/2;
-    }else if(o.phase==='Closing'&&!o.closed)o.maxDebit=limit;
+    }else if(o.phase==='Closing'&&!o.closeMarket&&o.closed===(o.closeStart??0))o.maxDebit=limit;
     else throw Error('Only unfilled limits can be replaced.');
-    save({...o,st:p.shortTime,lt:p.longTime});field('Limit').value='';fetchQuotes();
+    save({...o,ready:Date.now()+(o.delay??0),st:p.shortTime,lt:p.longTime});field('Limit').value='';fetchQuotes();
   });
   field('Cancel').onclick=()=>run(()=>{
     const o={...book.order};
     if(!['Working','Closing'].includes(o.phase))return;
     if(o.phase==='Closing')o.take=0;
     o.phase=o.filled?'Open':'Canceled';
-    o.reason=o.closed||o.maxDebit?'Close canceled · manual only':'Entry remainder canceled';
+    o.reason=o.closed||o.maxDebit||o.closeMarket?'Close canceled · manual only':'Entry remainder canceled';
     save(o);render();fetchQuotes();
   });
+  field('CloseKind').onchange=()=>{field('DebitRow').hidden=field('CloseKind').value==='Market';};
   field('Close').onclick=()=>run(()=>{
     const o={...book.order},p=pair(o);
-    const maxDebit=Math.ceil(p.debit/500)*500;
-    if(o.phase!=='Open'||maxDebit<=0||maxDebit>=o.width)throw Error('Fresh closing debit required.');
-    save({...o,phase:'Closing',reason:'Manual',maxDebit,st:p.shortTime,lt:p.longTime});fetchQuotes();
+    const max=field('CloseKind').value==='Market'?null:
+      field('Debit').value?rate('Debit',100)*100:Math.ceil(p.debit/500)*500;
+    paperClose(o,number('CloseQty'),max,p,Date.now());
+    save(o);fetchQuotes();
+  });
+  field('Settle').onclick=()=>run(()=>{
+    const o={...book.order};
+    settlePaper(o,rate('Level',100,9999999),today());
+    save(o);version++;clearTimeout(poll);render();status('Cash settlement recorded.');
   });
   field('Reset').onclick=()=>run(()=>{
     const o=book.order;
-    if(!o||(!['Closed','Canceled'].includes(o.phase)&&shadowSession(o.date,Date.now())))return;
-    save(null,[describe(o),...book.history]);version++;clearTimeout(poll);chain=null;render();status('Archived without assuming any additional fills.');
+    if(!o||o.closed!==o.filled||(!['Closed','Canceled'].includes(o.phase)&&today()<=o.date))return;
+    save(null,[describe(o),...book.history],(book.net??0)+paperTotals(o).realizedNet,paperDay(book.day,o));
+    version++;clearTimeout(poll);chain=null;render();status('Simulation archived.');
   });
   window.showShadow=on=>{
-    visible=on;version++;clearTimeout(poll);clearTimeout(expiry);draft=chain=null;
+    visible=on;
+    // Active orders own their quote loop. Navigation only discards unsubmitted reviews.
+    if(active())return;
+    version++;clearTimeout(poll);clearTimeout(expiry);draft=chain=null;
+    book=null;
     if(!on)return;
-    run(()=>{
-      raw=localStorage.getItem(key);book=raw?JSON.parse(raw):{order:null,history:[]};
+    try{
+      raw=localStorage.getItem(key);
+      const saved=raw===null?{order:null,history:[]}:JSON.parse(raw);
+      if(!Array.isArray(saved.history)||!Number.isSafeInteger(saved.net??0))throw Error();
+      const o=saved.order;
+      if(o!==null&&(!['Working','Closing','Closed','Open','Canceled'].includes(o.phase)||
+        ![o.qty,o.filled,o.closed,o.gross,o.paid,o.width,o.fee].every(Number.isSafeInteger)||
+        o.qty<1||o.qty>30||o.filled>o.qty||o.closed>o.filled||o.closed<0||
+        typeof o.short!=='string'||typeof o.long!=='string'||typeof o.date!=='string'))throw Error();
+      book=saved;
+      for(const k of settings)if(typeof book.settings?.[k]==='string')field(k).value=book.settings[k];
+      field('Fetch').disabled=false;
       render();status('Fetch real quotes to review a simulation.');
-      if(book.order)fetchQuotes();
-    });
+      if(book.order&&today()>book.order.date)status('DAY expired. Settle remaining spreads or archive flat orders.');
+      else if(['Working','Open','Closing'].includes(book.order?.phase))fetchQuotes();
+    }catch{
+      book=null;
+      for(const k of ['Equity','Power','Net'])field(k).textContent='—';
+      for(const key of ['Ticket','Review','Submit','Edit','Replace','Cancel','ClosePanel','Settlement','Reset'])field(key).hidden=true;
+      field('Fetch').disabled=true;
+      field('Summary').textContent=field('History').textContent='';
+      status('Paper journal unavailable. Saved data preserved. Check local storage and reopen Paper.');
+    }
   };
 })();

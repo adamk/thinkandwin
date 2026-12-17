@@ -4,7 +4,7 @@
   const invoke=(name,args)=>window.__TAURI__.core.invoke(name,args);
   const note=text=>field('Summary').textContent=text;
   const send=field('Send'), review=field('Review'), confirm=field('Confirm'), input=field('Text');
-  let pricing="Mid",suffix,chain,version=0,timer,approved,sending=false;
+  let suffix,chain,version=0,timer,approved,sending=false;
   function invalidate(){
     version++;
     clearTimeout(timer);
@@ -12,14 +12,14 @@
     field('Costs').textContent='';
     input.value='';
     send.disabled=confirm.hidden=review.disabled=true;
-    field('Natural').disabled=field('Mid').disabled=true;
+    if(field('Price').readOnly)field('Price').value='';
     field('Money').textContent='Minimum credit before fees. A limit may not fill.';
     note('');
   }
   window.resetTicket=id=>{
     invalidate();
     suffix=id;
-    pricing="Mid";
+    field('Pricing').value='Mid';setEntryMode(field);
     field('Qty').value='1';
     field('Take').value='0';
     field('Stop').value='20';
@@ -42,6 +42,7 @@
     if(target){
       const matched=matchDelta(chain,side,width,target,now);
       if(!matched)throw Error('No fresh delta match. Fetch quotes or choose a strike.');
+      if(field('Strike').value&&Number(field('Strike').value)!==matched.strike)setEntryMode(field);
       field('Strike').value=matched.strike;
     }
     const strike=Number(field('Strike').value);
@@ -58,16 +59,11 @@
       const {short,long,pair}=getPair();
       const qty=count();
       note('Sell '+qty+' '+short+'  ·  Buy '+qty+' '+long+'\nNatural '+(pair.credit/10000).toFixed(2)+'  ·  Mid '+((pair.credit+pair.debit)/20000).toFixed(3)+' pts');
-      field('Natural').disabled=field('Mid').disabled=false;
-      if(pricing){
-        const premium=pricing==='Mid'?(pair.credit+pair.debit)/2:pair.credit;
-        field('Price').value=(Math.ceil(premium/500)*0.05).toFixed(2);
-      }
-      const price=Number(field('Price').value);
-      const profit=Math.round(price*10000)*qty,risk=pair.width*qty-profit;
-      if(profit>0&&risk>0)field('Money').textContent=(pricing?pricing+' ↑ 0.05 · ':'')+'Before fees · Max profit '+dollars(profit)+' · Max loss '+dollars(risk)+' · Max ROC '+(100*profit/risk).toFixed(2)+'%';
+      const limit=entryCredit(field,pair);
+      const profit=limit*qty,risk=pair.width*qty-profit;
+      field('Money').textContent='Total credit at limit '+dollars(profit)+' before fees · Max loss '+dollars(risk)+' · Max ROC '+(100*profit/risk).toFixed(2)+'% · Limit may not fill.';
       const pct=Number(field('Take').value);
-      const credit=Math.round(price*100);
+      const credit=limit/100;
       const target=Math.floor(credit*(100-pct)/500)*5;
       if(pct&&credit>0)field('Money').textContent+=target>=5?
         ' · At limit, close ≤ '+(target/100).toFixed(2)+' pts ('+((credit-target)*100/credit).toFixed(1)+'% captured)':
@@ -78,18 +74,13 @@
       timer=setTimeout(()=>{invalidate();note('Quotes expired. Fetch again.');},Math.max(0,Math.min(pair.shortTime,pair.longTime)+15000-Date.now()));
     }catch(e){note(e.message.replace('Paper fills require','Use'));}
   }
-  for(const key of ['Side','Width','Delta','Strike','Price','Cap','Qty','Take','Stop','Fee'])field(key).oninput=()=>{
+  for(const key of ['Side','Width','Delta','Strike','Pricing','Price','Cap','Qty','Take','Stop','Fee'])field(key).oninput=()=>{
     if(key==='Strike')field('Delta').value='';
-    if(key==='Price')pricing=null;
-    if(['Side','Width','Delta','Strike'].includes(key)){pricing='Mid';field('Price').value='';}
+    if(['Pricing','Side','Width','Delta','Strike'].includes(key))setEntryMode(field);
     field('StopRow').hidden=!Number(field('Take').value);
     preview();
   };
   el('liveTicket').ontoggle=()=>{if(!el('liveTicket').open)invalidate();};
-  for(const key of ['Natural','Mid'])field(key).onclick=()=>{
-    pricing=key;
-    preview();
-  };
   field('Quote').onclick=async()=>{
     invalidate();
     const v=version;
@@ -101,9 +92,7 @@
       if(v!==version)return;
       chain=data;
       field('Stamp').textContent='Snapshot '+new Date(data.received).toLocaleTimeString();
-      const prev=field('Strike').value;
       preview();
-      if(prev!==field('Strike').value&&!pricing){pricing='Mid';preview();}
     }catch{if(v===version)note('Quotes unavailable. Retry fetch.');}
   };
   review.onclick=async()=>{
@@ -111,7 +100,8 @@
     let args;
     const costs=field('Costs').textContent;
     try{
-      const {short,long}=getPair();
+      const {short,long,pair}=getPair();
+      const limit=entryCredit(field,pair)/100;
       const amount=key=>{
         const raw=field(key).value;
         if(!/^(?:\d+|\d*\.\d{1,2})$/.test(raw))throw Error('Enter a limit and loss cap with up to two decimals.');
@@ -121,9 +111,10 @@
       };
       const take=Number(field('Take').value);
       const exits=take?{take,multiple:Number(field('Stop').value)}:null;
-      args={short,long,suffix,quantity:count(),limit:amount('Price'),cap:amount('Cap'),exits};
+      args={short,long,suffix,quantity:count(),limit,cap:amount('Cap'),exits};
     }catch(e){note(e.message);return;}
     invalidate();
+    field('Price').value=(args.limit/100).toFixed(2);
     const v=version;
     note('Checking account and quotes…');
     try{
@@ -144,7 +135,7 @@
   field('Cancel').onclick=preview;
   input.oninput=()=>{send.disabled=!approved||input.value!=='SEND '+suffix||Date.now()>=approved.expires;};
   send.onclick=async()=>{
-    if(sending||!approved||send.disabled||input.value!=='SEND '+suffix||Date.now()>=approved.expires)return;
+    if(el('portfolio').hidden||sending||!approved||send.disabled||input.value!=='SEND '+suffix||Date.now()>=approved.expires)return;
     const args={nonce:approved.nonce,confirmation:input.value};
     sending=true;
     invalidate();

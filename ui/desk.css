@@ -156,3 +156,9 @@ nav button[aria-pressed=true]{background:#203948;color:#c5f7ed}
 #shPosition details{margin-top:10px;overflow-wrap:anywhere}
 #shPosition summary{cursor:pointer}
 @media(max-width:800px){#shPosition .posGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Keep ticket sections independent of the legacy horizontal section layout. */
+section.tradeRisk,section#shPosition{display:block}
+#shadow .entryRefresh input,#portfolio .entryRefresh input,#shadow #shLinkBudget{width:auto;flex:none}
+.entryRefresh label{white-space:nowrap}
+#shadow .tradeRisk small,#portfolio .tradeRisk small{display:block;margin-top:8px}

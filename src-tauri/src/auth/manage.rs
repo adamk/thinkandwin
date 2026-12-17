@@ -233,6 +233,9 @@ fn eligible(a: &V, f: &V) -> bool {
         })
 }
 fn thresholds(f: &V, take: i64, multiple: i64, cap: i64) -> Result<(i64, i64), String> {
+    thresholds_mode(f, take, multiple, cap, true)
+}
+fn thresholds_mode(f: &V, take: i64, multiple: i64, cap: i64, nearest: bool) -> Result<(i64, i64), String> {
     let c = f["credit"].as_i64().ok_or(CHANGED)?;
     if !(1..=99).contains(&take) || !matches!(multiple, 15 | 20 | 30) || c <= 0 || c > 10000000 {
         return Err(CHANGED.into());
@@ -241,10 +244,16 @@ fn thresholds(f: &V, take: i64, multiple: i64, cap: i64) -> Result<(i64, i64), S
     if !(1..=30).contains(&n) {
         return Err(CHANGED.into());
     }
-    let target = gross(f) * (100 - take) / (500 * n) * 5;
+    let total = gross(f);
+    // Pending entries from earlier releases retain their reviewed rounding rule.
+    let target = if nearest && total > 5 * n {
+        ((total * (100 - take) + 250 * n) / (500 * n)).max(1).min((total - 1) / (5 * n)) * 5
+    } else {
+        total * (100 - take) / (500 * n) * 5
+    };
     if target < 5 {
         return Err(
-            "Target debit below 0.05. Choose a lower capture percentage or manual exits.".into(),
+            "No valid positive target debit. Review the credit or use manual exits.".into(),
         );
     }
     let stop = (gross(f) * multiple + 50 * n - 1) / (50 * n) * 5;
@@ -763,12 +772,13 @@ mod tests {
     fn exit_limits_use_actual_credit_and_reverse_both_legs() {
         let (o, pos) = fixture();
         let f = fill(&o, &pos, "261216").unwrap();
-        assert_eq!(thresholds(&f, 60, 20, 150).unwrap(), (25, 140));
+        assert_eq!(thresholds(&f, 60, 20, 150).unwrap(), (30, 140));
         assert_eq!(thresholds(&f, 63, 20, 150).unwrap(), (25, 140));
-        for bad in [0, 100, 99] {
+        assert_eq!(thresholds(&f, 99, 20, 150).unwrap(), (5, 140));
+        for bad in [0, 100] {
             assert!(thresholds(&f, bad, 20, 150).is_err());
         }
-        assert_eq!(thresholds(&f, 75, 20, 150).unwrap(), (15, 140));
+        assert_eq!(thresholds(&f, 75, 20, 150).unwrap(), (20, 140));
         assert!(thresholds(&f, 50, 20, 135).is_err());
         let p = Plan {
             take: 50,
@@ -816,6 +826,8 @@ mod tests {
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Rules {
     #[serde(default)]
+    pub(super) nearest: bool,
+    #[serde(default)]
     buffer: i64,
     take: i64,
     multiple: i64,
@@ -830,18 +842,19 @@ impl Rules {
     fn filled_levels(&self, f: &V) -> Result<(i64, i64), String> {
         let n = opened(f);
         let cap = (gross(f) * self.multiple + 50 * n - 1) / (50 * n) * 5;
-        thresholds(f, self.take, self.multiple, self.max_debit(cap)?)
+        thresholds_mode(f, self.take, self.multiple, self.max_debit(cap)?, self.nearest)
     }
     pub(super) fn levels(&self, credit: i64, width: i64) -> Result<(i64, i64), String> {
         if !matches!(self.multiple, 15 | 20 | 30) {
             return Err(CHANGED.into());
         }
         let cap = (credit * self.multiple + 49) / 50 * 5;
-        thresholds(
+        thresholds_mode(
             &json!({"credit":credit,"width":width}),
             self.take,
             self.multiple,
             self.max_debit(cap)?,
+            self.nearest,
         )
     }
 }
@@ -870,12 +883,13 @@ fn matches_entry(f: &V, id: u64, payload: &V) -> bool {
 #[test]
 fn preconfigured_exits_bind_both_legs_and_order() {
     let rules = Rules {
+        nearest: true,
         buffer: 0,
         take: 50,
         multiple: 20,
     };
     assert_eq!(rules.levels(70, 2000).unwrap(), (35, 140));
-    assert_eq!(rules.levels(85, 2000).unwrap(), (40, 170));
+    assert_eq!(rules.levels(85, 2000).unwrap(), (45, 170));
     assert!(rules.levels(5, 2000).is_err());
     let mut f = json!({"id":"102","short":"short","long":"long"});
     let p = json!({"orderLegCollection":[{"instrument":{"symbol":"short"}},{"instrument":{"symbol":"long"}}]});
@@ -948,6 +962,7 @@ mod close_tests {
 #[test]
 fn buffer_survives_restart_and_does_not_move_the_trigger() {
     let old: Rules = serde_json::from_value(json!({"take":50,"multiple":20})).unwrap();
+    assert_eq!(old.levels(85, 2000).unwrap(), (40, 170));
     assert_eq!(old.max_debit(140).unwrap(), 140);
     let rules = Rules { buffer: 15, ..old };
     let restored: Rules = serde_json::from_value(serde_json::to_value(rules).unwrap()).unwrap();

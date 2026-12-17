@@ -149,7 +149,9 @@ pub async fn review_vertical(
         now.timestamp_millis(),
         &now.with_timezone(&New_York).format("%F").to_string(),
     )?;
-    if let Some(rules) = &exits {
+    let mut exits = exits;
+    if let Some(rules) = &mut exits {
+        rules.nearest = true;
         rules.levels(limit as i64, (risk / 100 / quantity + limit) as i64)?;
     }
     let gross_risk = risk;

@@ -3,9 +3,20 @@ function contractCost(value){
   if(!/^\d{1,2}(\.\d{1,2})?$/.test(value))throw Error('Enter estimated cost per contract from 0 to 99.99.');
   return Math.round(Number(value)*100);
 }
+// Account cents. Closest positive nickel below average entry, ties toward a higher debit.
+function captureDebit(gross,qty,take){
+  if(!take||qty<=0||gross<=500*qty)return 0;
+  const step=500*qty;
+  return 500*Math.min(Math.floor((gross-1)/step),Math.max(1,Math.round(gross*(100-take)/(100*step))));
+}
+function quoteIssue(p){
+  if(p.credit<=0)return 'No positive natural credit.';
+  if(p.debit>=p.width)return 'Closing debit '+(p.debit/10000).toFixed(2)+' pts must be below the '+(p.width/10000).toFixed(2)+' pt width. Entry blocked. Refresh or choose another pair.';
+  return '';
+}
 function costPreview(pair,limit,qty,take,fee,extra=0){
   const fees=fee*4*qty+extra;
-  const target=take?Math.floor(limit*(100-take)/50000)*500:0;
+  const target=captureDebit(limit,1,take);
   const slip=((pair.credit+pair.debit)/2-limit)*qty;
   return 'Est. round trip '+dollars(fees)+' · '+(take?'Net at target ':'Net at zero debit ')+
     (take&&target<500?'unavailable':dollars((limit-target)*qty-fees))+
@@ -53,7 +64,7 @@ function ticketRisk({qty,width,limit,fees,trigger,buffer=0,cap,daily,power,trade
   const error=trigger&&(trigger>=width||stopCap>=width||buffer<0||buffer%500)?
     'Keep the stop below spread width. Use $0.05 steps.':
     qty>max?reason+' exceeded. '+(max?'Reduce to '+max+' or fewer spreads.':'Choose a smaller risk or wait.'):'';
-  return {max,error,stopCap,fees:fees*qty,profit:limit*qty,loss:loss*qty,
+  return {max,error,limitedBy:qty>max?reason:null,stopCap,fees:fees*qty,profit:limit*qty,loss:loss*qty,
     net:(limit-fees)*qty,risk:netRisk*qty,ror:100*(limit-fees)/netRisk,
     stop:trigger?(trigger-limit)*qty:null};
 }
@@ -80,4 +91,36 @@ function riskView(field,r){
     ' · Max closing debit '+(r.stopCap/10000).toFixed(2)+' pts per spread at this credit. Limits may not fill.'):'';
   field('Violation').textContent=r?.error||'';
   if(r?.error)throw Error(r.error);
+}
+
+// Entry polling is separate from position monitoring. Only schedule after completion.
+function entryRefresh(field,available,fetch){
+  const toggle=field('Auto'),badge=field('Age');
+  let timer,clock,busy=false,frozen=false,stamp=0;
+  function age(){
+    clearTimeout(clock);
+    const seconds=Math.floor((Date.now()-stamp)/1000);
+    const fresh=stamp&&seconds>=0&&seconds<15;
+    badge.textContent=frozen?'Review paused refresh':!available()?'':!stamp?
+      (toggle.checked?'Waiting for quotes':'Manual refresh'):
+      !fresh?'Stale quotes':(toggle.checked?'● Live':'Manual')+' · Updated '+seconds+'s ago';
+    if(badge.dataset)badge.dataset.fresh=String(Boolean(fresh&&!frozen&&available()&&toggle.checked));
+    if(fresh&&!frozen&&available())clock=setTimeout(age,1000);
+  }
+  function schedule(){
+    clearTimeout(timer);
+    age();
+    if(!busy&&!frozen&&toggle.checked&&available())timer=setTimeout(()=>run(true),5000);
+  }
+  async function run(auto=false){
+    if(busy||frozen||!available()||(auto&&!toggle.checked))return;
+    busy=true;
+    clearTimeout(timer);
+    try{await fetch(auto);}
+    finally{busy=false;schedule();}
+  }
+  toggle.onchange=()=>{schedule();if(toggle.checked)run(true);};
+  return {run,schedule,mark(time=0){stamp=time;age();},
+    freeze(value){if(frozen!==value){frozen=value;schedule();}},
+    reset(){stamp=0;frozen=false;schedule();}};
 }

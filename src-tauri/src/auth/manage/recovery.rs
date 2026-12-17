@@ -737,6 +737,7 @@ mod tests {
             payload.clone(),
             None,
             Some(Rules {
+                nearest: true,
                 buffer: 0,
                 take: 60,
                 multiple: 20,

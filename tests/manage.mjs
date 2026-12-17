@@ -18,7 +18,7 @@ test('exit and cancellation confirmations are separate, reset on edit, and submi
     calls.push([name,args]);return 'Confirmed';
   };
   const window={__TAURI__:{core:{invoke}},loadPortfolio:async()=>{}};
-  runInNewContext(readFileSync('ui/manage.js','utf8'),{el,window,document:{createElement:t=>new Element(t)},Option:Element,setTimeout(){},clearTimeout(){},dollars:String});
+  runInNewContext(readFileSync('ui/costs.js','utf8')+'\n'+readFileSync('ui/manage.js','utf8'),{el,window,document:{createElement:t=>new Element(t)},Option:Element,setTimeout(){},clearTimeout(){},dollars:String});
   const order={id:'1001',legs:'SELL_TO_OPEN 1 XYZ',kind:'LIMIT',status:'WORKING'};
   const fill={short:'short',long:'long',credit:70,width:2000};
   window.manageOrders({management:{cancel:[order],fill},suffix:'1234',positions:[{},{}]});
@@ -55,7 +55,7 @@ test('replace limit is limited to tracked working orders and binds confirmation 
     calls.push({cmd,args});return 'Acknowledged';
   };
   const window={__TAURI__:{core:{invoke}},loadPortfolio:async()=>{}};
-  runInNewContext(readFileSync('ui/manage.js','utf8'),{el,window,document:{createElement:node},clearTimeout(){}});
+  runInNewContext(readFileSync('ui/costs.js','utf8')+'\n'+readFileSync('ui/manage.js','utf8'),{el,window,document:{createElement:node},clearTimeout(){}});
   const order={id:'101',editable:true,status:'WORKING',kind:'NET_CREDIT',price:'0.7',legs:'mock'};
   const data={suffix:'1234',complete:true,positions:[],management:{tracked:'99',cancel:[order]}};
   window.manageOrders(data);
@@ -79,7 +79,7 @@ test('startup requests recovery once and does not send a broker write',async()=>
     calls.push(name);
     if(name==='monitor_status')return {message:'Restored',armed:true,key:'plan'};
   }}}};
-  runInNewContext(readFileSync('ui/manage.js','utf8'),{el,window,document:{addEventListener(){}},clearTimeout(){},setTimeout(){}});
+  runInNewContext(readFileSync('ui/costs.js','utf8')+'\n'+readFileSync('ui/manage.js','utf8'),{el,window,document:{addEventListener(){}},clearTimeout(){},setTimeout(){}});
   await new Promise(setImmediate);
   assert.deepEqual(calls,['restore_orders','monitor_status']);
   assert.equal(el('exitState').textContent,'Restored');

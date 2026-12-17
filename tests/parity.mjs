@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const ctx={};
-runInNewContext(['book','simulated'].map(name=>readFileSync('ui/'+name+'.js','utf8')).join('\n'),ctx);
+runInNewContext(['book','costs','simulated'].map(name=>readFileSync('ui/'+name+'.js','utf8')).join('\n'),ctx);
 const {shadowTick:tick,paperClose:close,shadowLevels:levels,paperCosts:fees,paperTotals:totals,settlePaper:settle}=ctx;
 const order=()=>({phase:'Working',short:'S',long:'L',width:200000,filled:0,closed:0,paid:0,slip:0,
  gross:0,fee:65,qty:3,batch:3,take:50,stop:2,mid:7500,limit:6500,st:0,lt:0,cap:600000});

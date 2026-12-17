@@ -5,7 +5,11 @@
   const note=text=>field('Summary').textContent=text;
   const send=field('Send'), review=field('Review'), confirm=field('Confirm'), input=field('Text');
   let suffix,chain,version=0,timer,approved,sending=false;
+  let locked=false;
+  const refresh=entryRefresh(field,()=>!!suffix&&!sending&&!el('portfolio').hidden&&el('liveTicket').open,fetchEntry);
   function invalidate(){
+    refresh.mark();field('Quote').disabled=false;
+    window.spreadVisual?.(field);
     version++;
     clearTimeout(timer);
     approved=null;
@@ -27,11 +31,11 @@
     field('Stop').value='20';
     field('StopRow').hidden=true;
     chain=null;
-    el('liveTicket').open=false;
+    el('liveTicket').open=false;locked=false;refresh.reset();
     field('Stamp').textContent='';
     field('Strike').value=field('Price').value=field('Delta').value='';
   };
-  window.invalidateReview=invalidate;
+  window.invalidateReview=()=>{invalidate();refresh.freeze(false);};
   function count(){
     const n=Number(field('Qty').value);
     if(!Number.isInteger(n)||n<1||n>30)throw Error('Choose 1–30 spreads.');
@@ -41,16 +45,20 @@
     const side=field('Side').value, width=Number(field('Width').value);
     if(!chain||!Number.isSafeInteger(width)||width<=0)throw Error('Choose a width and fetch quotes.');
     const now=Date.now(),target=Number(field('Delta').value);
-    if(target){
+    if(target&&!locked){
       const matched=matchDelta(chain,side,width,target,now,field('Pricing').value);
       if(!matched)throw Error('No fresh delta match. Fetch quotes or choose a strike.');
       if(field('Strike').value&&Number(field('Strike').value)!==matched.strike)setEntryMode(field);
-      field('Strike').value=matched.strike;
+      field('Strike').value=matched.strike;locked=true;
     }
     const strike=Number(field('Strike').value);
     const {short,long}=ticketLegs(chain,side,strike,width,now);
     const pair=paperPair(chain,short,long,now);
-    if(pair.credit<=0)throw Error('No positive natural credit.');
+    refresh.mark(Math.min(pair.shortTime,pair.longTime));
+    if(quoteIssue(pair)){
+      window.spreadVisual?.(field,chain,pair,count(),pair.credit,true);
+      throw Error(quoteIssue(pair));
+    }
     return {short,long,pair};
   }
   function preview(){
@@ -61,14 +69,15 @@
       const qty=count();
       note('Sell '+qty+' '+short+'  ·  Buy '+qty+' '+long+'\nNatural '+(pair.credit/10000).toFixed(2)+'  ·  Mid '+((pair.credit+pair.debit)/20000).toFixed(3)+' pts');
       const limit=entryCredit(field,pair);
+      window.spreadVisual?.(field,chain,pair,qty,limit,false);
       const profit=limit*qty,risk=pair.width*qty-profit;
       field('Money').textContent='Total credit at limit '+dollars(profit)+' before fees · Max loss '+dollars(risk)+' · Max ROC '+(100*profit/risk).toFixed(2)+'% · Limit may not fill.';
       const pct=Number(field('Take').value);
       const credit=limit/100;
-      const target=Math.floor(credit*(100-pct)/500)*5;
+      const target=captureDebit(limit,1,pct)/100;
       if(pct&&credit>0)field('Money').textContent+=target>=5?
         ' · At limit, close ≤ '+(target/100).toFixed(2)+' pts ('+((credit-target)*100/credit).toFixed(1)+'% captured)':
-        ' · Target below 0.05. Lower the percentage or use manual exits.';
+        ' · No profitable 0.05 buyback fits. Use manual exits or change the credit.';
       if(profit>0&&risk>0)
         field('Costs').textContent=costPreview(pair,credit*100,qty,pct,contractCost(field('Fee').value));
       if(!window.ticketBudget)throw Error('Check account balances, open positions and saved daily limits.');
@@ -80,25 +89,32 @@
     }catch(e){if(chain)field('Violation').textContent=e.message;note(e.message.replace('Paper fills require','Use'));}
   }
   for(const key of ['Side','Width','Delta','Strike','Pricing','Price','Cap','Qty','Take','Stop','Fee','Execution','Buffer'])field(key).oninput=()=>{
+    refresh.freeze(false);
+    if(['Side','Width','Delta','Strike'].includes(key))locked=false;
     if(key==='Strike')field('Delta').value='';
     if(['Pricing','Side','Width','Delta','Strike'].includes(key))setEntryMode(field);
     field('StopRow').hidden=!Number(field('Take').value);
     preview();
   };
-  el('liveTicket').ontoggle=()=>{if(!el('liveTicket').open)invalidate();};
-  field('Quote').onclick=async()=>{
-    invalidate();
+  el('liveTicket').ontoggle=()=>{
+    if(!el('liveTicket').open){invalidate();chain=null;refresh.reset();}
+    else refresh.schedule();
+  };
+  field('Quote').onclick=()=>refresh.run();
+  async function fetchEntry(auto){
+    if(!auto){
+      invalidate();chain=null;
+      field('Stamp').textContent='';
+      note('Fetching SPXW quotes…');
+    }
     const v=version;
-    chain=null;
-    field('Stamp').textContent='';
-    note('Fetching SPXW quotes…');
     try{
       const data=await invoke('schwab_snapshot');
-      if(v!==version)return;
+      if(v!==version||(auto&&!field('Auto').checked))return;
       chain=data;
       field('Stamp').textContent='Snapshot '+new Date(data.received).toLocaleTimeString();
       preview();
-    }catch{if(v===version)note('Quotes unavailable. Retry fetch.');}
+    }catch{if(v===version&&(!auto||field('Auto').checked)){invalidate();chain=null;field('Stamp').textContent='';note('Quotes unavailable. Retry fetch.');}}
   };
   review.onclick=async()=>{
     if(review.disabled||sending)return;
@@ -119,6 +135,7 @@
       args={short,long,suffix,quantity:count(),limit,cap:amount('Cap'),fee:contractCost(field('Fee').value),exits};
     }catch(e){note(e.message);return;}
     const snapshot=field('EstimateNote').textContent;
+    refresh.freeze(true);field('Quote').disabled=true;
     version++;clearTimeout(timer);approved=null;input.value='';send.disabled=confirm.hidden=review.disabled=true;
     field('Price').value=(args.limit/100).toFixed(2);
     const v=version;
@@ -129,16 +146,16 @@
       if(r.expires<=Date.now())throw 'Refresh expired quotes.';
       const summary='Schwab •••• '+r.suffix+' · DAY · Net credit '+r.price+' pts\nSell to open '+args.quantity+' '+r.short+'\nBuy to open '+args.quantity+' '+r.long+
         '\nAt limit before fees · Max profit '+dollars(args.limit*100*args.quantity)+' · Max loss '+dollars(r.risk);
-      const plan=args.exits?'\nLocal after fill · Capture '+args.exits.take+'% · Stop '+args.exits.multiple/10+'× actual credit (rounded up to nickel) + '+(args.exits.buffer/100).toFixed(2)+' pts to the limit. Target rounds down. Requires fresh quotes. Limit may not fill.':'\nManual exits';
+      const plan=args.exits?'\nLocal after fill · Capture '+args.exits.take+'% · Stop '+args.exits.multiple/10+'× actual credit (rounded up to nickel) + '+(args.exits.buffer/100).toFixed(2)+' pts to the limit. Target uses nearest valid 0.05 based on fill. At limit '+(captureDebit(args.limit*100,1,args.exits.take)/10000).toFixed(2)+' pts ('+(100-captureDebit(args.limit*100,1,args.exits.take)/args.limit).toFixed(1)+'% captured). Requires fresh quotes. Limit may not fill.':'\nManual exits';
       note(summary+'\n'+snapshot+(costs?'\n'+costs:'')+plan+(args.quantity>1?'\nPartial entry · Cancel the remainder and wait for confirmation before exits can arm.':'')+'\nQuotes valid until '+new Date(r.expires).toLocaleTimeString()+(r.reason?'\nBlocked · '+r.reason:''));
-      if(r.reason){field('Violation').textContent=r.reason;return;}
+      if(r.reason){field('Violation').textContent=r.reason;field('Quote').disabled=false;refresh.freeze(false);return;}
       approved=r;
       confirm.hidden=false;
       field('Prompt').textContent='Type SEND '+suffix+(args.exits?' to authorize the real entry and automatic closing limit.':' to confirm this real entry with manual exits.');
-      timer=setTimeout(()=>{invalidate();note('Review expired. Fetch fresh quotes.');},r.expires-Date.now());
-    }catch(e){if(v===version)note(typeof e==='string'?e:'Review unavailable.');}
+      timer=setTimeout(()=>{invalidate();refresh.freeze(false);note('Review expired. Fetch fresh quotes.');},r.expires-Date.now());
+    }catch(e){if(v===version){field('Quote').disabled=false;refresh.freeze(false);note(typeof e==='string'?e:'Review unavailable.');}}
   };
-  field('Cancel').onclick=preview;
+  field('Cancel').onclick=()=>{refresh.freeze(false);preview();};
   input.oninput=()=>{send.disabled=!approved||input.value!=='SEND '+suffix||Date.now()>=approved.expires;};
   send.onclick=async()=>{
     if(el('portfolio').hidden||sending||!approved||send.disabled||input.value!=='SEND '+suffix||Date.now()>=approved.expires)return;

@@ -28,7 +28,7 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
   runInNewContext([read('costs'),read('book'),read('paper').split('(() => {')[0],read('ticket')].join('\n'),
     {el,window,dollars:String,setTimeout(){},clearTimeout(){}});
   async function start(){
-    window.resetTicket('1234');window.ticketBudget={power:500000,daily:500000,trades:5};
+    window.resetTicket('1234');el('liveTicket').open=true;window.ticketBudget={power:500000,daily:500000,trades:5};
     Object.assign(el('ltSide'),{value:side});
     el('ltFee').value='0.65';el('ltWidth').value='20';el('ltCap').value=side==='P'?'2000':'4000';el('ltDelta').value='10';
     await el('ltQuote').onclick();

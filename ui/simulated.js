@@ -3,9 +3,24 @@
 // Amounts in account cents, one SPXW vertical is one short and one long contract.
 function shadowLevels(o){
   return {
-    target:Math.floor(o.gross*(100-o.take)/(50000*o.filled))*500,
+    target:o.legacyTarget?Math.floor(o.gross*(100-o.take)/(50000*o.filled))*500:captureDebit(o.gross,o.filled,o.take),
     stop:Math.ceil(o.gross*o.stop/(500*o.filled))*500
   };
+}
+
+function paperExitIssue(o){
+  if(!o.take)return '';
+  const {target,stop}=shadowLevels({...o,gross:o.limit,filled:1});
+  const pts=n=>(n/10000).toFixed(2);
+  const cap=o.stopCap??(stop+(o.buffer??0));
+  if(stop>=o.width)
+    return o.stop+'× '+pts(o.limit)+' credit gives a '+pts(stop)+' pt stop after rounding. It must be below the '+pts(o.width)+' pt width. Lower the stop multiple or change the spread.';
+  if(o.stopCap!=null&&(cap%500||cap<stop||cap>=o.width))
+    return 'Fixed stop limit '+pts(cap)+' must be at least '+pts(stop)+' and below '+pts(o.width)+' pts in 0.05 steps. Clear the override to use the trigger.';
+  if(!o.marketStop&&cap>=o.width)
+    return 'Stop '+pts(stop)+' plus buffer '+pts(o.buffer)+' gives '+pts(cap)+' pts. Reduce the buffer to stay below the '+pts(o.width)+' pt width.';
+  if(target<500)return 'No positive capture fits this credit. Minimum buyback is 0.05 pts. Capture 0 disables both automatic exits.';
+  return '';
 }
 
 function paperCosts(o,qty,closing,buyPrice){
@@ -71,6 +86,7 @@ function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
     p.shortId!==o.short||p.longId!==o.long||p.width!==o.width||
     !(p.debit>0&&p.debit<o.width&&p.credit<=p.debit))return;
   o.st=p.shortTime;o.lt=p.longTime;
+  const entryTick=o.phase==='Working';
   const closing=o.phase==='Closing';
   if(closing||o.phase==='Working'){
     const size=closing?p.closeSize:p.entrySize;
@@ -103,7 +119,9 @@ function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
     if(target<500||cap<stop||cap>=o.width){o.take=0;o.reason='Exit limits incompatible with fills · manual only';return;}
     if(p.debit<=target||p.debit>=stop){
       const profit=p.debit<=target;
+
       paperClose(o,o.filled-o.closed,profit?target:o.marketStop&&!o.parity?null:cap,p,now,profit?'Target':'Stop');
+      o.exitEvent={kind:o.reason,time:now,level:profit?target:stop,debit:p.debit,atEntry:entryTick};
     }
   }
 }

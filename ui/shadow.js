@@ -10,14 +10,67 @@ function shadowSession(day,now){
   let lastGood='',lastRequest='';
   function alarm(message=''){
     field('Alert').hidden=!message;
-    field('Alert').textContent=message?'Paper · '+message+(lastGood?' · Last good check '+lastGood:'')+lastRequest:'';
+    field('Alert').textContent=message?'Paper · '+message+(lastGood&&!message.startsWith('Exit not fully filled')?' · Last good check '+lastGood:'')+(message.startsWith('Exit not fully filled')?'':lastRequest):'';
   }
   const key='thinkandwin.shadow.v1',pts=v=>(v/10000).toFixed(4).replace(/00$/,'');
   const status=v=>field('Status').textContent=v;
   let book,raw,chain,draft,poll,expiry,version=0,visible=false;
   const parity=()=>field('Parity').value!=='flex';
+  let locked=false;
+  const refresh=entryRefresh(field,()=>visible&&book&&!book.order,auto=>fetchQuotes(false,auto));
   const active=()=>['Working','Open','Closing'].includes(book?.order?.phase);
   const settings=['Cap','Execution','Buffer','Parity','DayLoss','DayTrades','Funds','Fee','Batch','Delay','Impact','Exchange','Regulatory','SaleFee','Waive'];
+  const defaultsKey='thinkandwin.paper.defaults.v1';
+  const preferences=[...settings,'Side','Width','Delta','Qty','Kind','Pricing','Take','Stop'];
+  const message=text=>field('DefaultsNote').textContent=text;
+  function syncBudget(){
+    const linked=field('LinkBudget').checked;
+    field('LinkRow').hidden=!parity();
+    field('LossRow').hidden=!parity()||linked;
+    if(linked&&!book.order&&parity())field('DayLoss').value=field('Cap').value;
+    field('BudgetHint').hidden=!parity();
+    field('BudgetHint').textContent=linked?
+      'Daily budget matches the per-trade cap. Today’s net losses reduce the amount left.':
+      'Each order must fit both the per-trade cap and the remaining daily budget.';
+  }
+  function restoreDefaults(){
+    try{
+      const text=localStorage.getItem(defaultsKey);
+      if(!text){
+        if(!field('DayLoss').value&&field('LinkBudget').defaultChecked)field('LinkBudget').checked=true;
+        else if(field('DayLoss').value)field('LinkBudget').checked=false;
+        return;
+      }
+      const saved=JSON.parse(text);
+      if(!saved.values||typeof saved.linked!=='boolean'||typeof saved.auto!=='boolean'||
+        !preferences.every(k=>typeof saved.values[k]==='string'))throw Error();
+      for(const k of preferences)field(k).value=saved.values[k];
+      field('Auto').checked=saved.auto;
+      field('LinkBudget').checked=saved.linked;
+      field('Strike').value=field('StopCap').value='';
+      setEntryMode(field);
+      message('Paper defaults loaded.');
+    }catch{message('Could not load Paper defaults. Check settings before entry.');}
+  }
+  field('SaveDefaults').onclick=()=>{
+    if(!visible||!book||book.order)return;
+    syncBudget();
+    try{
+      if(rate('Cap',100,10000000000)<=0||parity()&&
+         (rate('DayLoss',100,10000000000)<=0||rate('DayTrades',1,10000)<=0))
+        throw Error();
+      for(const k of preferences){
+        const input=field(k);
+        if(input.checkValidity&&!input.checkValidity()||input.value===''&&!['Delta','Funds'].includes(k)&&
+           !(input.closest?.('[hidden]')))throw Error();
+      }
+    }catch{message('Check the risk limits, entries per day and ticket fields before saving.');return;}
+    try{
+      const values=Object.fromEntries(preferences.map(k=>[k,field(k).value]));
+      localStorage.setItem(defaultsKey,JSON.stringify({values,linked:!!field('LinkBudget').checked,auto:!!field('Auto').checked}));
+      message('Paper defaults saved on this device. Manual strikes and prices are excluded.');
+    }catch{message('Could not save Paper defaults on this device.');}
+  };
   const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(new Date(Date.now()));
   function rate(name,scale=1,max=1000000){
     const n=number(name)*scale;
@@ -44,6 +97,76 @@ function shadowSession(day,now){
     return {...p,shortAsk:Math.round(short.ask*100)*100,
       entrySize:isFinite(entry)?entry:null,closeSize:isFinite(close)?close:null};
   }
+  function triggerText(o){
+    const event=o.exitEvent;
+    if(!event)return '';
+    const time=new Date(event.time).toLocaleTimeString('en-US',{timeZone:'America/New_York'});
+    return event.kind+' triggered '+(event.atEntry?'on final entry fill':'at '+time+' ET')+
+      ' · Debit '+pts(event.debit)+(event.kind==='Stop'?' ≥ ':' ≤ ')+pts(event.level)+
+      (event.atEntry?' · '+time+' ET':'');
+  }
+  function positionCard(o,p,t){
+    const box=field('Position');
+    box.hidden=!o;
+    field('Summary').hidden=!!o;
+    field('Intro').hidden=!!o;
+    if(!o||!box.replaceChildren)return;
+    const open=o.filled-o.closed,avg=o.filled?o.gross/o.filled:0;
+    const put=o.short[12]==='P',strike=id=>Number(id.slice(13))/1000;
+    const add=(parent,tag,text,cls='')=>{
+      const node=document.createElement(tag);
+      node.className=cls;node.textContent=text;parent.append(node);return node;
+    };
+    const expanded=box.querySelector('details')?.open;
+    box.replaceChildren();
+    const heading=add(box,'div','','posHeading');
+    add(heading,'strong','SPXW · '+(put?'Bull put ':'Bear call ')+strike(o.short)+' / '+strike(o.long));
+    add(heading,'span',o.phase+' · '+open+' open · '+o.closed+' closed','posState');
+    const closing=o.phase==='Closing',working=o.phase==='Working';
+    if(closing||working){
+      const filled=closing?o.closed-(o.closeStart??0):o.filled;
+      const total=closing?(o.closeTo??o.filled)-(o.closeStart??0):o.qty;
+      const label=closing?(o.reason||'Exit')+' · '+(o.closeMarket?'Market':'Debit limit '+pts(o.maxDebit)):
+        'Entry · '+(o.market?'Market':'Minimum credit '+pts(o.limit));
+      add(box,'div',label+' · '+filled+' of '+total+' filled · '+(total-filled)+' remaining','posOrder');
+      const bar=add(box,'progress','');
+      bar.max=total;bar.value=filled;bar.setAttribute('aria-label',closing?'Exit fills':'Entry fills');
+    }
+    if(today()>o.date&&(closing||working))add(box,'div','DAY expired · No further fills','posWarning');
+    if(o.exitEvent)add(box,'div',triggerText(o),o.exitEvent.kind==='Stop'?'posWarning':'posState');
+    else if(closing&&['Stop','Target'].includes(o.reason))add(box,'div','Original trigger quote unavailable for this earlier order.');
+    if(!closing&&o.reason)add(box,'div',o.reason);
+    if(working)add(box,'div','Automatic exits wait for entry completion or cancellation of the remainder.');
+    if(o.filled){
+      const grid=add(box,'div','','posGrid');
+      const metric=(title,value,sign=0)=>{
+        const cell=add(grid,'div','');
+        add(cell,'small',title);
+        add(cell,'strong',value,sign<0?'posLoss':sign>0?'posGain':'');
+      };
+      const money=n=>n==null?'—':dollars(n);
+      metric('Trade net P&L',money(t.net),t.net);
+      metric('Realized net',money(t.realizedNet),t.realizedNet);
+      metric('Open after entry fees',open?money(t.unrealizedNet):'—',t.unrealizedNet);
+      metric('Premium captured',open&&p&&avg?((1-p.debit/avg)*100).toFixed(1)+'%':'—',t.unrealized);
+      metric('Avg entry credit',pts(avg));
+      metric('Current closing debit',open&&p?pts(p.debit):'—');
+      metric('Avg exit fill',o.closed?pts(o.paid/o.closed):'—');
+      metric('Fees incurred',money(t.fees));
+      if(o.phase==='Open'&&o.take){
+        const {target,stop}=shadowLevels(o);
+        add(box,'div','Target ≤ '+pts(target)+' ('+(100*(1-target/avg)).toFixed(1)+'%) · Stop ≥ '+pts(stop)+
+          ' · '+(o.marketStop?'Market exit':'Stop limit '+pts(o.stopCap??(stop+(o.buffer??0)))),'posOrder');
+      }else if(o.phase==='Open'&&!o.take)add(box,'div','Manual exits only','posWarning');
+      if(open)add(box,'small',p?'Open P&L uses the current closing debit and excludes future exit fees.':'Waiting for fresh quotes on both legs.');
+    }
+    const details=add(box,'details','');
+    add(details,'summary','Contracts and execution details');
+    add(details,'div',o.date+' · Sell '+o.short+' · Buy '+o.long);
+    add(details,'div',o.filled+' of '+o.qty+' entered · '+(o.market?'Market':'Min credit '+pts(o.limit))+' · '+(o.liquidity||'Awaiting fill'));
+    add(details,'div','Remaining basis '+dollars(t.basis)+' · Slippage '+dollars(o.slip)+' · Realized gross '+dollars(t.realized));
+    details.open=!!expanded;
+  }
   function describe(o,p){
     const n=o.filled-o.closed,avg=o.filled?o.gross/o.filled:0;
     const t=paperTotals(o,p?.debit);
@@ -64,19 +187,21 @@ function shadowSession(day,now){
       if(o.phase==='Working')lines.push('Exits paused until entry completes or remainder is canceled.');
       if(o.phase==='Open'&&o.take){
         const {target,stop}=shadowLevels(o);
-        lines.push('Target ≤ '+pts(target)+' · Stop ≥ '+pts(stop)+' · Max debit '+(o.marketStop?'Market · uncapped':pts(o.stopCap??(stop+(o.buffer??0)))));
+        lines.push('Target ≤ '+pts(target)+' ('+(100*(1-target*o.filled/o.gross)).toFixed(1)+'% captured) · Stop ≥ '+pts(stop)+' · Max debit '+(o.marketStop?'Market · uncapped':pts(o.stopCap??(stop+(o.buffer??0)))));
       }
     }
     if(today()>o.date&&['Working','Closing'].includes(o.phase))
       lines.push('DAY remainder expired · no further fills');
     if(o.reason)lines.push(o.reason+(o.phase==='Closing'?(o.closeMarket?' · Market':' · Limit '+pts(o.maxDebit)):''));
+    if(o.exitEvent)lines.push(triggerText(o));
     return lines.join('\n');
   }
   function render(p){
     clearTimeout(expiry);
     const o=book.order;
+    if(field("Auto").parentElement)field("Auto").parentElement.hidden=!!o;
     if(!active()){alarm();lastGood=lastRequest='';}
-    if(!draft&&field('Price').readOnly)field('Price').value='';
+    if(!draft&&!p&&field('Price').readOnly)field('Price').value='';
     field('Ticket').hidden=field('Review').hidden=!!o;
     field('Submit').hidden=!draft||!!o;
     const expired=!!o&&today()>o.date,open=o?o.filled-o.closed:0;
@@ -95,7 +220,7 @@ function shadowSession(day,now){
     }
     field('Settlement').hidden=!(expired&&open);
     field('Reset').hidden=!o||!!open||(!expired&&!['Closed','Canceled'].includes(o.phase));
-    field('LossRow').hidden=field('TradesRow').hidden=!parity();
+    field('TradesRow').hidden=!parity();syncBudget();
     field('Kind').disabled=parity();
     if(parity()&&field('Execution').value==='Market')field('Execution').value='Limit';
     field('ExecutionRow').hidden=!number('Take');
@@ -113,31 +238,35 @@ function shadowSession(day,now){
     field('Equity').textContent=cash==null||t?.net===null?'—':dollars(cash+(t?.net??0));
     field('Power').textContent=cash==null?'—':dollars(cash+(t?t.realized-t.fees-t.reserve:0));
     field('Net').textContent=dollars((book.net??0)+(t?.realizedNet??0));
-    field('Summary').textContent=o?describe(o,p):draft?.summary||'';
+    positionCard(o,p,t);
+    field('EntryWarning').hidden=!!o||!draft?.warning;
+    field('EntryWarning').textContent=o?'':draft?.warning||'';
+    field('Summary').textContent=o?'':draft?.summary||'';
     field('History').textContent=book.history.join('\n\n')||'No archived simulations.';
-    if(p)expiry=setTimeout(()=>{draft=null;riskView(field,null);render();status('Quotes expired.');if(active())alarm('Checks suspended · Stale quotes.');},Math.max(0,Math.min(p.shortTime,p.longTime)+(active()?5000:15000)-Date.now()));
+    if(p)expiry=setTimeout(()=>{window.spreadVisual?.(field);draft=null;riskView(field,null);render();status('Quotes expired.');if(active())alarm('Checks suspended · Stale quotes.');},Math.max(0,Math.min(p.shortTime,p.longTime)+(active()?5000:15000)-Date.now()));
   }
   function run(action){
     if(!visible||!book)return;
     try{action();}catch(e){draft=null;if(book)render();if(!book?.order)field('Violation').textContent=e.message;status(e.message||'Paper unavailable.');}
   }
-  async function fetchQuotes(background=false){
+  async function fetchQuotes(background=false,auto=false){
     if(!book||(!visible&&!(background===true&&active())))return;
     if(book.order&&today()>book.order.date){
       render();if(active())alarm('Session ended · Checks stopped.');status('DAY expired. Settle remaining spreads or archive flat orders.');return;
     }
-    clearTimeout(poll);riskView(field,null);
+    clearTimeout(poll);if(!auto)riskView(field,null);
     const token=++version;
+    let received=false;
     const started=Date.now();
     const slow=active()?setTimeout(()=>{
       if(token===version&&active())alarm('Quote check overdue · Verify the position.');
     },4000):null;
-    chain=draft=null;render();if(!active())status('Fetching quotes…');
+    if(!auto&&!active()){refresh.mark();window.spreadVisual?.(field);chain=draft=null;render();status('Fetching quotes…');}
     try{
       const data=book.order?await window.__TAURI__.core.invoke('monitor_pair',{short:book.order.short,long:book.order.long}):
         await window.__TAURI__.core.invoke('schwab_snapshot');
-      if(token!==version||(!visible&&!active()))return;
-      chain=data;
+      if(token!==version||(!visible&&!active())||(auto&&!field('Auto').checked))return;
+      received=true;chain=data;refresh.mark();
       status('Received '+new Date().toLocaleTimeString());
       if(book.order){
         const o={...book.order},p=pair(o);
@@ -145,9 +274,12 @@ function shadowSession(day,now){
         lastGood=new Date(Date.now()).toLocaleTimeString();
         lastRequest=' · Quote request '+(data.requestMs??(Date.now()-started))+' ms';
         status('Local · Oldest quote '+((Date.now()-Math.min(p.shortTime,p.longTime))/1000).toFixed(1)+'s at check · Last good check '+lastGood+lastRequest);
-        alarm(o.phase==='Closing'?'Exit not fully filled · '+o.closed+' of '+o.closeTo+' closed.':'');
+        alarm(o.phase==='Closing'?'Exit not fully filled · '+(o.closeTo-o.closed)+' remaining.':'');
       }else review();
-    }catch(e){if(token===version){render();
+    }catch(e){if(token===version&&(!auto||field('Auto').checked)){
+      if(active())chain=null;
+      if(auto&&!received){chain=draft=null;refresh.mark();window.spreadVisual?.(field);riskView(field,null);}
+      render();
       if(active()){
         lastRequest=' · Failed check '+(Date.now()-started)+' ms';
         alarm('Checks suspended · '+(chain?e.message:'Feed unavailable or quotes stale.')+' Retrying.'+(book.order.phase==='Closing'?' Exit unconfirmed.':''));
@@ -156,77 +288,108 @@ function shadowSession(day,now){
     finally{clearTimeout(slow);if(token===version&&active()&&today()===book.order.date)poll=setTimeout(()=>fetchQuotes(true),2000);}
   }
   function review(){
-    draft=null;riskView(field,null);render();
+    window.spreadVisual?.(field);draft=null;riskView(field,null);render();
     if(book.order||!chain)throw Error('Fetch quotes first.');
     const side=field('Side').value,w=number('Width'),qty=number('Qty'),batch=number('Batch'),take=number('Take'),stop=number('Stop');
     if(![w,qty,batch,take].every(Number.isSafeInteger)||w<1||qty<1||qty>30||batch<1||batch>30||take<0||take>99||![1.5,2,3].includes(stop))throw Error('Check quantity, batch size and exit settings.');
-    if(number('Delta')){
+    if(number('Delta')&&!locked){
       const target=number('Delta');
       const mode=field('Kind').value==='Market'?null:field('Pricing').value;
       const strike=matchDelta(chain,side,w,target,Date.now(),mode)?.strike??'';
       if(!strike){
         field('Strike').value='';
-        setEntryMode(field);
+        if(field('Price').readOnly)setEntryMode(field);
         throw Error('Quotes received. No fresh '+w+'-point pair within 3 delta points of '+target+' has usable credit and closing quotes. Refresh or choose a strike manually.');
       }
       if(field('Strike').value&&Number(field('Strike').value)!==strike)setEntryMode(field);
-      field('Strike').value=strike;
+      field('Strike').value=strike;locked=true;
     }
     const k=number('Strike'),date=chain.date;
     const {short,long}=ticketLegs(chain,side,k,w,Date.now());
     const p=pair({date,short,long}),fee=contractCost(field('Fee').value);
+    refresh.mark(Math.min(p.shortTime,p.longTime));
     const market=field('Kind').value==='Market';
     const impact=rate('Impact',100,10000)*100;
-    if(p.credit<=0||p.debit>=p.width)
-      throw Error('Quotes received for '+k+' / '+(k+(side==='P'?-w:w))+'. Natural credit '+pts(p.credit)+' pts, closing debit '+pts(p.debit)+' pts. Refresh or choose another pair.');
+    if(quoteIssue(p)){
+      window.spreadVisual?.(field,chain,p,qty,p.credit,true);
+      throw Error(quoteIssue(p));
+    }
     const limit=market?p.credit-impact:entryCredit(field,p);
+    window.spreadVisual?.(field,chain,p,qty,limit,false);
     const exit=stopOptions(field,!parity());
     const stopCap=!field('StopCapRow').hidden&&field('StopCap').value?rate('StopCap',100)*100:null;
     if(limit<=0||limit>=p.width)throw Error('No executable credit available.');
     const risk=(p.width-limit)*qty;
-    const {target,stop:trigger}=shadowLevels({gross:limit,filled:1,take,stop});
-    if(take&&(target<500||trigger>=p.width||stopCap!==null&&(stopCap%500||stopCap<trigger||stopCap>=p.width)))throw Error('Exit levels must fit inside the spread. Adjust capture or select manual.');
-
-    const order={short,long,date,market,...exit,parity:parity(),
+    const {stop:trigger}=shadowLevels({gross:limit,filled:1,take,stop});
+    const order={nearest:true,short,long,date,market,...exit,parity:parity(),
       dayLoss:parity()?rate('DayLoss',100,10000000000):0,dayTrades:parity()?rate('DayTrades',1,10000):0,impact,stopCap,delay:rate('Delay',1,60000),
       exchange:rate('Exchange',1e6,99000000),regulatory:rate('Regulatory',1e6,99000000),
       saleFee:rate('SaleFee',1e6,99000000),waive:field('Waive').value!=='Off',cap:rate('Cap',100,10000000000),qty,batch,take,stop,fee,limit,width:p.width,mid:(p.credit+p.debit)/2,st:p.shortTime,lt:p.longTime,
       filled:0,closed:0,gross:0,paid:0,slip:0,phase:'Working'};
     order.feeReserve=2*paperCosts(order,1,false);
     const day=book.day?.date===date?book.day:{trades:0,pnl:0};
-    riskView(field,ticketRisk({...order,fees:order.feeReserve,trigger:take?trigger:0,
+    const preview=ticketRisk({...order,fees:order.feeReserve,trigger:take?trigger:0,
       buffer:stopCap===null?exit.buffer:stopCap-trigger,
       power:funds()+(book.net??0),daily:order.parity?order.dayLoss+Math.min(0,day.pnl):order.cap,
-      trades:order.parity?order.dayTrades-day.trades:30}));
+      trades:order.parity?order.dayTrades-day.trades:30});
+    if(order.parity){
+      const required=dollars(preview.risk);
+      const remaining=order.dayLoss+Math.min(0,day.pnl);
+      if(!order.dayLoss)
+        preview.error='Set Paper daily loss budget under Risk Settings. This order requires '+required+' including fees. The per-trade cap is separate.';
+      else if(!order.dayTrades)
+        preview.error='Set Paper entries per day under Risk Settings.';
+      else if(preview.limitedBy==='Daily budget')
+        preview.error='Paper daily loss budget · '+dollars(Math.max(0,remaining))+' remaining of '+dollars(order.dayLoss)+
+          '. This order requires '+required+' including fees ('+dollars(preview.risk/qty)+' per spread). Per-trade cap '+dollars(order.cap)+'.';
+    }
+    const issue=paperExitIssue(order);
+    if(issue){
+      render(p);
+      const invalidStop=take&&(trigger>=p.width||(!exit.marketStop&&preview.stopCap>=p.width)||stopCap!==null&&(stopCap%500||stopCap<trigger));
+      riskView(field,{...preview,error:'',stop:invalidStop?null:preview.stop});
+      if(invalidStop)field('EstimateNote').textContent='Stop settings invalid. No order created.';
+      field('Violation').textContent=issue;
+      status('Quotes received for '+k+' / '+(k+(side==='P'?-w:w))+'. Entry blocked.');
+      return;
+    }
+    riskView(field,preview);
     paperEntryGuard(order,book.day);
     const extra=paperCosts(order,qty,false)-2*fee*qty;
     if((market?p.width*qty:risk)+paperCosts(order,qty,false)>funds()+(book.net??0))
       throw Error('Insufficient simulated buying power.');
-    draft={order,summary:qty+' × '+short+' / '+long+(market?' · Market estimate '+pts(limit)+' · Estimated credit ':' · Limit '+pts(limit)+' · Total credit at limit ')+dollars(limit*qty)+' before fees'+' · Natural '+pts(p.credit)+' · Mid '+pts(order.mid)+
+    const warning=take&&p.debit>=trigger?
+      'Immediate stop possible · Closing debit '+pts(p.debit)+' is at or above the '+pts(trigger)+
+      ' stop at this credit. Paper checks the actual stop on the final entry fill.':'';
+    draft={order,warning,summary:qty+' × '+short+' / '+long+(market?' · Market estimate '+pts(limit)+' · Estimated credit ':' · Limit '+pts(limit)+' · Total credit at limit ')+dollars(limit*qty)+' before fees'+' · Natural '+pts(p.credit)+' · Mid '+pts(order.mid)+
+      (take?' · Target ≤ '+pts(captureDebit(limit,1,take))+' pts ('+(100*(1-captureDebit(limit,1,take)/limit)).toFixed(1)+'% captured)':'')+
       '\nMax loss before fees '+dollars(risk)+' · '+costPreview(p,limit,qty,take,fee,extra*2)+(market?' · Market estimate only. Final fill may differ.':'')};
     render(p);
   }
   field('Pricing').value='Mid';setEntryMode(field);
   field('Ticket').oninput=e=>{
     if(!visible||!book)return;
+    message('');
+    if(['Side','Width','Delta','Strike'].some(k=>field(k)===e.target))locked=false;
     if(e.target===field('Strike'))field('Delta').value='';
     if(['Pricing','Side','Width','Delta','Strike'].some(k=>field(k)===e.target))setEntryMode(field);
-    draft=null;render();
-    if(chain&&!book.order)run(()=>{review();status('Check the updated order before simulating.');});
+    window.spreadVisual?.(field);draft=null;render();
+    if(chain&&!book.order)run(()=>{review();if(draft)status('Check the updated order before simulating.');});
   };
   field('Review').onclick=()=>run(review);
-  field('Fetch').onclick=fetchQuotes;
+  field('Fetch').onclick=()=>book?.order?fetchQuotes():refresh.run();
   field('Submit').onclick=()=>run(()=>{
     if(!draft||book.order)return;
-    const o=draft.order;pair(o);o.ready=Date.now()+o.delay;save(o);draft=null;fetchQuotes();
+    const o=draft.order;pair(o);o.ready=Date.now()+o.delay;save(o);draft=null;refresh.reset();fetchQuotes();
   });
   field('Replace').onclick=()=>run(()=>{
     const o={...book.order},p=pair(o),limit=Math.round(number('Limit')*10000);
     if(Math.abs(number('Limit')*10000-limit)>1e-6||!Number.isSafeInteger(limit)||limit<500||limit%500||limit>=o.width)throw Error('Choose a nickel limit below width.');
     if(o.parity&&limit===(o.phase==='Working'?o.limit:o.maxDebit))throw Error('Choose a different limit.');
     if(o.phase==='Working'&&!o.filled&&!o.market){
-      const {target,stop}=shadowLevels({...o,gross:limit,filled:1});
-      if((o.width-limit+(o.feeReserve??0))*o.qty>Math.min(o.cap,funds()+(book.net??0))||(o.width-limit)*o.qty+paperCosts(o,o.qty,false)>funds()+(book.net??0)||o.take&&(target<500||stop+(o.buffer??0)>=o.width||stop>(o.stopCap??stop)))throw Error('Replacement exceeds cap or has invalid exits.');
+      const issue=paperExitIssue({...o,limit});
+      if(issue)throw Error(issue);
+      if((o.width-limit+(o.feeReserve??0))*o.qty>Math.min(o.cap,funds()+(book.net??0))||(o.width-limit)*o.qty+paperCosts(o,o.qty,false)>funds()+(book.net??0))throw Error('Replacement exceeds cap or has invalid exits.');
       paperEntryGuard({...o,limit},book.day);
       o.limit=limit;o.mid=(p.credit+p.debit)/2;
     }else if(o.phase==='Closing'&&!o.closeMarket&&o.closed===(o.closeStart??0))o.maxDebit=limit;
@@ -258,14 +421,14 @@ function shadowSession(day,now){
     const o=book.order;
     if(!o||o.closed!==o.filled||(!['Closed','Canceled'].includes(o.phase)&&today()<=o.date))return;
     save(null,[describe(o),...book.history],(book.net??0)+paperTotals(o).realizedNet,paperDay(book.day,o));
-    version++;clearTimeout(poll);chain=null;render();status('Simulation archived.');
+    version++;clearTimeout(poll);chain=null;restoreDefaults();render();status('Simulation archived.');locked=false;refresh.reset();
   });
   window.showShadow=on=>{
     visible=on;
     // Active orders own their quote loop. Navigation only discards unsubmitted reviews.
     if(active())return;
     version++;clearTimeout(poll);clearTimeout(expiry);draft=chain=null;riskView(field,null);
-    book=null;
+    book=null;locked=false;refresh.reset();window.spreadVisual?.(field);
     if(!on)return;
     try{
       raw=localStorage.getItem(key);
@@ -276,9 +439,11 @@ function shadowSession(day,now){
         ![o.qty,o.filled,o.closed,o.gross,o.paid,o.width,o.fee].every(Number.isSafeInteger)||
         o.qty<1||o.qty>30||o.filled>o.qty||o.closed>o.filled||o.closed<0||
         typeof o.short!=='string'||typeof o.long!=='string'||typeof o.date!=='string'))throw Error();
+      if(o&&!o.nearest)o.legacyTarget=true;
       book=saved;
       for(const k of settings)if(typeof book.settings?.[k]==='string')field(k).value=book.settings[k];
-      field('Fetch').disabled=false;
+      if(!o)restoreDefaults();else field('LinkBudget').checked=false;
+      field('Fetch').disabled=false;refresh.schedule();
       render();status('Fetch real quotes to review a simulation.');
       if(book.order&&today()>book.order.date)status('DAY expired. Settle remaining spreads or archive flat orders.');
       else if(['Working','Open','Closing'].includes(book.order?.phase))fetchQuotes();
@@ -287,6 +452,7 @@ function shadowSession(day,now){
       for(const k of ['Equity','Power','Net'])field(k).textContent='—';
       for(const key of ['Ticket','Review','Submit','Edit','Replace','Cancel','ClosePanel','Settlement','Reset'])field(key).hidden=true;
       field('Fetch').disabled=true;
+      field('Position').hidden=field('EntryWarning').hidden=true;
       field('Summary').textContent=field('History').textContent='';
       status('Paper journal unavailable. Saved data preserved. Check local storage and reopen Paper.');
     }

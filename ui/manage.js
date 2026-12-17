@@ -160,14 +160,14 @@ function monitorHealth(status,now){
     const kind=select(grid,'Local stop',[[0,'Limit'],[1,'Buffered Limit']]);
     const label=node('label','Max stop debit (pts)'),cap=node('input');
     cap.type='number';cap.step='0.05';cap.min='0.05';label.append(cap);grid.append(label);
-    const thresholds=()=>[Math.floor(basis*(100-Number(take.value))/(500*opened))*5,Math.ceil(basis*Number(mult.value)/(50*opened))*5];
+    const thresholds=()=>[captureDebit(basis*100,opened,Number(take.value))/100,Math.ceil(basis*Number(mult.value)/(50*opened))*5];
     function params(){
       const [target,trigger]=thresholds(),n=Math.round(Number(cap.value)*100);
       if((kind.value==='1'?n<=trigger:n!==trigger)||target<5||!Number.isSafeInteger(n)||Math.abs(n-Number(cap.value)*100)>1e-6||n%5||n<trigger||n>=fill.width){
         summary.textContent='Choose a valid target and maximum debit at or above the stop, below width, in 0.05 steps.';
         return null;
       }
-      summary.textContent='Buy back short / sell long · '+qty+' spread(s)\nTarget ≤ '+pts(target)+' · Stop ≥ '+pts(trigger)+' · Loss at trigger '+dollars((trigger*qty-gross)*100)+' gross · Stop limit '+pts(n)+
+      summary.textContent='Buy back short / sell long · '+qty+' spread(s)\nTarget ≤ '+pts(target)+' ('+(100*(1-target*opened/basis)).toFixed(1)+'% captured) · Stop ≥ '+pts(trigger)+' · Loss at trigger '+dollars((trigger*qty-gross)*100)+' gross · Stop limit '+pts(n)+
         '\nAt limits before fees · Profit '+dollars((gross-target*qty)*100)+' · Loss '+dollars((n*qty-gross)*100)+' if filled';
       return {suffix,fill,key:monitor.key??null,take:Number(take.value),multiple:Number(mult.value),cap:n};
     }

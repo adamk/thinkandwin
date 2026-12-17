@@ -12,7 +12,7 @@
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.0-beta.5 · Public</p>
+<p id="aboutVersion">Version 0.1.0-beta.6 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>
@@ -28,14 +28,17 @@
 <div id="shAlert" class="monitorAlarm" role="alert" hidden></div>
 <main id="shadow" hidden>
 <div class="feedBar"><h2>Paper · Real quotes, simulated DAY orders</h2><button id="shFetch">Fetch quotes</button></div>
+<div class="entryRefresh"><label><input type="checkbox" id="shAuto" checked> Auto-refresh · 5s</label><small id="shAge"></small></div>
 <div class="markGrid" id="paperBalances">
 <div>Paper equity<strong id="shEquity">—</strong></div>
 <div>Est. buying power<strong id="shPower">—</strong></div>
 <div>Closed net P&amp;L<strong id="shNet">—</strong></div></div>
-<small>Paper continues while you view Live. Only Live can send real orders. Fills use natural prices on fresh snapshots (2s between checks plus request time). Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
+<small id="shIntro">Paper continues while you view Live. Only Live can send real orders. Fills use natural prices on fresh snapshots (2s between checks plus request time). Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
 <div id="shTicket" class="ticketGrid">
 <label>Execution<select id="shParity"><option selected value="live">Live parity</option><option value="flex">Paper only · Allow market orders</option></select></label>
-<details open class="drawer riskSettings"><summary>Risk Settings</summary><label>Maximum allowed risk per trade ($)<input id="shCap" type="number" step=".01" value="2000"></label><label id="shLossRow">Paper daily loss budget ($)<input id="shDayLoss" type="number" step=".01" min=".01" placeholder="Required"></label>
+<details open class="drawer riskSettings"><summary>Risk Settings</summary><label>Max risk per trade ($)<input id="shCap" type="number" step=".01" value="2000"></label><label id="shLinkRow"><input type="checkbox" id="shLinkBudget" checked> Use per-trade amount as daily budget</label>
+<small id="shBudgetHint"></small>
+<label id="shLossRow">Paper daily loss budget ($)<input id="shDayLoss" type="number" step=".01" min=".01" placeholder="Required"></label>
 <label id="shTradesRow">Paper entries per day<input id="shDayTrades" type="number" min="1" max="10000" placeholder="Required"></label>
 </details><label>Strategy<select id="shSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
 <label>Width (pts)<input id="shWidth" type="number" value="10" min="1"></label>
@@ -50,6 +53,7 @@
 <label>Stop trigger<select id="shStop"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
 <label id="shExecutionRow">Local stop execution<select id="shExecution"><option value="Limit">Limit</option><option value="Buffered">Buffered Limit</option><option value="Market" disabled>Market · Paper only</option></select></label>
 <label id="shBufferRow" hidden>Extra debit (pts)<input id="shBuffer" type="number" min=".05" step=".05" value="0.05"></label><section class="tradeRisk"><div class="riskGrid"><div>Max Profit<strong id="shProfit">—</strong></div><div>Max Loss<strong id="shLoss">—</strong></div><div>Estimated Stop Loss<strong id="shEstimate">—</strong></div><div>Return on Risk<strong id="shReturn">—</strong></div><div>Maximum Allowable Spreads<strong id="shMaximum">—</strong></div></div><small id="shEstimateNote"></small><div class="riskError" role="alert" id="shViolation"></div></section><label id="shStopCapRow">Fixed stop limit override (optional)<input id="shStopCap" type="number" step=".05" placeholder="At trigger"></label>
+<section hidden class="spreadVisual" id="shVisual"></section>
 <details class="drawer" id="shModel"><summary>Paper execution &amp; fees</summary>
 <label>Starting funds ($)<input id="shFunds" type="number" value="100000" step=".01"></label>
 <label>Max spreads per fill<input id="shBatch" type="number" value="5" min="1" max="30"></label>
@@ -62,7 +66,10 @@
 <small>Additional fees are excluded until entered. Use your Schwab confirmations. Buying power estimates reserve spread risk.</small>
 </details>
 <label>Commission / contract ($)<input id="shFee" type="number" value="0.65" step=".01" min="0"></label>
+<div class="creditChoice"><button type="button" id="shSaveDefaults">Save Paper defaults</button><small role="status" id="shDefaultsNote"></small></div>
 </div>
+<div id="shEntryWarning" role="status" hidden></div>
+<section id="shPosition" aria-label="Paper position" hidden></section>
 <pre id="shSummary"></pre><small id="shStatus" role="status"></small>
 <div class="creditChoice"><button id="shReview">Review paper order</button><button id="shSubmit" hidden>Simulate entry</button>
 <label id="shEdit" hidden>New limit (pts)<input id="shLimit" type="number" min=".05" step=".05"></label><button id="shReplace" hidden>Replace paper limit</button>
@@ -159,11 +166,12 @@
 <div class="stats"><div>Net liquidation<strong id="brokerEquity"></strong></div><div>Cash balance<strong id="brokerCash"></strong></div><div>Buying power<strong id="brokerPower"></strong></div></div>
 <details id="dailyLimits"><summary id="riskSummary">Risk Settings</summary>
 <small>Same-day SPXW spreads · Eastern time · History before fees. New risk includes estimated fees. Each filled opening order counts once. New entries must fit their maximum loss within the remaining budget. Profits don’t enlarge it. This cannot cap actual losses.</small>
-<div class="ticketGrid"><label>Maximum allowed risk per trade ($)<input id="ltCap" type="number" min="1" step=".01" value="2000"></label><label>Daily loss budget ($)<input id="dayLoss" type="number" min=".01" step=".01"></label><label>Max entries per day<input id="dayTrades" type="number" min="1" step="1"></label>
+<div class="ticketGrid"><label>Max risk per trade ($)<input id="ltCap" type="number" min="1" step=".01" value="2000"></label><label>Daily loss budget ($)<input id="dayLoss" type="number" min=".01" step=".01"></label><label>Max entries per day<input id="dayTrades" type="number" min="1" step="1"></label>
 <label id="resumeLabel" hidden>Type RESUME to unlock<input id="resumeCode" autocomplete="off"></label><button id="saveLimits">Save limits</button></div>
 <small>Applies to this computer. Pausing blocks new entries and entry replacements. Existing orders and exit monitors remain active.</small></details>
 <div id="liveReceipt" role="alert"></div><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
 <details id="liveTicket"><summary>New SPXW credit spread · DAY</summary>
+<div class="entryRefresh"><label><input type="checkbox" id="ltAuto" checked> Auto-refresh · 5s</label><small id="ltAge"></small></div>
 <small>Real account · Optional exits run locally after a confirmed fill. Keep this app open and your computer awake.</small>
 <div class="ticketGrid">
 <label>Strategy<select id="ltSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
@@ -176,6 +184,7 @@
 
 <button id="ltQuote">Fetch quotes</button><button id="ltReview" disabled>Review order</button>
 </div>
+<section hidden class="spreadVisual" id="ltVisual"></section>
 <div class="creditChoice"><small id="ltMoney">Minimum credit before fees. A limit may not fill.</small></div>
 <div class="creditChoice"><label>After fill<select id="ltTake"><option value="0">Manual exits</option><option value="25">Capture 25%</option><option value="50">Capture 50%</option><option value="60">Capture 60%</option><option value="75">Capture 75%</option></select></label><label id="ltStopRow" hidden>Stop trigger<select id="ltStop"><option value="15">1.5× credit</option><option value="20" selected>2× credit</option><option value="30">3× credit</option></select></label></div>
 <label id="ltExecutionRow">Local stop execution<select id="ltExecution"><option value="Limit">Limit</option><option value="Buffered">Buffered Limit</option><option value="Market" disabled>Market · Paper only</option></select></label>
@@ -190,4 +199,4 @@
 <details id="brokerPast"><summary>Order history · Last 60 days</summary><div id="brokerHistory"></div></details>
 </div></main>
 <script src="common.js"></script><script src="market.js"></script><script src="auth.js"></script><script src="targets.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script>
-<script src="costs.js"></script><script src="simulated.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="tabs.js"></script></body></html>
+<script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="simulated.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="tabs.js"></script></body></html>

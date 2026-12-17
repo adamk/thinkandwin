@@ -125,3 +125,34 @@ nav button[aria-pressed=true]{background:#203948;color:#c5f7ed}
 #exitBar.monitorAlarm,#shAlert.monitorAlarm{background:#73172a;color:white;border:2px solid #ff8a87;padding:12px;border-radius:9px;margin:9px 0;font-weight:700}
 #exitBar.monitorAlarm span{color:white}
 #exitBar.monitorAlarm{position:sticky;top:0;z-index:3}
+
+.spreadVisual{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:14px;background:#11202e;border:1px solid #304456;border-radius:10px;color:#cedce7;font-size:13px;line-height:1.7;font-variant-numeric:tabular-nums}
+.spreadVisual strong{display:block;color:#f1f7fc}
+.spreadVisual strong:not(:first-child){margin-top:9px}
+.spreadVisual svg,.spreadVisual input[type=range]{display:block;width:100%;height:auto;padding:0;margin:0;accent-color:#61e1bd}
+@media(max-width:800px){.spreadVisual{grid-template-columns:1fr}}
+
+.entryRefresh{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:8px 0}
+.entryRefresh label{display:flex;align-items:center;gap:7px;cursor:pointer}
+.entryRefresh input[type=checkbox]{width:auto;margin:0;accent-color:#61e1bd}
+.entryRefresh small[data-fresh=true]{color:#61e1bd}
+
+#shLinkRow{display:flex;align-items:center;gap:8px;margin:10px 0}
+#shLinkBudget{width:auto;margin:0;accent-color:#61e1bd}
+#shBudgetHint{display:block;margin-bottom:10px}
+
+#shPosition{margin:14px 0;background:#101e2a;border:1px solid #304456;border-radius:12px;padding:18px;line-height:1.55;font-variant-numeric:tabular-nums;color:#d7e3ed}
+#shPosition .posHeading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+#shPosition .posHeading strong{font-size:20px}
+#shPosition .posState,#shPosition .posGain{color:#64e3bf}
+#shPosition .posLoss{color:#ff9797}
+#shPosition .posWarning,#shEntryWarning{color:#ffd18c;font-weight:600;margin:8px 0}
+#shPosition .posOrder{font-weight:600;color:#fff}
+#shPosition progress{display:block;width:100%;accent-color:#65ddca;height:10px;margin:6px 0 12px}
+#shPosition .posGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:#2a3b4b;margin:14px 0;border-radius:8px;overflow:hidden}
+#shPosition .posGrid div{padding:12px;background:#162636;overflow-wrap:anywhere}
+#shPosition .posGrid strong{display:block;font-size:clamp(16px,2vw,22px)}
+#shPosition small,#shPosition details{color:#b4c8d7;font-size:13px}
+#shPosition details{margin-top:10px;overflow-wrap:anywhere}
+#shPosition summary{cursor:pointer}
+@media(max-width:800px){#shPosition .posGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}

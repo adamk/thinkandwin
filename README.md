@@ -6,7 +6,7 @@ Developed by [Foxchase Trading](https://foxchasetrading.com/). The software is M
 
 thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates every order locally. **Live** can send real Schwab orders. Selecting Live requests an account snapshot. Leaving Live clears pending confirmations. Already submitted orders and previously authorized Live exit monitoring remain active independently of the selected tab. Keep the app open and the computer awake for monitoring.
 
-[Beta.5 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.5)
+[Beta.6 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.6)
 
 ![thinkandwin Paper dashboard showing a simulated 6800/6790 SPXW bull put spread, a 0.85 limit credit and fee-adjusted risk](docs/paper-dashboard.png)
 
@@ -14,7 +14,7 @@ thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates eve
 
 ## Checking for updates
 
-Install beta.5 manually if you have beta.4 or earlier. The app checks the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.
+Install beta.6 manually if you have beta.4 or earlier. The app checks the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.
 
 Click the fox logo to see the installed version or select **Check for Updates**. Starting with beta.5, **Update and Restart** downloads a newer package, verifies its signature and version, installs it and relaunches the app. **View releases** opens the manual downloads. The ZIP is for manual Mac installation. The .tar.gz and .sig assets support in-app updates.
 
@@ -22,7 +22,13 @@ Finish Paper orders and local Live monitoring first. Check positions and working
 
 ## Paper
 
-1. Complete the [market data setup](#schwab-api-setup), open **Paper**, set your daily loss and entry limits, and select **Fetch quotes**.
+Paper and the expanded Live entry ticket refresh quotes automatically while visible. Each request starts five seconds after the previous one finishes. The age indicator uses the older leg. Delta selects the initial strike and the pair stays fixed until you change the selection. Midpoint and Natural update automatically. Custom keeps your price. Live review pauses refresh until you edit, cancel or the review expires. Switching off entry refresh leaves active position monitoring running.
+
+Use **Save Paper defaults** to remember risk limits, quantity, strategy, delta, fees and exit preferences on this device. Manual strikes and prices are excluded. Link the daily budget to the per-trade cap to enter one amount, or set separate limits. A trade must fit the remaining daily budget after losses.
+
+The expiration chart shows theoretical P&L before fees. A blocked quote can still show a hypothetical payoff. Paper warns if the current buyback debit already meets the proposed stop. A stop can trigger on the final entry fill, with a simulated exit fill on a later eligible quote. The position view separates the trigger, current debit and average exit fill.
+
+1. Complete the [market data setup](#schwab-api-setup), open **Paper**, set your daily loss and entry limits, and wait for quotes or select **Fetch quotes** for an immediate snapshot.
 2. Choose a strategy, width, short delta (or manual strike), and spread count. **Max spreads per fill** in Paper execution & fees caps simulated fills per fresh quote pair.
 3. Choose **Midpoint** (default), **Natural**, or **Custom**. Only Custom requires typing a limit. For example, 0.70 requires at least $70 per spread before fees.
 4. Set your loss cap and exits. A 60% capture target aims to keep 60% of the opening credit before fees. A 2× credit stop sets the trigger and closing limit at twice the credit. Set capture to 0 for manual exits.
@@ -36,7 +42,7 @@ New tickets use 10 points. Live and Paper use an editable illustrative $0.65 per
 
 Paper uses the same quote filters and 1:1 SPXW vertical convention as Live. One point is $100 per spread. A midpoint is a proposed limit only. New fills require newer quotes on both legs after the minimum latency. Positive slippage worsens the natural price. The simulator does not reproduce complex-book price improvement, queue priority or exchange cancellation races. **Live parity** is the default. Set separate Paper daily loss and entry limits before review. Paper accepts DAY limits for 1–30 equal-leg verticals, one active ticket at a time. The daily budget uses gross loss before fees and gains never increase it. Filled entries count once, including canceled partial fills. Limits persist on submission. The separate Paper-only setting permits market orders and custom entry stop caps. Neither setting can send broker orders. Existing simulations retain their original terms.
 
-Automatic exits compare the natural closing debit to the weighted credit thresholds. The target rounds down and the stop rounds up to a nickel. The stop submits a simulated debit limit on a later sample. A gap past the maximum can leave the order open. A manual close disables automatic exits for the remaining quantity. The app must stay open and awake. Paper resumes from the last committed quote pair after restart and cannot reconstruct missed trades. After expiration day enter the official final SPX level for simulated intrinsic settlement. Cash posting dates, holidays and exercise fees are not modeled.
+Automatic exits compare the natural closing debit to the weighted credit thresholds. The target rounds to the nearest positive 0.05-point debit below the average credit (ties round up) and the stop rounds up to a nickel. The stop submits a simulated debit limit on a later sample. A gap past the maximum can leave the order open. A manual close disables automatic exits for the remaining quantity. The app must stay open and awake. Paper resumes from the last committed quote pair after restart and cannot reconstruct missed trades. After expiration day enter the official final SPX level for simulated intrinsic settlement. Cash posting dates, holidays and exercise fees are not modeled.
 
 The separate Paper ledger starts at $100,000 unless changed. Settings persist with the submitted ticket. Earlier history stays intact and does not seed balances. Equity includes current marks and modeled fees. Estimated buying power reserves open spread risk plus pending entry risk (full width for a market order). Live shows the broker account values and estimates gross position results. This model cannot reproduce account-specific margin or broker settlement.
 
@@ -72,7 +78,7 @@ Existing users can still supply `THINKANDWIN_APP_KEY` and `THINKANDWIN_APP_SECRE
 1. In **Paper → Connection details → Connect to Schwab**, choose **Open Schwab sign-in**. Sign in and authorize access in the browser.
 2. A connection error at the callback address is expected because the app has no local web server. Copy the **entire redirected URL**, including everything after the question mark.
 3. Within five minutes of starting sign-in, paste it into the masked field in thinkandwin, choose **Complete sign-in**, and clear your clipboard. If it expires, start again.
-4. During market hours, select **Fetch snapshot**. Look for a contract count and timestamp before simulating a trade.
+4. During market hours, open **Option chain** and select **Fetch snapshot**. Look for a contract count and timestamp before simulating a trade.
 
 OAuth tokens are stored per client ID. macOS uses Keychain. Windows uses current-user DPAPI encryption under `%LOCALAPPDATA%\app.thinkandwin.desktop\secure`. A snapshot request refreshes the access token when fewer than 90 seconds remain. Refresh is only attempted during a data request, including optional polling. Sign in again if refresh authorization expires. **Forget market sign-in** removes the saved Market Data application settings and its local tokens. Revoke authorization separately at Schwab if needed.
 
@@ -117,15 +123,15 @@ Replace limit is available for a tracked, unfilled, editable working vertical. T
 
 Refresh Live to see eligible standalone orders flagged cancelable by Schwab. Type the displayed confirmation and request cancellation. Fills can race cancellation. Check the final status and any partial fills at Schwab.
 
-Manual exits are the default. The ticket prefills the midpoint rounded up to a nickel and previews gross profit, loss and maximum return on risk. Choose a capture percentage and stop multiple before review to authorize one local closing limit. The app checks the acknowledged order ID for a fill every five seconds while running. It requires matching positions, order ID, legs and actual fill credit before arming. Missing order IDs, unverified fills or account errors can leave the position unmanaged. Limit uses the actual credit trigger rounded up to a nickel. Buffered Limit adds the authorized debit allowance. The target rounds down. Estimated P&L during monitoring uses the natural closing debit before fees. Stopping fill monitoring does not cancel the entry.
+Manual exits are the default. The ticket prefills the midpoint rounded up to a nickel and previews gross profit, loss and maximum return on risk. Choose a capture percentage and stop multiple before review to authorize one local closing limit. The app checks the acknowledged order ID for a fill every five seconds while running. It requires matching positions, order ID, legs and actual fill credit before arming. Missing order IDs, unverified fills or account errors can leave the position unmanaged. Limit uses the actual credit trigger rounded up to a nickel. Buffered Limit adds the authorized debit allowance. The target rounds to the nearest positive 0.05-point debit below the average credit (ties round up). Estimated P&L during monitoring uses the natural closing debit before fees. Stopping fill monitoring does not cancel the entry.
 
-Alternatively, after a fill, refresh and separately arm one confirmed same-day SPXW vertical. Automatic closes use the full confirmed remaining quantity. The app requires exactly two matching position legs and a unique filled order with leg execution prices. Existing working orders or incomplete order data block arming. The target uses gross premium captured, rounded down to a nickel debit. The stop uses a multiple of the actual entry credit rounded up to a nickel. Check the maximum stop debit before arming. For a 0.70 credit at 50% and 2×, the trigger levels are 0.35 and 1.40.
+Alternatively, after a fill, refresh and separately arm one confirmed same-day SPXW vertical. Automatic closes use the full confirmed remaining quantity. The app requires exactly two matching position legs and a unique filled order with leg execution prices. Existing working orders or incomplete order data block arming. The target uses gross premium captured, rounded to the nearest valid nickel debit. The stop uses a multiple of the actual entry credit rounded up to a nickel. Check the maximum stop debit before arming. For a 0.70 credit at 50% and 2×, the trigger levels are 0.35 and 1.40.
 
 Monitoring runs locally across tabs. Keep the computer awake and the app running. It samples short ask minus long bid every two seconds plus request time. Missing, delayed, zero-bid or stale quotes can prevent detection. After a trigger, the app rechecks the account, position and quote before attempting one DAY net-debit limit. A stop can be skipped between samples or remain unfilled beyond the cap. Neither a submission acknowledgement nor the displayed loss at the limit guarantees a fill. Confirm fills directly at Schwab. A submitted close ends the plan even if the order is later canceled. Disarming does not cancel submitted orders. Quitting pauses monitoring until restart. Session end, sign-in changes or failed account checks can end monitoring. Do not manage the same position concurrently elsewhere.
 
 ## Run on Windows
 
-**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.5/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Paper. Neither the installer test nor simulated fills validate real broker execution.
+**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.6/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Paper. Neither the installer test nor simulated fills validate real broker execution.
 
 The Windows app includes the same Paper, Live, risk limits, order management and local exits as the Mac build. **Use only one computer at a time for live management.** Positions are held at Schwab, but journals, pending actions, daily limits and exit monitoring are local. They do not sync across machines. Check open orders and disarm local exits on the original computer before switching. Never assume that sleep, logout, or switching computers cancels an order.
 
@@ -143,7 +149,7 @@ After closing the app, run `npx --yes @tauri-apps/cli@2 build --bundles nsis -- 
 
 ## Run on macOS
 
-**Apple Silicon.** [Download the macOS ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.5/thinkandwin-macos-arm64.zip), extract it and move the extracted app to Applications. The app is ad hoc signed and has not been notarized by Apple.
+**Apple Silicon.** [Download the macOS ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.6/thinkandwin-macos-arm64.zip), extract it and move the extracted app to Applications. The app is ad hoc signed and has not been notarized by Apple.
 
 To build from source, install [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) including Xcode command line tools and stable Rust. From the repository root run
 
@@ -164,7 +170,7 @@ MIT licensed. Independent project with no broker affiliation.
 
 On other platforms only the developer-provided THINKANDWIN_MARKET_TOKEN process variable is supported. Native sign-in is available on Windows and macOS. The callback and provider-specific fields still need verification with an approved app.
 
-On the **Paper**, click **Fetch snapshot**. Each click requests the current Eastern date from the fixed Schwab market-data chains endpoint. The snapshot command only requests market data.  The Rust command returns only normalized quotes to the webview. Paper fills remain simulated.
+On **Paper**, click **Fetch quotes**. Each click requests the current Eastern date from the fixed Schwab market-data chains endpoint. The snapshot command only requests market data.  The Rust command returns only normalized quotes to the webview. Paper fills remain simulated.
 
 The parser expects explicit undelayed status, PM settlement, standard whole-point SPXW strikes, matching OCC dates, zero DTE and recent millisecond quote timestamps. It omits zero bids and expires rows after 60 seconds. This is a display filter, not an execution-quality check. The response shape has only been tested against synthetic fixtures. A missing field may cause a valid quote to be omitted.
 

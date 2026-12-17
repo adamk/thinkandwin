@@ -20,11 +20,11 @@ test('30 spreads, weighted credit, quote replay, stop gap and partial close',()=
   for(let t=10;t<17;t++)tick(o,t,14000,15000);
   assert.equal(o.phase,'Closed');assert.equal(o.paid,450000);
 });
-test('target rounds down and fee is charged four times',()=>{
+test('target rounds to nearest nickel and fee is charged four times',()=>{
   const o=order();o.qty=1;tick(o,1);tick(o,2,2000,2500);
-  assert.equal(o.maxDebit,2500);assert.equal(o.closed,0);
+  assert.equal(o.maxDebit,3000);assert.equal(o.closed,0);
   tick(o,3,2000,2500);assert.equal(o.closed,1);
-  assert.match(ctx.costPreview({credit:7000,debit:8000},7000,30,60,65),/7800 .*127200 .*15000/);
+  assert.match(ctx.costPreview({credit:7000,debit:8000},7000,30,60,65),/7800 .*112200 .*15000/);
   assert.throws(()=>ctx.contractCost('-1'));
 });
 test('Shadow review, partial cancel, background monitoring, return and close use quote IPC alone',async()=>{
@@ -41,9 +41,21 @@ test('Shadow review, partial cancel, background monitoring, return and close use
   await el('shFetch').onclick();assert.equal(el('shSubmit').hidden,false);
   assert.equal(el('shPrice').value,'0.75');
   assert.match(el('shSummary').textContent,/Total credit at limit 225000/);
+  const change=(key,value)=>{const target=el('sh'+key);target.value=value;el('shTicket').oninput({target});};
+  change('DayLoss','');
+  assert.match(el('shViolation').textContent,/Set Paper daily loss budget.*per-trade cap is separate/);
+  change('DayLoss','100');
+  assert.match(el('shViolation').textContent,/10000 remaining.*including fees/);
+  change('DayLoss','30000');
+  assert.equal(el('shSubmit').hidden,false);
   const mode=v=>{el('shPricing').value=v;el('shTicket').oninput({target:el('shPricing')});};
   mode('Custom');
   assert.equal(el('shSubmit').hidden,true);
+  el('shPrice').value='0.10';el('shTicket').oninput({target:el('shPrice')});
+  assert.equal(el('shSubmit').hidden,false);
+  assert.match(el('shSummary').textContent,/50.0% captured/);
+  assert.notEqual(el('shProfit').textContent,'—');
+  assert.equal(raw,null);
   el('shPrice').value='0.80';el('shTicket').oninput({target:el('shPrice')});
   assert.equal(el('shSubmit').hidden,false);
   mode('Natural');
@@ -75,4 +87,58 @@ test('midpoint limit waits for a qualifying natural credit',()=>{
   const o=order();o.limit=7500;
   tick(o,1,7000,8000);assert.equal(o.filled,0);
   tick(o,2,7500,8500);assert.equal(o.filled,5);
+});
+
+test('Paper exit messages respect nickel rounding, exact width and overrides',()=>{
+ const issue=x=>ctx.paperExitIssue({limit:1000,take:60,stop:2,width:100000,...x});
+ assert.equal(issue({take:50}),'');
+ assert.equal(issue({take:0}),'');
+ assert.match(issue({limit:500}),/No positive capture/);
+ assert.equal(issue({limit:1500,take:67}),'');
+ assert.equal(ctx.captureDebit(7000,1,75),2000);
+ assert.equal(ctx.captureDebit(1000,1,1),500);
+ assert.equal(ctx.captureDebit(1500,2,99),500);
+ assert.equal(issue({limit:1500,take:66}),'');
+ assert.match(issue({limit:50000}),/10.00 pt stop/);
+ assert.match(issue({limit:49500,buffer:1000}),/Reduce the buffer/);
+ assert.match(issue({limit:7500,stopCap:14000}),/at least 1.50/);
+ assert.equal(issue({limit:7500,stopCap:15000}),'');
+});
+
+test('immediate stop, later 5 of 10 filled, stale quote clears only the mark',async()=>{
+  let now=Date.UTC(2026,11,17,17),raw=null,poll,expiry,ask=.30;
+  class Node{
+    children=[];value='';textContent='';
+    append(node){this.children.push(node);}
+    setAttribute(){}
+    querySelector(){}
+    replaceChildren(){this.children=[];}
+    text(){return [this.textContent,...this.children.map(x=>x.text())].join(' ');}
+  }
+  const fields={},el=id=>fields[id]??=new Node(),f=k=>el('sh'+k);
+  for(const [k,v] of Object.entries({Side:'P',Width:10,Qty:10,Strike:7100,Batch:5,DayLoss:30000,DayTrades:3,Cap:30000,Fee:'0.65',Take:60,Stop:2}))f(k).value=String(v);
+  const window={__TAURI__:{core:{invoke:async()=>{
+    now+=2000;
+    return {date:'2026-12-17',quotes:[7100,7090].map((strike,i)=>({strike,side:'P',symbol:'SPXW  261217P0'+strike+'000',bid:i?.10:.25,ask:i?.15:ask,time:now}))};
+  }}}};
+  runInNewContext([read('book'),read('costs'),source].join('\n'),{el,window,document:{createElement:()=>new Node()},Date:class extends Date{static now(){return now;}},dollars:n=>(n/100).toFixed(2),
+    localStorage:{getItem:()=>raw,setItem:(_,v)=>raw=v},setTimeout:(fn,ms)=>{if(ms===2000)poll=fn;if(ms===5000)expiry=fn;return fn;},clearTimeout(){}});
+  window.showShadow(true);
+  f('Pricing').value='Natural';
+  await f('Fetch').onclick();
+  assert.match(f('EntryWarning').textContent,/Immediate stop possible.*0.20/);
+  f('Submit').onclick();await new Promise(setImmediate);
+  await poll();
+  const state=()=>JSON.parse(raw).order;
+  assert.equal(state().exitEvent.atEntry,true);
+  assert.equal(state().exitEvent.debit,2000);
+  assert.equal(state().closed,0);
+  ask=.25;await poll();
+  const card=()=>f('Position').text();
+  assert.match(card(),/7100 \/ 7090.*5 open · 5 closed.*Stop triggered on final entry fill.*0.20 ≥ 0.20/);
+  assert.match(card(),/Trade net P&L -69.50.*Realized net -38.00.*Open after entry fees -31.50.*-50.0%/);
+  assert.match(card(),/Current closing debit 0.15.*Avg exit fill 0.15/);
+  expiry();
+  assert.match(card(),/Current closing debit —.*Avg exit fill 0.15/);
+  assert.equal(state().closed,5);
 });

@@ -8,6 +8,10 @@ Foxchase Trader opens in **Paper**. This tab uses real SPXW quotes and simulates
 
 [Beta.5 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.5)
 
+![Paper desk showing a simulated 6800/6790 SPXW bull put spread with $80 credit and $920 maximum risk before fees](docs/paper-desk.png)
+
+*Earlier Paper dashboard with synthetic quotes. The current app combines Paper and Shadow in the Paper tab and keeps Live separate.*
+
 ## Checking for updates
 
 Install beta.5 manually if you have beta.4 or earlier. The app checks the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.

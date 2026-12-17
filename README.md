@@ -48,6 +48,13 @@ Paper and the expanded Live entry ticket refresh quotes automatically while visi
 
 To start fresh, open **Paper history → Reset Paper Account**, enter a positive starting balance and select **Confirm reset**. Close all Paper positions and finish or cancel working orders first. The app moves prior trades to **Previous Paper accounts** and clears Paper P&L, daily entry count and daily loss usage. Saved preferences and Live are unchanged. After a reset, use this same control to change the starting balance.
 
+<details>
+<summary>Reset a Paper account to $30,000</summary>
+
+![Paper history showing a new starting balance of 30000 and the Confirm reset button](docs/paper-reset.png)
+
+</details>
+
 Use **Save Paper defaults** to remember risk limits, quantity, strategy, delta, fees and exit preferences on this device. Manual strikes and prices are excluded. Link the daily budget to the per-trade cap to enter one amount, or set separate limits. A trade must fit the remaining daily budget after losses.
 
 The expiration chart shows theoretical P&L before fees. A blocked quote can still show a hypothetical payoff. Paper warns if the current buyback debit already meets the proposed stop. A stop can trigger on the final entry fill, with a simulated exit fill on a later eligible quote. The position view separates the trigger, current debit and average exit fill.

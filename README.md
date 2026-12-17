@@ -31,6 +31,15 @@ Click the fox logo to see the installed version or select **Check for Updates**.
 
 For updates from beta.9 onward, finish or cancel working Paper orders first. For a saved open Paper position, confirm **Restart with Paper position**. Monitoring pauses during restart. The app reloads the position and resumes checks automatically with fresh quotes on the same trading day. Triggers during the gap can be missed. Keep Live flat with no working orders or local exit monitoring. Check positions and working orders directly with Schwab. The updater checks local activity and the order journal. It cannot detect every order placed elsewhere. Restarting interrupts local monitoring.
 
+<details>
+<summary>Restart confirmation with an open Paper position</summary>
+
+![Beta.9 asking for confirmation before pausing Paper monitoring and restarting](docs/paper-restart.png)
+
+*Simulated update prompt. Choose Done to keep monitoring without restarting.*
+
+</details>
+
 ## Paper
 
 Paper and the expanded Live entry ticket refresh quotes automatically while visible. Each request starts five seconds after the previous one finishes. The age indicator uses the older leg. Delta selects the initial strike and the pair stays fixed until you change the selection. Midpoint and Natural update automatically. Custom keeps your price. Live review pauses refresh until you edit, cancel or the review expires. Switching off entry refresh leaves active position monitoring running.

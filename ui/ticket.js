@@ -9,6 +9,7 @@
     version++;
     clearTimeout(timer);
     approved=null;
+    riskView(field,null);
     field('Costs').textContent='';
     input.value='';
     send.disabled=confirm.hidden=review.disabled=true;
@@ -18,7 +19,8 @@
   }
   window.resetTicket=id=>{
     invalidate();
-    suffix=id;
+    suffix=id;window.ticketBudget=null;
+    field('Execution').value='Limit';field('ExecutionRow').hidden=field('BufferRow').hidden=true;
     field('Pricing').value='Mid';setEntryMode(field);
     field('Qty').value='1';
     field('Take').value='0';
@@ -56,6 +58,7 @@
   function preview(){
     invalidate();
     try{
+      const exit=stopOptions(field,false);
       const {short,long,pair}=getPair();
       const qty=count();
       note('Sell '+qty+' '+short+'  ·  Buy '+qty+' '+long+'\nNatural '+(pair.credit/10000).toFixed(2)+'  ·  Mid '+((pair.credit+pair.debit)/20000).toFixed(3)+' pts');
@@ -70,11 +73,15 @@
         ' · Target below 0.05. Lower the percentage or use manual exits.';
       if(profit>0&&risk>0)
         field('Costs').textContent=costPreview(pair,credit*100,qty,pct,contractCost(field('Fee').value));
+      if(!window.ticketBudget)throw Error('Check account balances, open positions and saved daily limits.');
+      riskView(field,ticketRisk({...window.ticketBudget,...exit,qty,width:pair.width,limit,
+        fees:4*contractCost(field('Fee').value),cap:Math.round(Number(field('Cap').value)*100),
+        trigger:pct?Math.ceil(limit*Number(field('Stop').value)/5000)*500:0}));
       review.disabled=sending||Boolean(pct&&target<5);
       timer=setTimeout(()=>{invalidate();note('Quotes expired. Fetch again.');},Math.max(0,Math.min(pair.shortTime,pair.longTime)+15000-Date.now()));
-    }catch(e){note(e.message.replace('Paper fills require','Use'));}
+    }catch(e){if(chain)field('Violation').textContent=e.message;note(e.message.replace('Paper fills require','Use'));}
   }
-  for(const key of ['Side','Width','Delta','Strike','Pricing','Price','Cap','Qty','Take','Stop','Fee'])field(key).oninput=()=>{
+  for(const key of ['Side','Width','Delta','Strike','Pricing','Price','Cap','Qty','Take','Stop','Fee','Execution','Buffer'])field(key).oninput=()=>{
     if(key==='Strike')field('Delta').value='';
     if(['Pricing','Side','Width','Delta','Strike'].includes(key))setEntryMode(field);
     field('StopRow').hidden=!Number(field('Take').value);
@@ -110,10 +117,11 @@
         return n;
       };
       const take=Number(field('Take').value);
-      const exits=take?{take,multiple:Number(field('Stop').value)}:null;
-      args={short,long,suffix,quantity:count(),limit,cap:amount('Cap'),exits};
+      const exits=take?{take,multiple:Number(field('Stop').value),buffer:stopOptions(field,false).buffer/100}:null;
+      args={short,long,suffix,quantity:count(),limit,cap:amount('Cap'),fee:contractCost(field('Fee').value),exits};
     }catch(e){note(e.message);return;}
-    invalidate();
+    const snapshot=field('EstimateNote').textContent;
+    version++;clearTimeout(timer);approved=null;input.value='';send.disabled=confirm.hidden=review.disabled=true;
     field('Price').value=(args.limit/100).toFixed(2);
     const v=version;
     note('Checking account and quotes…');
@@ -123,9 +131,9 @@
       if(r.expires<=Date.now())throw 'Refresh expired quotes.';
       const summary='Schwab •••• '+r.suffix+' · DAY · Net credit '+r.price+' pts\nSell to open '+args.quantity+' '+r.short+'\nBuy to open '+args.quantity+' '+r.long+
         '\nAt limit before fees · Max profit '+dollars(args.limit*100*args.quantity)+' · Max loss '+dollars(r.risk);
-      const plan=args.exits?'\nLocal after fill · Capture '+args.exits.take+'% · Stop and max debit '+args.exits.multiple/10+'× actual credit (rounded up to nickel). Target rounds down. Requires fresh quotes. Limit may not fill.':'\nManual exits';
-      note(summary+(costs?'\n'+costs:'')+plan+(args.quantity>1?'\nPartial entry · Cancel the remainder and wait for confirmation before exits can arm.':'')+'\nQuotes valid until '+new Date(r.expires).toLocaleTimeString()+(r.reason?'\nBlocked · '+r.reason:''));
-      if(r.reason)return;
+      const plan=args.exits?'\nLocal after fill · Capture '+args.exits.take+'% · Stop '+args.exits.multiple/10+'× actual credit (rounded up to nickel) + '+(args.exits.buffer/100).toFixed(2)+' pts to the limit. Target rounds down. Requires fresh quotes. Limit may not fill.':'\nManual exits';
+      note(summary+'\n'+snapshot+(costs?'\n'+costs:'')+plan+(args.quantity>1?'\nPartial entry · Cancel the remainder and wait for confirmation before exits can arm.':'')+'\nQuotes valid until '+new Date(r.expires).toLocaleTimeString()+(r.reason?'\nBlocked · '+r.reason:''));
+      if(r.reason){field('Violation').textContent=r.reason;return;}
       approved=r;
       confirm.hidden=false;
       field('Prompt').textContent='Type SEND '+suffix+(args.exits?' to authorize the real entry and automatic closing limit.':' to confirm this real entry with manual exits.');

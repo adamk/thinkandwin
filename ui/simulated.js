@@ -39,7 +39,7 @@ function paperEntryGuard(o,day){
   if(!Number.isSafeInteger(daily.trades)||daily.trades<0||!Number.isSafeInteger(daily.pnl))
     throw Error('Paper daily totals unavailable.');
   if(daily.trades>=o.dayTrades)throw Error('Paper daily trade limit reached.');
-  const risk=(o.width-o.limit)*o.qty;
+  const risk=(o.width-o.limit+(o.feeReserve??0))*o.qty;
   if(risk>o.cap||risk>o.dayLoss+Math.min(0,daily.pnl))
     throw Error('Maximum loss exceeds your remaining Paper budget.');
 }
@@ -89,7 +89,7 @@ function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
       return;
     }
     if(!o.market&&price<o.limit)return;
-    if((o.filled+n)*o.width-o.gross-n*price>o.cap){
+    if((o.filled+n)*(o.width+(o.feeReserve??0))-o.gross-n*price>o.cap){
       o.phase=o.filled?'Open':'Canceled';o.reason='Entry remainder rejected · loss cap exceeded';o.take=0;return;
     }
     o.entryFees=(o.entryFees??o.filled*2*(o.fee??0))+paperCosts(o,n,false);
@@ -99,11 +99,11 @@ function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
   }
   if(o.phase==='Open'&&o.take){
     const {target,stop}=shadowLevels(o);
-    const cap=o.stopCap??stop;
+    const cap=o.stopCap??(stop+(o.buffer??0));
     if(target<500||cap<stop||cap>=o.width){o.take=0;o.reason='Exit limits incompatible with fills · manual only';return;}
     if(p.debit<=target||p.debit>=stop){
       const profit=p.debit<=target;
-      paperClose(o,o.filled-o.closed,profit?target:cap,p,now,profit?'Target':'Stop');
+      paperClose(o,o.filled-o.closed,profit?target:o.marketStop&&!o.parity?null:cap,p,now,profit?'Target':'Stop');
     }
   }
 }

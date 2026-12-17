@@ -127,31 +127,36 @@
     const box=node('details'),grid=node('div'),summary=node('pre');
     grid.className='ticketGrid';
     box.append(node('summary','Automatic exits · '+fill.short+' / '+fill.long+' · '+qty+' × '+(gross/qty/100).toFixed(basis%opened?4:2)+' avg credit'),
-      node('small','Local only · Checks about every 10 seconds while awake. Missing quotes pause triggers. Quitting ends monitoring. One DAY debit limit, no retries. A triggered order may remain unfilled. Verify fills at Schwab.'),grid,summary);
+      node('small','Local only · Snapshots every 3s plus request time while awake. Missing quotes pause triggers. Quitting ends monitoring. One DAY debit limit, no retries. A triggered order may remain unfilled. Verify fills at Schwab.'),grid,summary);
     exits.append(box);
     const take=select(grid,'Premium captured',[[50,'50%'],[25,'25%'],[60,'60%'],[75,'75%']]);
     window.addCaptureChoices?.(take);
     const mult=select(grid,'Stop debit',[[20,'2× credit'],[15,'1.5× credit'],[30,'3× credit']]);
+    const kind=select(grid,'Local stop',[[0,'Limit'],[1,'Buffered Limit']]);
     const label=node('label','Max stop debit (pts)'),cap=node('input');
     cap.type='number';cap.step='0.05';cap.min='0.05';label.append(cap);grid.append(label);
     const thresholds=()=>[Math.floor(basis*(100-Number(take.value))/(500*opened))*5,Math.ceil(basis*Number(mult.value)/(50*opened))*5];
     function params(){
       const [target,trigger]=thresholds(),n=Math.round(Number(cap.value)*100);
-      if(target<5||!Number.isSafeInteger(n)||Math.abs(n-Number(cap.value)*100)>1e-6||n%5||n<trigger||n>=fill.width){
+      if((kind.value==='1'?n<=trigger:n!==trigger)||target<5||!Number.isSafeInteger(n)||Math.abs(n-Number(cap.value)*100)>1e-6||n%5||n<trigger||n>=fill.width){
         summary.textContent='Choose a valid target and maximum debit at or above the stop, below width, in 0.05 steps.';
         return null;
       }
-      summary.textContent='Buy back short / sell long · '+qty+' spread(s)\nTarget ≤ '+pts(target)+' · Stop ≥ '+pts(trigger)+' · Stop limit '+pts(n)+
+      summary.textContent='Buy back short / sell long · '+qty+' spread(s)\nTarget ≤ '+pts(target)+' · Stop ≥ '+pts(trigger)+' · Loss at trigger '+dollars((trigger*qty-gross)*100)+' gross · Stop limit '+pts(n)+
         '\nAt limits before fees · Profit '+dollars((gross-target*qty)*100)+' · Loss '+dollars((n*qty-gross)*100)+' if filled';
       return {suffix,fill,key:monitor.key??null,take:Number(take.value),multiple:Number(mult.value),cap:n};
     }
     const reset=authorize(box,(monitor.key?'UPDATE ':'ARM ')+suffix,monitor.key?'Update exits':'Arm real exits','arm_live',params);
-    mult.onchange=()=>{cap.value=pts(thresholds()[1]);reset();params();};
+    mult.onchange=kind.onchange=()=>{
+      cap.readOnly=kind.value!=='1';
+      cap.value=pts(thresholds()[1]+(cap.readOnly?0:5));reset();params();
+    };
     take.onchange=cap.oninput=()=>{reset();params();};
     if(monitor.key){
       take.value=String(monitor.rules.take);
       mult.value=String(monitor.rules.multiple);
-      cap.value=pts(monitor.rules.cap);
+      kind.value=monitor.rules.cap===thresholds()[1]?'0':'1';
+      cap.readOnly=kind.value==='0';cap.value=pts(monitor.rules.cap);
       params();
     }else mult.onchange();
   };

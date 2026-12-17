@@ -8,7 +8,7 @@ use serde_json::{json, Value as V};
 use std::{sync::Mutex, time::Duration};
 
 const CHANGED: &str = "Account or order changed. Refresh and check Schwab.";
-const QUOTES: &str = "Paused · Fresh synchronized quotes unavailable. No exit sent.";
+const QUOTES: &str = "Local exits paused · Quotes stale or unavailable. Retrying snapshots. No exit sent.";
 const UNKNOWN: &str = "Outcome unknown. Verify at Schwab before further action.";
 fn cents(v: &V) -> Option<i64> {
     let n = v.as_f64()? * 100.;
@@ -340,12 +340,12 @@ async fn watch(p: Plan) {
         }
         let Some(d) = quote(&p.fill).await else {
             update(&p, QUOTES.into(), false);
-            tokio::time::sleep(Duration::from_secs(10)).await;
+            tokio::time::sleep(Duration::from_secs(3)).await;
             continue;
         };
         let credit = gross(&p.fill) as f64 * size(&p.fill) as f64 / opened(&p.fill) as f64;
         let total = (d * size(&p.fill)) as f64;
-        update(&p,format!("Local exits · Debit {:.2} · Est. gross P&L ${:+.2} · {:.1}% captured · Target ≤ {:.2} · Stop ≥ {:.2} · Max debit {:.2} · {} ET",d as f64/100.,credit-total,100.*(credit-total)/credit,p.target as f64/100.,p.stop as f64/100.,p.cap as f64/100.,Utc::now().with_timezone(&New_York).format("%T")),false);
+        update(&p,format!("Local snapshots · 3s + request time · Debit {:.2} · Est. gross P&L ${:+.2} · {:.1}% captured · Target ≤ {:.2} · Stop ≥ {:.2} · Max debit {:.2} · {} ET",d as f64/100.,credit-total,100.*(credit-total)/credit,p.target as f64/100.,p.stop as f64/100.,p.cap as f64/100.,Utc::now().with_timezone(&New_York).format("%T")),false);
         if closing(&p, d).is_some() {
             let _lock = ACCOUNT_SESSION.lock().await;
             if !current(&STATE.lock().unwrap(), &p) {
@@ -361,7 +361,7 @@ async fn watch(p: Plan) {
                 Ok(false) => {}
             }
         }
-        tokio::time::sleep(Duration::from_secs(10)).await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
     }
 }
 async fn recheck(p: &Plan) -> Result<String, String> {
@@ -783,14 +783,22 @@ mod tests {
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Rules {
+    #[serde(default)]
+    buffer: i64,
     take: i64,
     multiple: i64,
 }
 impl Rules {
+    fn max_debit(&self, trigger: i64) -> Result<i64, String> {
+        if self.buffer < 0 || self.buffer % 5 != 0 {
+            return Err("Stop buffer must use positive nickel increments.".into());
+        }
+        trigger.checked_add(self.buffer).ok_or_else(|| CHANGED.into())
+    }
     fn filled_levels(&self, f: &V) -> Result<(i64, i64), String> {
         let n = opened(f);
         let cap = (gross(f) * self.multiple + 50 * n - 1) / (50 * n) * 5;
-        thresholds(f, self.take, self.multiple, cap)
+        thresholds(f, self.take, self.multiple, self.max_debit(cap)?)
     }
     pub(super) fn levels(&self, credit: i64, width: i64) -> Result<(i64, i64), String> {
         if !matches!(self.multiple, 15 | 20 | 30) {
@@ -801,7 +809,7 @@ impl Rules {
             &json!({"credit":credit,"width":width}),
             self.take,
             self.multiple,
-            cap,
+            self.max_debit(cap)?,
         )
     }
 }
@@ -830,6 +838,7 @@ fn matches_entry(f: &V, id: u64, payload: &V) -> bool {
 #[test]
 fn preconfigured_exits_bind_both_legs_and_order() {
     let rules = Rules {
+        buffer: 0,
         take: 50,
         multiple: 20,
     };
@@ -900,5 +909,20 @@ mod close_tests {
         s.attempted = true;
         assert!(!can_manage(&s, "demo", &f, None));
         assert!(!can_manage(&s, "demo", &f, Some("current")));
+    }
+}
+
+#[test]
+fn buffer_survives_restart_and_does_not_move_the_trigger() {
+    let old: Rules = serde_json::from_value(json!({"take":50,"multiple":20})).unwrap();
+    assert_eq!(old.max_debit(140).unwrap(), 140);
+    let rules = Rules { buffer: 15, ..old };
+    let restored: Rules = serde_json::from_value(serde_json::to_value(rules).unwrap()).unwrap();
+    let (_, trigger) = restored.levels(70, 2000).unwrap();
+    assert_eq!(trigger, 140);
+    assert_eq!(restored.max_debit(trigger).unwrap(), 155);
+    assert!(restored.levels(70, 155).is_err());
+    for buffer in [-5, 1, i64::MAX] {
+        assert!(Rules { buffer, ..restored }.levels(70, 2000).is_err());
     }
 }

@@ -28,7 +28,8 @@ test('exit and cancellation confirmations are separate, reset on edit, and submi
   const [code]=label.children;
   code.value='ARM 1234';code.oninput();
   assert.equal(arm.disabled,false);
-  const cap=grid.children[2].children[0];
+  const mode=grid.children[2].children[0];mode.value='1';mode.onchange();
+  const cap=grid.children[3].children[0];
   cap.value='1.50';cap.oninput();
   assert.equal(arm.disabled,true);
   await arm.onclick();assert.equal(calls.length,0);

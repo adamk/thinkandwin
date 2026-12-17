@@ -16,7 +16,7 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
       assert.equal(args.short,quotes[0].symbol);
       assert.equal(args.long,quotes[1].symbol);
       assert.equal(args.limit,70);assert.equal(args.quantity,side==='P'?1:2);
-      if(side==='P'){assert.equal(args.exits.take,60);assert.equal(args.exits.multiple,20);}
+      if(side==='P'){assert.equal(args.exits.take,60);assert.equal(args.exits.multiple,20);assert.equal(args.exits.buffer,10);}
       else assert.equal(args.exits,null);
       return {...args,reason,price:'0.70',risk:193000,expires:now+15000,nonce:'mock'};
     }
@@ -28,14 +28,18 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
   runInNewContext([read('costs'),read('book'),read('paper').split('(() => {')[0],read('ticket')].join('\n'),
     {el,window,dollars:String,setTimeout(){},clearTimeout(){}});
   async function start(){
-    window.resetTicket('1234');
+    window.resetTicket('1234');window.ticketBudget={power:500000,daily:500000,trades:5};
     Object.assign(el('ltSide'),{value:side});
-    el('ltFee').value='0.65';el('ltWidth').value='20';el('ltCap').value='2000';el('ltDelta').value='10';
+    el('ltFee').value='0.65';el('ltWidth').value='20';el('ltCap').value=side==='P'?'2000':'4000';el('ltDelta').value='10';
     await el('ltQuote').onclick();
     assert.equal(el('ltPrice').value,'0.75');
     assert.match(el('ltCosts').textContent,/round trip 260 .*7240/);
     assert.match(el('ltMoney').textContent,/Max ROC 3.90%/);
-    if(side==='P'){el('ltTake').value='60';el('ltTake').oninput();assert.match(el('ltMoney').textContent,/0.30 pts/);}
+    if(side==='P'){el('ltTake').value='60';el('ltTake').oninput();assert.match(el('ltMoney').textContent,/0.30 pts/);
+      el('ltExecution').value='Buffered';el('ltBuffer').value='0.10';el('ltExecution').oninput();
+      assert.equal(el('ltMaximum').textContent,1);
+      el('ltCap').value='1927.59';el('ltCap').oninput();assert.equal(el('ltReview').disabled,true);
+      el('ltCap').value='2000';el('ltCap').oninput();}
     if(side==='C'){el('ltQty').value='2';el('ltQty').oninput();assert.match(el('ltMoney').textContent,/Total credit at limit 15000.*Max loss 385000/);}
     const initial=el('ltQty').value;
     for(const n of [20,30,31]){

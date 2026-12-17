@@ -32,11 +32,11 @@ test('Shadow review, partial cancel, background monitoring, return and close use
   const fields={},el=id=>fields[id]??={value:''},calls=[];
   for(const [k,v] of Object.entries({Side:'P',Width:10,Qty:30,Strike:6900,Batch:5,DayLoss:30000,DayTrades:3,Cap:30000,Fee:'0.65',Take:60,Stop:2}))el('sh'+k).value=String(v);
   const window={__TAURI__:{core:{invoke:async cmd=>{
-    calls.push(cmd);now+=1000;
+    calls.push(cmd);now+=1000;if(price===null)throw Error('Disconnected');
     return {date:'2026-12-16',quotes:[6900,6890].map((strike,i)=>({strike,side:'P',symbol:'SPXW  261216P0'+strike+'000',bid:i?.25:price,ask:i?.30:price+.05,time:now}))};
   }}}};
   runInNewContext([read('book'),read('costs'),source].join('\n'),{el,window,Date:class extends Date{static now(){return now;}},dollars:String,
-    localStorage:{getItem:()=>raw,setItem:(_,v)=>raw=v},setTimeout:(fn,ms)=>{if(ms===10000)callback=fn;return fn;},clearTimeout:fn=>{if(callback===fn)callback=null;}});
+    localStorage:{getItem:()=>raw,setItem:(_,v)=>raw=v},setTimeout:(fn,ms)=>{if(ms===3000)callback=fn;return fn;},clearTimeout:fn=>{if(callback===fn)callback=null;}});
   window.showShadow(true);
   await el('shFetch').onclick();assert.equal(el('shSubmit').hidden,false);
   assert.equal(el('shPrice').value,'0.75');
@@ -54,6 +54,8 @@ test('Shadow review, partial cancel, background monitoring, return and close use
   el('shCancel').onclick();await new Promise(setImmediate);assert.equal(state().phase,'Open');
   const scheduled=callback;
   window.showShadow(false);assert.equal(callback,scheduled);
+  const saved=raw;price=null;await callback();
+  assert.equal(raw,saved);assert.match(el('shStatus').textContent,/Retrying/);
   price=.45;await callback();
   assert.equal(state().phase,'Closing');
   const pending=callback;

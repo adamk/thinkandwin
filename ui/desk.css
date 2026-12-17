@@ -116,3 +116,8 @@ nav button[aria-pressed=true]{background:#203948;color:#c5f7ed}
 #shModel summary{cursor:pointer}
 #shModel[open] label{display:inline-block;max-width:235px;margin:6px}
 #paperBalances{margin-bottom:10px}
+
+.tradeRisk,.riskSettings{grid-column:1/-1}
+.riskGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin:10px 0}
+.riskGrid strong{display:block;font-size:1.06rem;margin-top:5px;font-variant-numeric:tabular-nums}
+.riskError:not(:empty){background:#701828;color:#fff;padding:10px;border-radius:6px;font-weight:700}

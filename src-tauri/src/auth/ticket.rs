@@ -6,6 +6,7 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 
 struct Review {
+    fee_reserve: u64,
     cap: u64,
     nonce: String,
     base: String,
@@ -127,6 +128,7 @@ pub async fn review_vertical(
     quantity: u64,
     suffix: String,
     exits: Option<super::manage::Rules>,
+    fee: u64,
 ) -> Result<Value, String> {
     let _guard = ACCOUNT_SESSION.lock().await;
     *REVIEW.lock().await = None;
@@ -150,6 +152,10 @@ pub async fn review_vertical(
     if let Some(rules) = &exits {
         rules.levels(limit as i64, (risk / 100 / quantity + limit) as i64)?;
     }
+    let gross_risk = risk;
+    let fee_reserve = round_trip(fee, quantity)?;
+    let risk = gross_risk.checked_add(fee_reserve).filter(|r| *r <= cap)
+        .ok_or("Maximum loss including estimated fees exceeds per-trade risk. Reduce quantity.")?;
     let reason = if super::manage::ready().is_err() {
         Some("Live order or position unresolved. Check Live before entering.")
     } else if !session() {
@@ -161,9 +167,10 @@ pub async fn review_vertical(
         .map(String::from)
         .or_else(|| super::limits::guard(&a, risk).err());
     let nonce = uuid::Uuid::new_v4().to_string();
-    let view = json!({"quantity":quantity,"nonce":nonce,"reason":reason,"expires":expires,"risk":risk,"suffix":suffix,"short":short,"long":long,"price":payload["price"]});
+    let view = json!({"quantity":quantity,"nonce":nonce,"reason":reason,"expires":expires,"risk":gross_risk,"suffix":suffix,"short":short,"long":long,"price":payload["price"]});
     if reason.is_none() {
         *REVIEW.lock().await = Some(Review {
+            fee_reserve,
             cap,
             nonce,
             base,
@@ -210,7 +217,7 @@ pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String
     if Utc::now().timestamp_millis() >= r.expires {
         return Err(EXPIRED.into());
     }
-    let order = super::manage::recovery::entry(base.clone(), r.payload.clone(), r.exits, r.cap)?;
+    let order = super::manage::recovery::entry(base.clone(), r.payload.clone(), r.exits, r.cap, r.fee_reserve)?;
     let reply = client
         .post(format!("{base}/orders"))
         .bearer_auth(token)
@@ -256,4 +263,18 @@ fn review_guards() {
     assert!(blocked(&a, r).is_none());
     a["complete"] = json!(false);
     assert!(blocked(&a, r).is_some());
+}
+
+fn round_trip(fee: u64, quantity: u64) -> Result<u64, String> {
+    if fee > 9999 || !(1..=30).contains(&quantity) {
+        return Err("Check estimated costs and quantity.".into());
+    }
+    Ok(fee * 4 * quantity)
+}
+
+#[test]
+fn round_trip_checks_both_legs_and_both_sides() {
+    assert_eq!(round_trip(65, 3).unwrap(), 780);
+    assert!(round_trip(10000, 1).is_err());
+    assert!(round_trip(65, 31).is_err());
 }

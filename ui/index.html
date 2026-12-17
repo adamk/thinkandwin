@@ -26,12 +26,12 @@
 <div>Paper equity<strong id="shEquity">—</strong></div>
 <div>Est. buying power<strong id="shPower">—</strong></div>
 <div>Closed net P&amp;L<strong id="shNet">—</strong></div></div>
-<small>Paper continues while you view Live. Only Live can send real orders. Fills use natural prices on new quotes every 10s. Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
+<small>Paper continues while you view Live. Only Live can send real orders. Fills use natural prices on fresh snapshots (3s between checks). Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
 <div id="shTicket" class="ticketGrid">
 <label>Execution<select id="shParity"><option selected value="live">Live parity</option><option value="flex">Paper only · Allow market orders</option></select></label>
-<label id="shLossRow">Paper daily loss budget ($)<input id="shDayLoss" type="number" step=".01" min=".01" placeholder="Required"></label>
+<details open class="drawer riskSettings"><summary>Risk Settings</summary><label>Maximum allowed risk per trade ($)<input id="shCap" type="number" step=".01" value="2000"></label><label id="shLossRow">Paper daily loss budget ($)<input id="shDayLoss" type="number" step=".01" min=".01" placeholder="Required"></label>
 <label id="shTradesRow">Paper entries per day<input id="shDayTrades" type="number" min="1" max="10000" placeholder="Required"></label>
-<label>Strategy<select id="shSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
+</details><label>Strategy<select id="shSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
 <label>Width (pts)<input id="shWidth" type="number" value="10" min="1"></label>
 <label>Short delta<select id="shDelta"><option>10</option><option>5</option><option>15</option><option>20</option><option value="">Manual</option></select></label>
 <label>Short strike<input id="shStrike" type="number" min="1"></label>
@@ -39,10 +39,11 @@
 <label>DAY order<select id="shKind"><option>Limit</option><option>Market</option></select></label>
 <label id="shPricingRow">Entry pricing<select id="shPricing"><option value="Mid">Midpoint</option><option value="Natural">Natural</option><option value="Custom">Custom</option></select></label>
 <label id="shPriceRow">Limit credit (pts)<input id="shPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
-<label>Total trade loss cap ($)<input id="shCap" type="number" value="2000"></label>
+
 <label>Capture % (0 manual)<input id="shTake" type="number" value="60" min="0" max="99"></label>
 <label>Stop trigger<select id="shStop"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
-<label id="shStopCapRow">Stop max debit (optional)<input id="shStopCap" type="number" step=".05" placeholder="At trigger"></label>
+<label id="shExecutionRow">Local stop execution<select id="shExecution"><option value="Limit">Limit</option><option value="Buffered">Buffered Limit</option><option value="Market" disabled>Market · Paper only</option></select></label>
+<label id="shBufferRow" hidden>Extra debit (pts)<input id="shBuffer" type="number" min=".05" step=".05" value="0.05"></label><section class="tradeRisk"><div class="riskGrid"><div>Max Profit<strong id="shProfit">—</strong></div><div>Max Loss<strong id="shLoss">—</strong></div><div>Estimated Stop Loss<strong id="shEstimate">—</strong></div><div>Return on Risk<strong id="shReturn">—</strong></div><div>Maximum Allowable Spreads<strong id="shMaximum">—</strong></div></div><small id="shEstimateNote"></small><div class="riskError" role="alert" id="shViolation"></div></section><label id="shStopCapRow">Fixed stop limit override (optional)<input id="shStopCap" type="number" step=".05" placeholder="At trigger"></label>
 <details class="drawer" id="shModel"><summary>Paper execution &amp; fees</summary>
 <label>Starting funds ($)<input id="shFunds" type="number" value="100000" step=".01"></label>
 <label>Max spreads per fill<input id="shBatch" type="number" value="5" min="1" max="30"></label>
@@ -150,9 +151,9 @@
 <div class="creditChoice" id="riskActions"><button id="pauseEntries">Pause new entries</button><button id="quickCancel" hidden>Cancel working order…</button><button id="quickClose" hidden>Close position…</button><small id="pauseStatus" role="status"></small></div>
 <div id="brokerData" hidden>
 <div class="stats"><div>Net liquidation<strong id="brokerEquity"></strong></div><div>Cash balance<strong id="brokerCash"></strong></div><div>Buying power<strong id="brokerPower"></strong></div></div>
-<details id="dailyLimits"><summary id="riskSummary">Daily limits</summary>
-<small>Same-day SPXW spreads · Eastern time · Gross before fees. Each filled opening order counts once. New entries must fit their maximum loss within the remaining budget. Profits don’t enlarge it. This cannot cap actual losses.</small>
-<div class="ticketGrid"><label>Daily loss budget ($)<input id="dayLoss" type="number" min=".01" step=".01"></label><label>Max entries per day<input id="dayTrades" type="number" min="1" step="1"></label>
+<details id="dailyLimits"><summary id="riskSummary">Risk Settings</summary>
+<small>Same-day SPXW spreads · Eastern time · History before fees. New risk includes estimated fees. Each filled opening order counts once. New entries must fit their maximum loss within the remaining budget. Profits don’t enlarge it. This cannot cap actual losses.</small>
+<div class="ticketGrid"><label>Maximum allowed risk per trade ($)<input id="ltCap" type="number" min="1" step=".01" value="2000"></label><label>Daily loss budget ($)<input id="dayLoss" type="number" min=".01" step=".01"></label><label>Max entries per day<input id="dayTrades" type="number" min="1" step="1"></label>
 <label id="resumeLabel" hidden>Type RESUME to unlock<input id="resumeCode" autocomplete="off"></label><button id="saveLimits">Save limits</button></div>
 <small>Applies to this computer. Pausing blocks new entries and entry replacements. Existing orders and exit monitors remain active.</small></details>
 <div id="liveReceipt" role="alert"></div><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
@@ -166,12 +167,13 @@
 <label>Spreads<input id="ltQty" type="number" min="1" max="30" step="1" value="1"></label>
 <label>Entry pricing<select id="ltPricing"><option value="Mid">Midpoint</option><option value="Natural">Natural</option><option value="Custom">Custom</option></select></label>
 <label>Limit credit (pts)<input id="ltPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
-<label>Total trade loss cap ($)<input id="ltCap" type="number" min="1" value="2000"></label>
+
 <button id="ltQuote">Fetch quotes</button><button id="ltReview" disabled>Review order</button>
 </div>
 <div class="creditChoice"><small id="ltMoney">Minimum credit before fees. A limit may not fill.</small></div>
-<div class="creditChoice"><label>After fill<select id="ltTake"><option value="0">Manual exits</option><option value="25">Capture 25%</option><option value="50">Capture 50%</option><option value="60">Capture 60%</option><option value="75">Capture 75%</option></select></label><label id="ltStopRow" hidden>Stop debit and limit<select id="ltStop"><option value="15">1.5× credit</option><option value="20" selected>2× credit</option><option value="30">3× credit</option></select></label></div>
-<div class="creditChoice"><label>Est. commission + fees / contract / side ($)<input id="ltFee" type="number" value="0.65" min="0" step=".01"></label><small id="ltCosts"></small></div>
+<div class="creditChoice"><label>After fill<select id="ltTake"><option value="0">Manual exits</option><option value="25">Capture 25%</option><option value="50">Capture 50%</option><option value="60">Capture 60%</option><option value="75">Capture 75%</option></select></label><label id="ltStopRow" hidden>Stop trigger<select id="ltStop"><option value="15">1.5× credit</option><option value="20" selected>2× credit</option><option value="30">3× credit</option></select></label></div>
+<label id="ltExecutionRow">Local stop execution<select id="ltExecution"><option value="Limit">Limit</option><option value="Buffered">Buffered Limit</option><option value="Market" disabled>Market · Paper only</option></select></label>
+<label id="ltBufferRow" hidden>Extra debit (pts)<input id="ltBuffer" type="number" min=".05" step=".05" value="0.05"></label><section class="tradeRisk"><div class="riskGrid"><div>Max Profit<strong id="ltProfit">—</strong></div><div>Max Loss<strong id="ltLoss">—</strong></div><div>Estimated Stop Loss<strong id="ltEstimate">—</strong></div><div>Return on Risk<strong id="ltReturn">—</strong></div><div>Maximum Allowable Spreads<strong id="ltMaximum">—</strong></div></div><small id="ltEstimateNote"></small><div class="riskError" role="alert" id="ltViolation"></div></section><div class="creditChoice"><label>Est. commission + fees / contract / side ($)<input id="ltFee" type="number" value="0.65" min="0" step=".01"></label><small id="ltCosts"></small></div>
 <small id="ltStamp"></small><pre id="ltSummary" role="status"></pre>
 <div id="ltConfirm" hidden><label id="ltPrompt" for="ltText"></label><input id="ltText" autocomplete="off" spellcheck="false"><button id="ltSend" disabled>Send real order</button> <button id="ltCancel">Cancel review</button></div>
 </details>

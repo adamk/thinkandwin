@@ -43,6 +43,8 @@ pub(in crate::auth) struct Order {
     fill: Option<V>,
     exits: Option<Rules>,
     cap: u64,
+    #[serde(default)]
+    fee_reserve: u64,
     id: Option<u64>,
     previous: Option<u64>,
     started: i64,
@@ -115,6 +117,7 @@ impl Order {
             fill,
             exits,
             cap,
+            fee_reserve: 0,
             id: None,
             previous: None,
             started: Utc::now().timestamp(),
@@ -160,9 +163,11 @@ pub(in crate::auth) fn entry(
     payload: V,
     exits: Option<Rules>,
     cap: u64,
+    fee_reserve: u64,
 ) -> Result<Order, String> {
     empty()?;
-    let o = Order::new(base, payload, None, exits, cap);
+    let mut o = Order::new(base, payload, None, exits, cap);
+    o.fee_reserve = fee_reserve;
     write(Journal::Order(o.clone()))?;
     Ok(o)
 }
@@ -535,7 +540,7 @@ async fn reconcile() -> Result<bool, String> {
                         fill: f.clone(),
                         target,
                         stop,
-                        cap: stop,
+                        cap: rules.max_debit(stop)?,
                         key: String::new(),
                     })?;
                     return Ok(false);
@@ -594,7 +599,7 @@ fn change(o: &mut Order, broker: &V, limit: i64) -> Result<(), String> {
         return Err("Limit must be below spread width.".into());
     }
     if o.fill.is_none() {
-        if ((width - limit) * 100) as u64 * o.quantity() > o.cap {
+        if ((width - limit) * 100) as u64 * o.quantity() > o.cap.saturating_sub(o.fee_reserve) {
             return Err("New entry exceeds the reviewed loss cap.".into());
         }
         if let Some(r) = &o.exits {
@@ -677,6 +682,7 @@ pub async fn replace_live(
             Utc::now().timestamp_millis(),
             &Utc::now().with_timezone(&New_York).format("%F").to_string(),
         )?;
+        let risk = risk.checked_add(o.fee_reserve).filter(|r| *r <= o.cap).ok_or(CHANGED)?;
         new_risk = Some(risk);
         crate::auth::limits::guard(&a, risk)?;
         let count = o.quantity() as i64;
@@ -730,6 +736,7 @@ mod tests {
             payload.clone(),
             None,
             Some(Rules {
+                buffer: 0,
                 take: 60,
                 multiple: 20,
             }),

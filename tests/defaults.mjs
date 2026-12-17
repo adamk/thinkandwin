@@ -36,3 +36,17 @@ test('independent daily budget survives migration and invalid edits',()=>{
   assert.equal(open(data)('DayLoss').value,'900');
   assert.equal(data.get(key),journal);
 });
+
+test('legacy flexible preferences cannot enable market orders on a new Paper ticket',()=>{
+  const html=readFileSync('ui/index.html','utf8');
+  assert.doesNotMatch(html,/shParity|shKind|shCloseKind|shStopCap|value="Market"/);
+  const data=new Map(),a=open(data);
+  a('SaveDefaults').onclick();
+  const key='thinkandwin.paper.defaults.v1',saved=JSON.parse(data.get(key));
+  Object.assign(saved.values,{Parity:'flex',Kind:'Market',Execution:'Market',DayTrades:''});
+  data.set(key,JSON.stringify(saved));
+  const b=open(data);
+  assert.equal(b('Execution').value,'Limit');
+  b('SaveDefaults').onclick();
+  assert.match(b('DefaultsNote').textContent,/Check the risk limits/);
+});

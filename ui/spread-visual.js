@@ -58,6 +58,13 @@ window.spreadVisual=function(field,chain,p,qty,credit,blocked){
     draw('path',{d:'M'+(left?8:392)+' '+y+' H'+(left?110:290)+' L'+x+' '+zero,stroke:color,'stroke-width':3,fill:'none'});
     draw('text',{x:left?8:392,y:win?31:95,fill:color,'text-anchor':left?'start':'end','font-size':13},dollars(win?amounts.gain:-amounts.risk));
   }
+  if(!p.position&&Number.isFinite(chain.spot)&&chain.spot>0){
+    const xSpot=settlement(t,amounts,chain.spot).x;
+    const at=Math.max(8,Math.min(392,xSpot));
+    draw('path',{d:'M'+at+' 7 V107',stroke:'#ffca75','stroke-dasharray':'3 3','stroke-width':1.5});
+    draw('text',{x:at+(at>200?-4:4),y:63,fill:'#ffca75','text-anchor':at>200?'end':'start','font-size':12},
+      (xSpot<8?'← ':'')+'SPX '+chain.spot.toFixed(2)+(xSpot>392?' →':''));
+  }
   const dot=draw('circle',{r:5,fill:'white',stroke:'#172734'});
   const slider=document.createElement('input');
   slider.type='range';
@@ -96,4 +103,88 @@ window.positionPayoff=function(box,position){
   const positionLabel=pending?'Working order · hypothetical if filled':qty+' open · remaining spreads only';
   window.spreadVisual(()=>box,{quotes},{shortId:short,longId:long,width,position:positionLabel,pending},qty,credit,false);
   box.chartKey=key;
+};
+
+// Only offer the displayed contracts. Never substitute another pair on click.
+function nearbyPairs(chain,side,width,now,rule){
+  const sign=side==='P'?-1:1;
+  if(!Number.isFinite(chain.spot)||chain.spot<=0||!Number.isInteger(width)||width<=0)return [];
+  const byStrike=new Map(),out=[];
+  for(const q of chain.quotes)if(q.side===side)byStrike.set(q.strike,byStrike.has(q.strike)?null:q);
+  for(const q of byStrike.values()){
+    if(!q||sign*(q.strike-chain.spot)<=0||q.strike===rule.current)continue;
+    const wing=byStrike.get(q.strike+sign*width);
+    if(!wing)continue;
+    try{
+      const p=paperPair(chain,q.symbol,wing.symbol,now);
+      if(quoteIssue(p))continue;
+      const price={value:rule.custom};
+      const limit=entryCredit(k=>k==='Price'?price:{value:rule.mode},p);
+      if(!(limit>0&&limit<p.width))continue;
+      if(rule.take){
+        const stop=Math.ceil(limit*rule.multiple/500)*500;
+        const cap=stop+rule.buffer;
+        if(!captureDebit(limit,1,rule.take)||p.debit>=stop||stop>=p.width||
+           (!Number.isSafeInteger(cap)||cap%500||cap<stop||cap>=p.width))continue;
+      }
+      const delta=Number.isFinite(q.delta)&&sign*q.delta>0&&Math.abs(q.delta)<=1?Math.abs(q.delta)*100:null;
+      out.push({strike:q.strike,wing:wing.strike,delta,limit,debit:p.debit,credit:p.credit,
+        distance:Math.abs(q.strike-chain.spot),until:Math.min(p.shortTime,p.longTime)+15000});
+    }catch{continue;}
+  }
+  return out.sort((a,b)=>(rule.delta?
+    (a.delta===null?101:Math.abs(a.delta-rule.delta))-(b.delta===null?101:Math.abs(b.delta-rule.delta)):0)||a.distance-b.distance);
+}
+window.strikePicker=function(field,chain,paper,choose){
+  const box=field('Picker');
+  clearTimeout(box.expiry);
+  box.hidden=true;box.replaceChildren();
+  if(!chain||!Number.isSafeInteger(chain.received))return;
+  const now=Date.now(),age=now-chain.received;
+  if(age<0||age>=15000)return;
+  const side=field('Side').value,w=Number(field('Width').value),k=Number(field('Strike').value);
+  const spot=chain.spot;
+  const add=(tag,text)=>{
+    const el=document.createElement(tag);
+    el.textContent=text;box.append(el);return el;
+  };
+  box.hidden=false;
+  let until=chain.received+15000;
+  const expire=()=>{box.hidden=true;box.replaceChildren();};
+  box.expiry=setTimeout(expire,until-now);
+  if(!Number.isFinite(spot)||spot<=0){add('small','SPX unavailable · Cannot verify out-of-the-money strikes.');return;}
+  const gap=(k-spot)*(side==='P'?-1:1);
+  const state=gap===0?'ATM':gap>0?'OTM':'ITM';
+  const badge=add('strong','SPX '+spot.toFixed(2)+(k>0?' · '+k+' '+(side==='P'?'put':'call')+' · '+state+' · '+Math.abs(gap).toFixed(2)+' pts ('+(100*Math.abs(gap)/spot).toFixed(2)+'%)':''));
+  if(k>0&&gap<0)badge.className='strikeWarning';
+  if(!(Number.isInteger(w)&&w>0))return;
+  const mode=field('Pricing').value;
+  const custom=field('Price').value;
+  if(mode==='Custom'&&!custom){add('small','Enter your custom credit to compare pairs.');return;}
+  const rule={current:k,delta:Number(field('Delta').value),mode,custom,
+    take:Number(field('Take').value),multiple:Number(field('Stop').value)/(paper?1:10),
+    buffer:field('Execution').value==='Buffered'?Math.round(Number(field('Buffer').value)*10000):0};
+  const choices=nearbyPairs(chain,side,w,now,rule).slice(0,3);
+  if(!choices.length){add('small','No other fresh OTM pair fits this width and exit settings.');return;}
+  const details=add('details','');
+  details.open=box.expanded??(!k||gap<=0);
+  const summary=document.createElement('summary');
+  summary.textContent='Nearby OTM spreads · '+w+' pts wide · select to preview';
+  details.append(summary);
+  details.ontoggle=()=>{if(details.isConnected)box.expanded=details.open;};
+  const row=document.createElement('div');details.append(row);
+  for(const c of choices){
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent=c.strike+' / '+c.wing+(c.delta===null?'':' · '+c.delta.toFixed(1)+'Δ')+
+      '\nNatural '+(c.credit/10000).toFixed(2)+' · Close '+(c.debit/10000).toFixed(2);
+    until=Math.min(until,c.until);
+    button.onclick=()=>{
+      if(!button.isConnected||Date.now()>=until){expire();return;}
+      box.expanded=false;
+      choose(c.strike);
+    };
+    row.append(button);
+  }
+  clearTimeout(box.expiry);box.expiry=setTimeout(expire,Math.max(0,until-Date.now()));
 };

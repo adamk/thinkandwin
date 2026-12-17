@@ -46,7 +46,7 @@ function paperEntryGuard(o,day){
   if(!o.parity)return;
   if(o.market||!Number.isSafeInteger(o.limit)||o.limit<500||o.limit%500||o.limit>=o.width||
      !Number.isInteger(o.qty)||o.qty<1||o.qty>30)
-    throw Error('Live parity requires a DAY credit limit and 1–30 spreads.');
+    throw Error('Paper requires a DAY credit limit and 1–30 spreads.');
   if(!Number.isSafeInteger(o.dayLoss)||o.dayLoss<=0||o.dayLoss>10000000000||
      !Number.isInteger(o.dayTrades)||o.dayTrades<1||o.dayTrades>10000)
     throw Error('Set Paper daily loss and entry limits first.');
@@ -69,7 +69,7 @@ function paperDay(day,o){
 }
 
 function paperClose(o,qty,limit,p,now,reason='Manual'){
-  if(o.parity&&limit===null)throw Error('Live parity requires a debit limit.');
+  if(o.parity&&limit===null)throw Error('Paper requires a debit limit.');
   if(o.phase!=='Open'||!Number.isInteger(qty)||qty<1||qty>o.filled-o.closed)
     throw Error('Choose a whole number of open spreads.');
   if(limit!==null&&(!Number.isSafeInteger(limit)||limit<500||limit%500||limit>=o.width))

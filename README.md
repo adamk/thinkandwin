@@ -6,24 +6,24 @@ Developed by [Foxchase Trading](https://foxchasetrading.com/). The software is M
 
 thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates every order locally. **Live** can send real Schwab orders. Selecting Live requests an account snapshot. Leaving Live clears pending confirmations. Already submitted orders and previously authorized Live exit monitoring remain active independently of the selected tab. Keep the app open and the computer awake for monitoring.
 
-[Beta.6 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.6)
+[Beta.7 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.7)
 
 ![thinkandwin Paper dashboard showing a simulated 6800/6790 SPXW bull put spread, a 0.85 limit credit and fee-adjusted risk](docs/paper-dashboard.png)
 
 *Paper order preview with synthetic quotes. No brokerage account is connected.*
 
 <details>
-<summary>Open position with expiration P&amp;L (source build after beta.6)</summary>
+<summary>Open position with expiration P&amp;L</summary>
 
 ![Paper position with two open spreads, net P&L, closing debit and an interactive expiration chart](docs/open-position.png)
 
-*This example uses synthetic quotes. The source build keeps the chart visible for working Paper entries and open Paper or confirmed Live spreads. The beta.6 downloads show the chart during entry preview only.*
+*This example uses synthetic quotes. The app keeps the chart visible for working Paper entries and open Paper or confirmed Live spreads.*
 
 </details>
 
 ## Checking for updates
 
-Install beta.6 manually if you have beta.4 or earlier. The app checks the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.
+Install beta.7 manually if you have beta.4 or earlier. The app checks the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.
 
 Click the fox logo to see the installed version or select **Check for Updates**. Starting with beta.5, **Update and Restart** downloads a newer package, verifies its signature and version, installs it and relaunches the app. **View releases** opens the manual downloads. The ZIP is for manual Mac installation. The .tar.gz and .sig assets support in-app updates.
 
@@ -32,6 +32,8 @@ Finish Paper orders and local Live monitoring first. Check positions and working
 ## Paper
 
 Paper and the expanded Live entry ticket refresh quotes automatically while visible. Each request starts five seconds after the previous one finishes. The age indicator uses the older leg. Delta selects the initial strike and the pair stays fixed until you change the selection. Midpoint and Natural update automatically. Custom keeps your price. Live review pauses refresh until you edit, cancel or the review expires. Switching off entry refresh leaves active position monitoring running.
+
+**Nearby OTM spreads** shows fresh out-of-the-money pairs at the selected width, with natural credit and closing debit. Selecting a pair previews its strikes without submitting an order. The ticket still checks risk limits. Paper uses DAY limits for new entries and debit limits for exits. Saved orders retain their existing terms.
 
 Use **Save Paper defaults** to remember risk limits, quantity, strategy, delta, fees and exit preferences on this device. Manual strikes and prices are excluded. Link the daily budget to the per-trade cap to enter one amount, or set separate limits. A trade must fit the remaining daily budget after losses.
 
@@ -49,11 +51,11 @@ New tickets use 10 points. Live and Paper use an editable illustrative $0.65 per
 
 ### Execution differences
 
-Paper uses the same quote filters and 1:1 SPXW vertical convention as Live. One point is $100 per spread. A midpoint is a proposed limit only. New fills require newer quotes on both legs after the minimum latency. Positive slippage worsens the natural price. The simulator does not reproduce complex-book price improvement, queue priority or exchange cancellation races. **Live parity** is the default. Set separate Paper daily loss and entry limits before review. Paper accepts DAY limits for 1–30 equal-leg verticals, one active ticket at a time. The daily budget uses gross loss before fees and gains never increase it. Filled entries count once, including canceled partial fills. Limits persist on submission. The separate Paper-only setting permits market orders and custom entry stop caps. Neither setting can send broker orders. Existing simulations retain their original terms.
+Paper uses the same quote filters and 1:1 SPXW vertical convention as Live. One point is $100 per spread. A midpoint is a proposed limit only. New fills require newer quotes on both legs after the minimum latency. Positive slippage worsens the natural price. The simulator does not reproduce complex-book price improvement, queue priority or exchange cancellation races. Set the Paper daily loss budget and entry limit before review. Paper accepts DAY limits for 1–30 equal-leg verticals, one active ticket at a time. The daily budget uses gross loss before fees and gains never increase it. Filled entries count once, including canceled partial fills. Limits persist on submission. New Paper orders use limit prices for entry and exit. Paper cannot send broker orders. Existing simulations retain their original terms.
 
 Automatic exits compare the natural closing debit to the weighted credit thresholds. The target rounds to the nearest positive 0.05-point debit below the average credit (ties round up) and the stop rounds up to a nickel. The stop submits a simulated debit limit on a later sample. A gap past the maximum can leave the order open. A manual close disables automatic exits for the remaining quantity. The app must stay open and awake. Paper resumes from the last committed quote pair after restart and cannot reconstruct missed trades. After expiration day enter the official final SPX level for simulated intrinsic settlement. Cash posting dates, holidays and exercise fees are not modeled.
 
-The separate Paper ledger starts at $100,000 unless changed. Settings persist with the submitted ticket. Earlier history stays intact and does not seed balances. Equity includes current marks and modeled fees. Estimated buying power reserves open spread risk plus pending entry risk (full width for a market order). Live shows the broker account values and estimates gross position results. This model cannot reproduce account-specific margin or broker settlement.
+The separate Paper ledger starts at $100,000 unless changed. Settings persist with the submitted ticket. Earlier history stays intact and does not seed balances. Equity includes current marks and modeled fees. Estimated buying power reserves open spread risk plus pending entry risk. Live shows the broker account values and estimates gross position results. This model cannot reproduce account-specific margin or broker settlement.
 
 The [Schwab individual pricing guide](https://www.schwab.com/legal/schwab-pricing-guide-for-individual-investors) lists $0.65 per online contract and a buy-to-close waiver at $0.05 or below. Paper applies that waiver to the qualifying short leg at its modeled execution price. Additional exchange, regulatory and sell-side costs default to zero until entered from account confirmations. They round to cents per component per paired fill. Preview costs assume both legs pay commission. Schwab can vary its industry fee. Estimates do not establish actual charges.
 
@@ -140,7 +142,7 @@ Monitoring runs locally across tabs. Keep the computer awake and the app running
 
 ## Run on Windows
 
-**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.6/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Paper. Neither the installer test nor simulated fills validate real broker execution.
+**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.7/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Paper. Neither the installer test nor simulated fills validate real broker execution.
 
 The Windows app includes the same Paper, Live, risk limits, order management and local exits as the Mac build. **Use only one computer at a time for live management.** Positions are held at Schwab, but journals, pending actions, daily limits and exit monitoring are local. They do not sync across machines. Check open orders and disarm local exits on the original computer before switching. Never assume that sleep, logout, or switching computers cancels an order.
 
@@ -158,7 +160,7 @@ After closing the app, run `npx --yes @tauri-apps/cli@2 build --bundles nsis -- 
 
 ## Run on macOS
 
-**Apple Silicon.** [Download the macOS ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.6/thinkandwin-macos-arm64.zip), extract it and move the extracted app to Applications. The app is ad hoc signed and has not been notarized by Apple.
+**Apple Silicon.** [Download the macOS ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.7/thinkandwin-macos-arm64.zip), extract it and move the extracted app to Applications. The app is ad hoc signed and has not been notarized by Apple.
 
 To build from source, install [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) including Xcode command line tools and stable Rust. From the repository root run
 
@@ -187,7 +189,7 @@ The parser expects explicit undelayed status, PM settlement, standard whole-poin
 
 Risk Settings keeps Paper and Live independent. The ticket sizes a new vertical against the per-trade cap, remaining daily loss budget, available funds and 30-spread ceiling. Live also checks account equity. Daily history remains gross. New tickets reserve estimated round-trip costs, including both legs. Estimates assume a fill at the displayed credit and no fee waiver. Paper market entries reserve full width. Actual costs can differ with partial fills.
 
-Local stops require the app awake and connected. Snapshot checks wait two seconds after each request, with stale or unsynchronized legs blocking execution. Account checks and a fresh trigger confirmation add latency. The interval is not a guaranteed response time. Gaps can leave either limit unfilled. Buffered Limit allows a worse debit without moving the trigger. Market stops are restricted to Paper-only execution. No broker-hosted protection or streaming entitlement is assumed.
+Local stops require the app awake and connected. Snapshot checks wait two seconds after each request, with stale or unsynchronized legs blocking execution. Account checks and a fresh trigger confirmation add latency. The interval is not a guaranteed response time. Gaps can leave either limit unfilled. Buffered Limit allows a worse debit without moving the trigger. No broker-hosted protection or streaming entitlement is assumed.
 
 ### Local quote monitoring
 

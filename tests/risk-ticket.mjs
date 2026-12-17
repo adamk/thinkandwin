@@ -30,8 +30,8 @@ test('gap through cap waits, recovery partially fills and duplicate tick after r
   const saved=JSON.stringify(o);o=JSON.parse(saved);tick(4,15400);assert.equal(JSON.stringify(o),saved);
   tick(5,15000);assert.equal(o.phase,'Closed');assert.equal(o.paid,30600);assert.equal(o.exitFees,260);
 });
-test('market stops only in independent Paper mode',()=>{
+test('new tickets reject market stops even with legacy preferences',()=>{
   const f=k=>({value:{Take:50,Execution:'Market'}[k]});
   assert.throws(()=>ctx.stopOptions(f,false),/Limit/);
-  assert.ok(ctx.stopOptions(f,true).marketStop);
+  assert.throws(()=>ctx.stopOptions(f,true),/Limit/);
 });

@@ -11,7 +11,7 @@ function captureDebit(gross,qty,take){
 }
 function quoteIssue(p){
   if(p.credit<=0)return 'No positive natural credit.';
-  if(p.debit>=p.width)return 'Closing debit '+(p.debit/10000).toFixed(2)+' pts must be below the '+(p.width/10000).toFixed(2)+' pt width. Entry blocked. Refresh or choose another pair.';
+  if(p.debit>=p.width)return 'Closing debit '+(p.debit/10000).toFixed(2)+' pts must be below the '+(p.width/10000).toFixed(2)+' pt width. Choose another pair under Nearby OTM spreads.';
   return '';
 }
 function costPreview(pair,limit,qty,take,fee,extra=0){
@@ -68,14 +68,13 @@ function ticketRisk({qty,width,limit,fees,trigger,buffer=0,cap,daily,power,trade
     net:(limit-fees)*qty,risk:netRisk*qty,ror:100*(limit-fees)/netRisk,
     stop:trigger?(trigger-limit)*qty:null};
 }
-function stopOptions(field,paperOnly){
+function stopOptions(field){
   const enabled=Number(field('Take').value)>0;
   const mode=field('Execution'), market=mode.value==='Market';
   field('ExecutionRow').hidden=!enabled;
-  if(mode.options)mode.options[2].disabled=!paperOnly;
   field('BufferRow').hidden=!enabled||mode.value!=='Buffered';
   if(!enabled)return {buffer:0,marketStop:false};
-  if(market&&!paperOnly)throw Error('Choose Limit or Buffered Limit for Live parity.');
+  if(market)throw Error('Choose Limit or Buffered Limit.');
   const b=mode.value==='Buffered'?Number(field('Buffer').value)*100:0;
   if(!Number.isFinite(b)||Math.abs(b-Math.round(b))>1e-6||Math.round(b)%5||mode.value==='Buffered'&&b<=0)
     throw Error('Enter a positive buffer in 0.05 point steps.');

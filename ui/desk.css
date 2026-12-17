@@ -162,3 +162,12 @@ section.tradeRisk,section#shPosition{display:block}
 #shadow .entryRefresh input,#portfolio .entryRefresh input,#shadow #shLinkBudget{width:auto;flex:none}
 .entryRefresh label{white-space:nowrap}
 #shadow .tradeRisk small,#portfolio .tradeRisk small{display:block;margin-top:8px}
+
+.strikePicker{grid-column:1/-1;background:#10232e;border:1px solid #345061;border-radius:10px;padding:10px 14px;font-variant-numeric:tabular-nums}
+.strikePicker strong{color:#8cebd1}
+.strikePicker .strikeWarning{color:#ffca75}
+.strikePicker summary{cursor:pointer;color:#c9e2f2;margin:4px 0}
+.strikePicker small{display:block}
+.strikePicker details div{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.strikePicker details button{white-space:pre-line;background:#193645;color:#e9fbff;border:1px solid #48867f;border-radius:7px;padding:8px;line-height:1.6;cursor:pointer;text-align:left}
+.strikePicker details button:hover{border-color:#8cebd1;background:#214954}

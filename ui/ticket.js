@@ -8,6 +8,7 @@
   let locked=false;
   const refresh=entryRefresh(field,()=>!!suffix&&!sending&&!el('portfolio').hidden&&el('liveTicket').open,fetchEntry);
   function invalidate(){
+    window.strikePicker?.(field,null);
     refresh.mark();field('Quote').disabled=false;
     window.spreadVisual?.(field);
     version++;
@@ -47,24 +48,33 @@
     const now=Date.now(),target=Number(field('Delta').value);
     if(target&&!locked){
       const matched=matchDelta(chain,side,width,target,now,field('Pricing').value);
-      if(!matched)throw Error('No fresh delta match. Fetch quotes or choose a strike.');
+      if(!matched){field('Strike').value='';showPairs();throw Error('No fresh delta match. Fetch quotes or choose a strike.');}
       if(field('Strike').value&&Number(field('Strike').value)!==matched.strike)setEntryMode(field);
       field('Strike').value=matched.strike;locked=true;
     }
+    showPairs();
     const strike=Number(field('Strike').value);
     const {short,long}=ticketLegs(chain,side,strike,width,now);
     const pair=paperPair(chain,short,long,now);
     refresh.mark(Math.min(pair.shortTime,pair.longTime));
     if(quoteIssue(pair)){
       window.spreadVisual?.(field,chain,pair,count(),pair.credit,true);
+      field('Picker').querySelector?.('details')?.setAttribute('open','');
       throw Error(quoteIssue(pair));
     }
     return {short,long,pair};
   }
+  function showPairs(){
+    window.strikePicker?.(field,chain,false,strike=>{
+      if(sending||approved||!chain||!el('liveTicket').open)return;
+      field('Delta').value='';field('Strike').value=String(strike);locked=false;
+      preview();
+    });
+  }
   function preview(){
     invalidate();
     try{
-      const exit=stopOptions(field,false);
+      const exit=stopOptions(field);
       const {short,long,pair}=getPair();
       const qty=count();
       note('Sell '+qty+' '+short+'  ·  Buy '+qty+' '+long+'\nNatural '+(pair.credit/10000).toFixed(2)+'  ·  Mid '+((pair.credit+pair.debit)/20000).toFixed(3)+' pts');
@@ -131,10 +141,11 @@
         return n;
       };
       const take=Number(field('Take').value);
-      const exits=take?{take,multiple:Number(field('Stop').value),buffer:stopOptions(field,false).buffer/100}:null;
+      const exits=take?{take,multiple:Number(field('Stop').value),buffer:stopOptions(field).buffer/100}:null;
       args={short,long,suffix,quantity:count(),limit,cap:amount('Cap'),fee:contractCost(field('Fee').value),exits};
     }catch(e){note(e.message);return;}
     const snapshot=field('EstimateNote').textContent;
+    window.strikePicker?.(field,null);
     refresh.freeze(true);field('Quote').disabled=true;
     version++;clearTimeout(timer);approved=null;input.value='';send.disabled=confirm.hidden=review.disabled=true;
     field('Price').value=(args.limit/100).toFixed(2);

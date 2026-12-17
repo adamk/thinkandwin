@@ -49,3 +49,9 @@ test('Shadow review, partial cancel, tab pause, resume and close use quote IPC a
   assert.equal(state().closed,5);assert.equal(state().phase,'Closed');
   assert.deepEqual([...new Set(calls)],['schwab_snapshot']);
 });
+
+test('Shadow stop labels show credit multiples without changing numerical values',()=>{
+  const html=readFileSync('ui/index.html','utf8');
+  const choices=html.split('id="shStop">')[1].split('</select>')[0];
+  for(const n of [1.5,2,3])assert.ok(choices.includes('<option value="'+n+'"'+(n===2?' selected':'')+'>'+n+'× credit</option>'));
+});

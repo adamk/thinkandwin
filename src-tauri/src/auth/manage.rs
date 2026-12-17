@@ -1,7 +1,9 @@
 pub mod recovery;
+mod remainder;
 use super::{account_token, portfolio::snapshot, ticket::session, ACCOUNT_SESSION};
 use chrono::Utc;
 use chrono_tz::America::New_York;
+use remainder::opened;
 use serde_json::{json, Value as V};
 use std::{sync::Mutex, time::Duration};
 
@@ -28,13 +30,23 @@ fn gross(f: &V) -> i64 {
         .unwrap_or_else(|| f["credit"].as_i64().unwrap_or(0) * size(f))
 }
 fn fill(o: &V, pos: &[V], day: &str) -> Option<V> {
+    let f = entry_execution(o, day)?;
+    matches_position(&f, pos).then_some(f)
+}
+fn matches_position(f: &V, pos: &[V]) -> bool {
+    pos.len() == 2
+        && [("short", -1.), ("long", 1.)].iter().all(|(key, sign)| {
+            pos.iter()
+                .any(|p| p["symbol"] == f[*key] && p["qty"].as_f64() == Some(sign * size(f) as f64))
+        })
+}
+fn entry_execution(o: &V, day: &str) -> Option<V> {
     let (count, requested) = super::limits::executed(o, true)?;
     if !single(o)
         || requested > 30
         || o["orderType"] != "NET_CREDIT"
         || o["complexOrderStrategyType"] != "VERTICAL"
         || count > 30
-        || pos.len() != 2
     {
         return None;
     }
@@ -45,16 +57,13 @@ fn fill(o: &V, pos: &[V], day: &str) -> Option<V> {
     if legs[0]["legId"] == legs[1]["legId"] {
         return None;
     }
-    let leg = |instruction: &str, qty: f64| -> Option<_> {
+    let leg = |instruction: &str| -> Option<_> {
         let l = legs.iter().find(|l| l["instruction"] == instruction)?;
         let symbol = l["instrument"]["symbol"].as_str()?;
         if l["instrument"]["assetType"] != "OPTION"
             || symbol.len() != 21
             || !symbol.is_ascii()
             || !symbol.starts_with(&format!("SPXW  {day}"))
-            || !pos
-                .iter()
-                .any(|p| p["symbol"] == symbol && p["qty"].as_f64() == Some(qty * count as f64))
         {
             return None;
         }
@@ -64,8 +73,8 @@ fn fill(o: &V, pos: &[V], day: &str) -> Option<V> {
             symbol[13..].parse::<i64>().ok()?,
         ))
     };
-    let (s, bid, k) = leg("SELL_TO_OPEN", -1.)?;
-    let (l, ask, w) = leg("BUY_TO_OPEN", 1.)?;
+    let (s, bid, k) = leg("SELL_TO_OPEN")?;
+    let (l, ask, w) = leg("BUY_TO_OPEN")?;
     let width = (k - w).abs() / 10;
     if s[12..13] != l[12..13]
         || !matches!(
@@ -95,11 +104,8 @@ fn fill(o: &V, pos: &[V], day: &str) -> Option<V> {
 
 pub(super) fn actions(rows: &[V], pos: &[V], day: &str) -> V {
     let mut cancel = vec![];
-    let mut fills = vec![];
+    let fill = remainder::position(rows, pos, day);
     for o in rows {
-        if let Some(f) = fill(o, pos, day) {
-            fills.push(f)
-        }
         if !single(o)
             || o["cancelable"] != true
             || !matches!(
@@ -134,7 +140,7 @@ pub(super) fn actions(rows: &[V], pos: &[V], day: &str) -> V {
             }
         }
     }
-    json!({"cancel":cancel,"fill":if fills.len()==1{fills.pop()}else{None}})
+    json!({"cancel":cancel,"fill":fill})
 }
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
@@ -229,7 +235,7 @@ fn thresholds(f: &V, take: i64, multiple: i64, cap: i64) -> Result<(i64, i64), S
     if !(1..=99).contains(&take) || !matches!(multiple, 15 | 20 | 30) || c <= 0 || c > 10000000 {
         return Err(CHANGED.into());
     }
-    let n = size(f);
+    let n = opened(f);
     if !(1..=30).contains(&n) {
         return Err(CHANGED.into());
     }
@@ -275,7 +281,10 @@ fn closing(p: &Plan, d: i64) -> Option<V> {
     Some(close_payload(&p.fill, limit))
 }
 fn close_payload(fill: &V, limit: i64) -> V {
-    let leg = |key: &str, action: &str| json!({"instruction":action,"quantity":size(fill),"instrument":{"symbol":fill[key],"assetType":"OPTION"}});
+    sized_close(fill, limit, size(fill))
+}
+fn sized_close(fill: &V, limit: i64, quantity: i64) -> V {
+    let leg = |key: &str, action: &str| json!({"instruction":action,"quantity":quantity,"instrument":{"symbol":fill[key],"assetType":"OPTION"}});
 
     json!({"orderStrategyType":"SINGLE","complexOrderStrategyType":"VERTICAL","duration":"DAY","session":"NORMAL","orderType":"NET_DEBIT","price":format!("{}.{:02}",limit/100,limit%100),"orderLegCollection":[leg("short","BUY_TO_CLOSE"),leg("long","SELL_TO_CLOSE")]})
 }
@@ -334,9 +343,9 @@ async fn watch(p: Plan) {
             tokio::time::sleep(Duration::from_secs(10)).await;
             continue;
         };
-        let credit = gross(&p.fill);
-        let total = d * size(&p.fill);
-        update(&p,format!("Local exits · Debit {:.2} · Est. gross P&L ${:+} · {:.1}% captured · Target ≤ {:.2} · Stop ≥ {:.2} · Max debit {:.2} · {} ET",d as f64/100.,credit-total,100.*(credit-total) as f64/credit as f64,p.target as f64/100.,p.stop as f64/100.,p.cap as f64/100.,Utc::now().with_timezone(&New_York).format("%T")),false);
+        let credit = gross(&p.fill) as f64 * size(&p.fill) as f64 / opened(&p.fill) as f64;
+        let total = (d * size(&p.fill)) as f64;
+        update(&p,format!("Local exits · Debit {:.2} · Est. gross P&L ${:+.2} · {:.1}% captured · Target ≤ {:.2} · Stop ≥ {:.2} · Max debit {:.2} · {} ET",d as f64/100.,credit-total,100.*(credit-total)/credit,p.target as f64/100.,p.stop as f64/100.,p.cap as f64/100.,Utc::now().with_timezone(&New_York).format("%T")),false);
         if closing(&p, d).is_some() {
             let _lock = ACCOUNT_SESSION.lock().await;
             if !current(&STATE.lock().unwrap(), &p) {
@@ -420,6 +429,7 @@ async fn submit_close(
 #[tauri::command]
 pub async fn manual_close(
     fill: V,
+    quantity: i64,
     suffix: String,
     limit: i64,
     confirmation: String,
@@ -429,7 +439,7 @@ pub async fn manual_close(
     if limit < 5
         || limit % 5 != 0
         || limit >= fill["width"].as_i64().ok_or(CHANGED)?
-        || confirmation != format!("CLOSE {suffix} {}.{:02}", limit / 100, limit % 100)
+        || !valid_close_request(&fill, quantity, &suffix, limit, &confirmation)
         || !session()
     {
         return Err(CHANGED.into());
@@ -444,12 +454,23 @@ pub async fn manual_close(
         &base,
         &token,
         &fill,
-        close_payload(&fill, limit),
+        sized_close(&fill, limit, quantity),
         key.as_deref(),
     )
     .await
 }
 
+fn valid_close_request(f: &V, n: i64, suffix: &str, limit: i64, confirmation: &str) -> bool {
+    if !(1..=30).contains(&n) || n > size(f) || f["working"] == true {
+        return false;
+    }
+    let qty = if size(f) > 1 || f["opened"].is_number() {
+        format!(" {n}")
+    } else {
+        String::new()
+    };
+    confirmation == format!("CLOSE {suffix}{qty} {}.{:02}", limit / 100, limit % 100)
+}
 fn close_status(o: &V, id: u64, f: &V) -> Option<(bool, String)> {
     if o["orderId"].as_u64() != Some(id) || o["orderType"] != "NET_DEBIT" || !single(o) {
         return None;
@@ -480,7 +501,7 @@ fn close_status(o: &V, id: u64, f: &V) -> Option<(bool, String)> {
                 (Some(b), Some(s), Some(c)) if b >= s && ids[0] != ids[1] => format!(
                     " · Debit {:.2} · Gross P&L ${:+}",
                     (b - s) as f64 / (100 * size(f)) as f64,
-                    c - b + s
+                    c - f["closedDebit"].as_i64().unwrap_or(0) - b + s
                 ),
                 _ => " · Execution prices unavailable".into(),
             };
@@ -739,7 +760,7 @@ pub struct Rules {
 }
 impl Rules {
     fn filled_levels(&self, f: &V) -> Result<(i64, i64), String> {
-        let n = size(f);
+        let n = opened(f);
         let cap = (gross(f) * self.multiple + 50 * n - 1) / (50 * n) * 5;
         thresholds(f, self.take, self.multiple, cap)
     }
@@ -766,6 +787,9 @@ pub(super) fn ready() -> Result<(), String> {
 }
 
 fn matches_entry(f: &V, id: u64, payload: &V) -> bool {
+    if f["opened"].is_number() {
+        return false;
+    }
     let legs = &payload["orderLegCollection"];
     f.is_object()
         && f["id"] == id.to_string()

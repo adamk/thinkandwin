@@ -115,16 +115,17 @@
         cancels.append(edit);
       }
     }
-    if(fill?.working)return;
+    if(fill?.working||data.complete===false||data.management.tracked||data.management.unresolved)return;
     if(!fill){
       if(data.positions.length)exits.append(node('small','Local exits require one matched same-day SPXW vertical with confirmed leg fills. Manage other positions at Schwab.'));
       return;
     }
     if(monitor.key&&monitor.rules?.id!==fill.id)return;
-    const qty=fill.quantity??1,gross=fill.gross??fill.credit*qty;
+    const qty=fill.quantity??1,opened=fill.opened??qty;
+    const basis=fill.gross??fill.credit*opened,gross=basis*qty/opened;
     const box=node('details'),grid=node('div'),summary=node('pre');
     grid.className='ticketGrid';
-    box.append(node('summary','Automatic exits · '+fill.short+' / '+fill.long+' · '+qty+' × '+(gross/qty/100).toFixed(gross%qty?4:2)+' avg credit'),
+    box.append(node('summary','Automatic exits · '+fill.short+' / '+fill.long+' · '+qty+' × '+(gross/qty/100).toFixed(basis%opened?4:2)+' avg credit'),
       node('small','Local only · Checks about every 10 seconds while awake. Missing quotes pause triggers. Quitting ends monitoring. One DAY debit limit, no retries. A triggered order may remain unfilled. Verify fills at Schwab.'),grid,summary);
     exits.append(box);
     const take=select(grid,'Premium captured',[[50,'50%'],[25,'25%'],[60,'60%'],[75,'75%']]);
@@ -132,7 +133,7 @@
     const mult=select(grid,'Stop debit',[[20,'2× credit'],[15,'1.5× credit'],[30,'3× credit']]);
     const label=node('label','Max stop debit (pts)'),cap=node('input');
     cap.type='number';cap.step='0.05';cap.min='0.05';label.append(cap);grid.append(label);
-    const thresholds=()=>[Math.floor(gross*(100-Number(take.value))/(500*qty))*5,Math.ceil(gross*Number(mult.value)/(50*qty))*5];
+    const thresholds=()=>[Math.floor(basis*(100-Number(take.value))/(500*opened))*5,Math.ceil(basis*Number(mult.value)/(50*opened))*5];
     function params(){
       const [target,trigger]=thresholds(),n=Math.round(Number(cap.value)*100);
       if(target<5||!Number.isSafeInteger(n)||Math.abs(n-Number(cap.value)*100)>1e-6||n%5||n<trigger||n>=fill.width){

@@ -30,7 +30,7 @@
 <label>Min credit (pts)<input id="shPrice" type="number" step=".05" placeholder="Natural ↑"></label>
 <label>Loss cap ($)<input id="shCap" type="number" value="2000"></label>
 <label>Capture % (0 manual)<input id="shTake" type="number" value="60" min="0" max="99"></label>
-<label>Stop limit<select id="shStop"><option>1.5</option><option selected>2</option><option>3</option></select></label>
+<label>Stop debit and limit<select id="shStop"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
 <label>Cost / contract / side ($)<input id="shFee" type="number" value="0.65" step=".01" min="0"></label>
 </div>
 <pre id="shSummary"></pre><small id="shStatus" role="status"></small>

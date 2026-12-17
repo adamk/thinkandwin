@@ -448,6 +448,20 @@ async fn reconcile() -> Result<bool, String> {
     };
     let mut text = format!("{label} #{id} · {status}");
     let mut state = phase(&broker);
+    if let Some(prior) = &order.fill {
+        if state == Phase::Partial
+            || (state == Phase::Filled && order.quantity() < size(prior) as u64)
+        {
+            let (working, detail) = remainder::reconcile(&a, prior, &broker).ok_or(PARTIAL)?;
+            if working {
+                message(detail);
+                return Ok(true);
+            }
+            clear()?;
+            finish(detail);
+            return Ok(false);
+        }
+    }
     if state == Phase::Partial && order.fill.is_none() {
         let f = &a["management"]["fill"];
         let detail = a["positions"]

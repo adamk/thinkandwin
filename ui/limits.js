@@ -41,7 +41,7 @@
   };
   window.riskActions=(data,monitor)=>{
     el('quickCancel').hidden=!data?.management?.cancel?.length;
-    el('quickClose').hidden=Boolean(!data?.management?.fill||data.management.fill.working||monitor.busy||monitor.attempted||monitor.waiting);
+    el('quickClose').hidden=Boolean(!data?.management?.fill||data.management.fill.working||data.complete===false||data.management.tracked||data.management.unresolved||monitor.busy||monitor.attempted||monitor.waiting);
   };
   el('quickCancel').onclick=()=>{
     const panel=el('cancelPanel');

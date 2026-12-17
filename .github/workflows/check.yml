@@ -72,14 +72,14 @@ jobs:
           if-no-files-found: error
   release:
     needs: [mac, windows]
-    if: github.repository == 'adamk/thinkandwin' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'adamk/thinkandwin' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '7370d7f0da16dc2642d3da1d843e3f6597a8daa5'
     runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: write
     env:
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ github.ref_name }}
+      TAG: v0.1.0-beta.2
       TARGET: ${{ github.sha }}
       BUILD: ${{ github.run_id }}
     steps:
@@ -107,6 +107,10 @@ jobs:
           flags=()
           if [[ "$TAG" == *-* ]]; then flags+=(--prerelease --latest=false); fi
           cat > notes.md <<'NOTES'
+          **New in beta.2** — Close part of a Live position, track partial fills, and review realized and remaining gross P&L. Stop choices now show multiples of the opening credit.
+
+          **Submitting a close disables local exits for the whole position.** After the order ends, verify the remaining size and explicitly rearm exits if needed. The app never automatically resubmits an unfinished close.
+
           Desktop builds for Windows x64 and Apple Silicon Macs. Includes Practice, Paper desk, Shadow, and optional Schwab Live trading.
 
           **Experimental. Live can submit real orders.** Real fills and broker-side recovery have not been fully validated. Start with Practice or Shadow. Use one computer for live management. Local exits require the app to remain running and awake.
@@ -117,7 +121,7 @@ jobs:
 
           See the [setup guide](https://github.com/adamk/thinkandwin#schwab-api-setup) for Schwab sign-in. Offline Practice requires no brokerage account.
           NOTES
-          gh release create "$TAG" dist/* --verify-tag --title "thinkandwin $TAG" --notes-file notes.md "${flags[@]}"
+          gh release create "$TAG" dist/* --target "$TARGET" --title "thinkandwin $TAG" --notes-file notes.md "${flags[@]}"
           test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$TARGET"
           mkdir verify
           cd verify

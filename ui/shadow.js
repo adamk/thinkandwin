@@ -54,6 +54,16 @@ function shadowSession(day,now){
     bar.hidden=false;
   }
   function restoreDefaults(){
+    try{loadPreferences();}
+    finally{syncStartingFunds();}
+  }
+  function syncStartingFunds(){
+    const input=field('Funds');
+    input.readOnly=book.startingFunds!=null;
+    input.title=input.readOnly?'Change the starting balance under Paper history → Reset Paper Account.':'';
+    if(input.readOnly)input.value=(book.startingFunds/100).toFixed(2);
+  }
+  function loadPreferences(){
     try{
       const text=localStorage.getItem(defaultsKey);
       if(!text){
@@ -99,13 +109,79 @@ function shadowSession(day,now){
     return Math.round(n);
   }
   function funds(){return field('Funds').value===''?10000000:rate('Funds',100,100000000000);}
-  function save(order,history=book.history,net=book.net??0,day=book.day){
+  function persist(state){
     if(localStorage.getItem(key)!==raw)throw Error('Paper journal changed. Reopen this tab.');
-    const next=JSON.stringify({...book,order,history,net,day,
-      settings:Object.fromEntries(settings.map(k=>[k,field(k).value]))});
+    const next=JSON.stringify(state);
     localStorage.setItem(key,next);
     raw=next;book=JSON.parse(next);
   }
+  function save(order,history=book.history,net=book.net??0,day=book.day){
+    persist({...book,order,history,net,day,
+      settings:Object.fromEntries(settings.map(k=>[k,field(k).value]))});
+  }
+  function canReset(){
+    const o=book?.order;
+    return visible&&!!book&&(!o||(['Closed','Canceled'].includes(o.phase)&&o.filled===o.closed));
+  }
+  function resetControls(){
+    const blocked=!canReset();
+    if(!blocked&&field('ResetAccount').disabled)field('ResetNote').textContent='';
+    field('ResetAccount').disabled=blocked;
+    if(blocked){
+      field('ResetPanel').hidden=true;
+      field('ResetNote').textContent=book?'Finish Paper orders and close all Paper positions first.':'Paper journal unavailable.';
+    }
+    field('ResetAccount').hidden=!field('ResetPanel').hidden;
+  }
+  function showArchives(){
+    const past=book.archives??[];
+    field('PastAccounts').hidden=!past.length;
+    field('PastHistory').textContent=past.join('\n\n────────────\n\n');
+  }
+  function cancelReset(){
+    field('ResetPanel').hidden=true;
+    field('ResetNote').textContent='';
+    resetControls();
+  }
+  field('CancelReset').onclick=cancelReset;
+  field('HistoryPanel').ontoggle=()=>{if(!field('HistoryPanel').open)cancelReset();};
+  field('ResetAccount').onclick=()=>{
+    if(!canReset())return;
+    field('NewBalance').value=field('Funds').value||'100000';
+    field('ResetPanel').hidden=false;
+    field('ResetNote').textContent='';
+    resetControls();
+    field('NewBalance').focus?.();
+  };
+  field('ConfirmReset').onclick=()=>{
+    if(field('ResetPanel').hidden||!canReset())return;
+    const note=field('ResetNote'),value=field('NewBalance').value.trim();
+    const amount=Math.round(Number(value)*100);
+    if(!/^(?:[0-9]+(?:\.[0-9]{1,2})?|\.[0-9]{1,2})$/.test(value)||amount<1||amount>100000000000){
+      note.textContent='Enter $0.01 to $1,000,000,000.00 with up to two decimal places.';
+      return;
+    }
+    const o=book.order;
+    try{
+      const net=(book.net??0)+(o?paperTotals(o).realizedNet:0);
+      const history=o?[describe(o),...book.history]:book.history;
+      const archives=book.archives??[];
+      const summary='Reset '+new Date().toLocaleString('en-US',{timeZone:'America/New_York'})+' ET · Closed net P&L '+dollars(net);
+      const previous=history.length||net||book.day?[summary+'\n\n'+history.join('\n\n'),...archives]:archives;
+      // Store the archive and new account together. A failed write leaves both untouched.
+      persist({...book,order:null,net:0,history:[],day:null,archives:previous,startingFunds:amount,
+        settings:{...book.settings,Funds:(amount/100).toFixed(2)}});
+    }catch{
+      note.textContent='Reset failed. Check storage and reopen Paper to reload the journal.';
+      return;
+    }
+    version++;clearTimeout(poll);clearTimeout(expiry);chain=draft=null;locked=false;
+    if(o)restoreDefaults();else syncStartingFunds();
+    cancelReset();showArchives();
+    window.spreadVisual?.(field);riskView(field,null);render();refresh.reset();
+    message('');status('Fetch fresh quotes to review a new Paper order.');
+    note.textContent='Paper account reset to '+dollars(amount)+'.';
+  };
   function pair(o){
     if(!chain||chain.date!==o.date||!shadowSession(o.date,Date.now()))throw Error('Use fresh same-day quotes during the regular session.');
     const p=paperPair(chain,o.short,o.long,Date.now());
@@ -267,6 +343,7 @@ function shadowSession(day,now){
     field('EntryWarning').hidden=!!o||!draft?.warning;
     field('EntryWarning').textContent=o?'':draft?.warning||'';
     field('Summary').textContent=o?'':draft?.summary||'';
+    resetControls();
     field('History').textContent=book.history.join('\n\n')||'No archived simulations.';
     if(p)expiry=setTimeout(()=>{window.spreadVisual?.(field);draft=null;riskView(field,null);render();status('Quotes expired.');if(active())alarm('Checks suspended · Stale quotes.');},Math.max(0,Math.min(p.shortTime,p.longTime)+(active()?5000:15000)-Date.now()));
   }
@@ -461,6 +538,9 @@ function shadowSession(day,now){
     [book.order.st,book.order.lt].every(Number.isSafeInteger);
   window.showShadow=on=>{
     visible=on;
+    field('ResetPanel').hidden=true;
+    field('ResetNote').textContent='';
+    resetControls();
     // Active orders own their quote loop. Navigation only discards unsubmitted reviews.
     if(active())return;
     version++;clearTimeout(poll);clearTimeout(expiry);draft=chain=null;riskView(field,null);
@@ -471,6 +551,8 @@ function shadowSession(day,now){
       raw=localStorage.getItem(key);
       const saved=raw===null?{order:null,history:[]}:JSON.parse(raw);
       if(!Array.isArray(saved.history)||!Number.isSafeInteger(saved.net??0))throw Error();
+      if(saved.archives!=null&&(!Array.isArray(saved.archives)||!saved.archives.every(v=>typeof v==='string')))throw Error();
+      if(saved.startingFunds!=null&&(!Number.isSafeInteger(saved.startingFunds)||saved.startingFunds<1||saved.startingFunds>100000000000))throw Error();
       const o=saved.order;
       if(o!==null&&(!['Working','Closing','Closed','Open','Canceled'].includes(o.phase)||
         ![o.qty,o.filled,o.closed,o.gross,o.paid,o.width,o.fee].every(Number.isSafeInteger)||
@@ -479,7 +561,8 @@ function shadowSession(day,now){
       if(o&&!o.nearest)o.legacyTarget=true;
       book=saved;
       for(const k of settings)if(typeof book.settings?.[k]==='string')field(k).value=book.settings[k];
-      if(!o)restoreDefaults();else field('LinkBudget').checked=false;
+      if(!o)restoreDefaults();else{field('LinkBudget').checked=false;syncStartingFunds();}
+      showArchives();
       field('Fetch').disabled=false;refresh.schedule();
       render();status('Fetch real quotes to review a simulation.');
       if(book.order&&today()>book.order.date)status('DAY expired. Settle remaining spreads or archive flat orders.');
@@ -490,6 +573,7 @@ function shadowSession(day,now){
       }
     }catch{
       book=null;
+      resetControls();field('PastHistory').textContent='';field('PastAccounts').hidden=true;
       field('BudgetBar').hidden=true;
       for(const k of ['Equity','Power','Net','Entries','BudgetStatus'])field(k).textContent='—';
       for(const key of ['Ticket','Review','Submit','Edit','Replace','Cancel','ClosePanel','Settlement','Reset'])field(key).hidden=true;

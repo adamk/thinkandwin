@@ -1,4 +1,9 @@
 [hidden]{display:none!important}
+#shResetPanel{padding:14px;background:#112633;border:1px solid #385363;border-radius:10px;font-size:14px}
+#shResetPanel label{display:grid;gap:5px;max-width:240px}
+#shResetPanel p{line-height:1.5;color:#c9dce6}
+#shConfirmReset{background:#78edce;color:#09212b;padding:8px 12px;border:0;border-radius:6px;font-weight:650}
+#shPastHistory{white-space:pre-wrap;overflow-wrap:anywhere}
 body{margin:0 auto;padding:0 24px 14px;max-width:1040px}
 header,.feedBar,.titleRow,.execution,.execution label,.actionRow,.watchLine,.bounds,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 header{padding:12px 0;justify-content:space-between}

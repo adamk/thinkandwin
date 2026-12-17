@@ -6,7 +6,7 @@ Developed by [Foxchase Trading](https://foxchasetrading.com/). The software is M
 
 thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates every order locally. **Live** can send real Schwab orders. Selecting Live requests an account snapshot. Leaving Live clears pending confirmations. Already submitted orders and previously authorized Live exit monitoring remain active independently of the selected tab. Keep the app open and the computer awake for monitoring.
 
-[Beta.9 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.9)
+[Beta.10 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.10)
 
 ![thinkandwin Paper dashboard showing a simulated 6800/6790 SPXW bull put spread, a 0.85 limit credit and fee-adjusted risk](docs/paper-dashboard.png)
 
@@ -23,18 +23,18 @@ thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates eve
 
 ## Checking for updates
 
-Install beta.9 manually if you have beta.4 or earlier. The app checks the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.
+Install beta.10 manually if you have beta.4 or earlier. The app checks the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.
 
 Click the fox logo to see the installed version or select **Check for Updates**. Starting with beta.5, **Update and Restart** downloads a newer package, verifies its signature and version, installs it and relaunches the app. **View releases** opens the manual downloads. The ZIP is for manual Mac installation. The .tar.gz and .sig assets support in-app updates.
 
-**Upgrading from beta.5 through beta.8?** Finish Paper positions and working orders before using the older updater. The new confirmation becomes available once beta.9 is installed.
+**Upgrading from beta.5 through beta.8?** Finish Paper positions and working orders before using the older updater. The new confirmation becomes available once beta.9 or later is installed.
 
 For updates from beta.9 onward, finish or cancel working Paper orders first. For a saved open Paper position, confirm **Restart with Paper position**. Monitoring pauses during restart. The app reloads the position and resumes checks automatically with fresh quotes on the same trading day. Triggers during the gap can be missed. Keep Live flat with no working orders or local exit monitoring. Check positions and working orders directly with Schwab. The updater checks local activity and the order journal. It cannot detect every order placed elsewhere. Restarting interrupts local monitoring.
 
 <details>
 <summary>Restart confirmation with an open Paper position</summary>
 
-![Beta.9 asking for confirmation before pausing Paper monitoring and restarting](docs/paper-restart.png)
+![Beta.10 asking for confirmation before pausing Paper monitoring and restarting](docs/paper-restart.png)
 
 *Simulated update prompt. Choose Done to keep monitoring without restarting.*
 
@@ -45,6 +45,8 @@ For updates from beta.9 onward, finish or cancel working Paper orders first. For
 Paper and the expanded Live entry ticket refresh quotes automatically while visible. Each request starts five seconds after the previous one finishes. The age indicator uses the older leg. Delta selects the initial strike and the pair stays fixed until you change the selection. Midpoint and Natural update automatically. Custom keeps your price. Live review pauses refresh until you edit, cancel or the review expires. Switching off entry refresh leaves active position monitoring running.
 
 **Nearby OTM spreads** shows fresh out-of-the-money pairs at the selected width, with natural credit and closing debit. Selecting a pair previews its strikes without submitting an order. The ticket still checks risk limits. Paper uses DAY limits for new entries and debit limits for exits. Saved orders retain their existing terms.
+
+To start fresh, open **Paper history → Reset Paper Account**, enter a positive starting balance and select **Confirm reset**. Close all Paper positions and finish or cancel working orders first. The app moves prior trades to **Previous Paper accounts** and clears Paper P&L, daily entry count and daily loss usage. Saved preferences and Live are unchanged. After a reset, use this same control to change the starting balance.
 
 Use **Save Paper defaults** to remember risk limits, quantity, strategy, delta, fees and exit preferences on this device. Manual strikes and prices are excluded. Link the daily budget to the per-trade cap to enter one amount, or set separate limits. A trade must fit the remaining daily budget after losses.
 
@@ -153,7 +155,7 @@ Monitoring runs locally across tabs. Keep the computer awake and the app running
 
 ## Run on Windows
 
-**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.9/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Paper. Neither the installer test nor simulated fills validate real broker execution.
+**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.10/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Paper. Neither the installer test nor simulated fills validate real broker execution.
 
 The Windows app includes the same Paper, Live, risk limits, order management and local exits as the Mac build. **Use only one computer at a time for live management.** Positions are held at Schwab, but journals, pending actions, daily limits and exit monitoring are local. They do not sync across machines. Check open orders and disarm local exits on the original computer before switching. Never assume that sleep, logout, or switching computers cancels an order.
 
@@ -171,7 +173,7 @@ After closing the app, run `npx --yes @tauri-apps/cli@2 build --bundles nsis -- 
 
 ## Run on macOS
 
-**Apple Silicon.** [Download the macOS ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.9/thinkandwin-macos-arm64.zip), extract it and move the extracted app to Applications. The app is ad hoc signed and has not been notarized by Apple.
+**Apple Silicon.** [Download the macOS ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.10/thinkandwin-macos-arm64.zip), extract it and move the extracted app to Applications. The app is ad hoc signed and has not been notarized by Apple.
 
 To build from source, install [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) including Xcode command line tools and stable Rust. From the repository root run
 

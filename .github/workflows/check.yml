@@ -3,37 +3,8 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  mac:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: d0fa11c708b5fbe77f87e4ecd236c5ec84f90031
-          persist-credentials: false
-      - run: test "$(uname -m)" = arm64
-      - run: node --test tests/*.mjs
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
-      - run: cargo build --manifest-path src-tauri/Cargo.toml
-      - name: Build macOS test app
-        run: npx --yes @tauri-apps/cli@2 build --bundles app
-      - name: Archive test build
-        run: |
-          app=src-tauri/target/release/bundle/macos/thinkandwin.app
-          test -x "$app/Contents/MacOS/thinkandwin"
-          codesign --force --sign - "$app"
-          codesign --verify --deep --strict "$app"
-          ditto -c -k --keepParent "$app" thinkandwin-mac.zip
-          check_dir=$(mktemp -d)
-          ditto -x -k thinkandwin-mac.zip "$check_dir"
-          codesign --verify --deep --strict "$check_dir/thinkandwin.app"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: thinkandwin-macos-${{ runner.arch }}
-          path: thinkandwin-mac.zip
-          if-no-files-found: error
   release:
-    needs: mac
-    if: github.repository == 'adamk/thinkandwin' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == 'd0fa11c708b5fbe77f87e4ecd236c5ec84f90031'
+    if: github.repository == 'adamk/thinkandwin' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '5f21cfb55bea3fee77640718157c4b623ebd3b05'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -41,8 +12,9 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       TAG: v0.1.0-beta.2
-      TARGET: d0fa11c708b5fbe77f87e4ecd236c5ec84f90031
-      BUILD: ${{ github.run_id }}
+      TARGET: ${{ github.sha }}
+      BUILD: 49941999167
+      SOURCE: d0fa11c708b5fbe77f87e4ecd236c5ec84f90031
     steps:
       - name: Verify build and collect desktop packages
         env:
@@ -50,7 +22,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
-          gh api "repos/$GH_REPO/actions/artifacts/17064332036" | jq -e --arg sha "$TARGET" '.workflow_run.head_sha == $sha and .expired == false'
+          gh api "repos/$GH_REPO/compare/$SOURCE...$TARGET" | jq -e '[.files[].filename] == [".github/workflows/check.yml"] and .status == "ahead"'
+          gh api "repos/$GH_REPO/actions/artifacts/17064332036" | jq -e --arg sha "$SOURCE" '.workflow_run.head_sha == $sha and .expired == false'
           gh run download 49938500961 -n thinkandwin-windows-x64 -D win
           gh run download "$BUILD" -n thinkandwin-macos-ARM64 -D mac
           mkdir dist
@@ -61,6 +34,8 @@ jobs:
           unzip -tq *.zip
           unzip -Z1 *.zip | grep -Fx 'thinkandwin.app/Contents/MacOS/thinkandwin'
           sha256sum *.exe *.zip | tee SHA256SUMS.txt
+          echo "763fec6fa4fdaf51783fe934307adb6bf41d250e474feea3ba77850c3934ba64  thinkandwin-windows-x64-setup.exe" | sha256sum -c -
+          echo "305517c5334cfa5cf38d0dc745c241b22c9f073beb24a518ab574ba2b056f3ac  thinkandwin-macos-arm64.zip" | sha256sum -c -
       - name: Publish and verify downloadable assets
         env:
           GH_TOKEN: ${{ github.token }}

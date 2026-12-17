@@ -15,10 +15,29 @@
     loss.value=limits?.loss?String(limits.loss/100):'';
     trades.value=limits?.trades?String(limits.trades):'';
     displayPause(!!limits?.paused);
-    const configured=limits?.loss&&limits?.trades;
-    const numbers=daily&&complete?daily.trades+' / '+limits?.trades+' entries · '+(daily.flat?
-      dollars(daily.pnl)+' gross · '+dollars(Math.max(0,limits?.loss+Math.min(0,daily.pnl)))+' remaining':'Open exposure · Budget checked when flat'):'Fill history unavailable';
-    el('riskSummary').textContent='Risk Settings · '+(configured?numbers:'Set limits to enable entries');
+    const entries=el('brokerEntries'),bar=el('brokerBudgetBar'),label=el('brokerBudgetStatus');
+    const configured=limits?.loss>0&&limits?.trades>0;
+    const known=complete===true&&Number.isSafeInteger(daily?.trades)&&daily.trades>=0;
+    entries.textContent=known?daily.trades+(configured?' / '+limits.trades:' used'):'—';
+    entries.className=known&&configured&&daily.trades>=limits.trades?'loss':'';
+    bar.hidden=true;
+    bar.className=label.className='';
+    el('riskSummary').textContent='Risk Settings'+(configured?'':' · Set limits to enable entries');
+    if(!known||typeof daily.flat!=='boolean'||!Number.isSafeInteger(daily.pnl)){
+      label.textContent='Fill history unavailable · Refresh account';
+    }else if(!configured){
+      label.textContent=limits?'Set daily limits in Risk Settings':'Saved limits unavailable · Refresh account';
+    }else if(!daily.flat){
+      label.textContent='Open exposure · Refresh account when flat';
+    }else{
+      const used=Math.max(0,-daily.pnl),remaining=Math.max(0,limits.loss-used);
+      label.textContent=dollars(used)+' used of '+dollars(limits.loss)+' · '+dollars(remaining)+' remaining';
+      if(!remaining)label.className=bar.className='loss';
+      bar.max=limits.loss;
+      bar.value=Math.min(used,limits.loss);
+      bar.hidden=false;
+      el('riskSummary').textContent+=' · Gross P&L today '+dollars(daily.pnl);
+    }
   };
   for(const field of [loss,trades])field.oninput=()=>{
     window.ticketBudget=null;window.invalidateReview();

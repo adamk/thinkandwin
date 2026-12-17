@@ -65,7 +65,8 @@ nav button[aria-pressed=true]{background:#203948;color:#c5f7ed}
 .accountFields label{width:100%}
 #accounts input{font-size:14px}
 #portfolio{padding:18px 0;font-variant-numeric:tabular-nums}
-#portfolio .stats{grid-template-columns:repeat(3,1fr)}
+#portfolio .stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:720px){#portfolio .stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #portfolio h2{font-size:15px;margin:12px 0 6px}
 #portfolio button{width:auto;background:#85e6ca;color:#10232f;border:0;border-radius:8px;padding:9px 16px;cursor:pointer}
 #portfolio table{width:100%;border-collapse:collapse;font-size:13px}
@@ -115,7 +116,13 @@ nav button[aria-pressed=true]{background:#203948;color:#c5f7ed}
 #shClosePanel,#shSettlement,#shModel[open]{grid-column:1/-1;width:100%}
 #shModel summary{cursor:pointer}
 #shModel[open] label{display:inline-block;max-width:235px;margin:6px}
-#paperBalances{margin-bottom:10px}
+.dailyBudget{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:0 0 12px;color:#b8cede;font-size:13px}
+.dailyBudget progress{flex:1 1 80px;min-width:60px;height:9px;accent-color:#78edce}
+.dailyBudget strong{font-variant-numeric:tabular-nums;color:#e3f2ff}
+.dailyBudget .loss{color:#ffac93;accent-color:#ffac93}
+@media(max-width:720px){.dailyBudget strong{flex-basis:100%}}
+#paperBalances{margin-bottom:10px;grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:720px){#paperBalances{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .tradeRisk,.riskSettings{grid-column:1/-1}
 .riskGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin:10px 0}

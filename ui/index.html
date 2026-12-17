@@ -12,7 +12,7 @@
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.0-beta.7 · Public</p>
+<p id="aboutVersion">Version 0.1.0-beta.8 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>
@@ -32,7 +32,13 @@
 <div class="markGrid" id="paperBalances">
 <div>Paper equity<strong id="shEquity">—</strong></div>
 <div>Est. buying power<strong id="shPower">—</strong></div>
-<div>Closed net P&amp;L<strong id="shNet">—</strong></div></div>
+<div>Closed net P&amp;L<strong id="shNet">—</strong></div>
+<div>Entries today (ET)<strong id="shEntries" title="Each filled order counts once, regardless of spread quantity.">—</strong></div></div>
+<div class="dailyBudget">
+<span>Daily loss budget <small>· Realized P&amp;L before fees (ET)</small></span>
+<progress id="shBudgetBar" aria-label="Daily loss budget used" hidden></progress>
+<strong id="shBudgetStatus">—</strong>
+</div>
 <small id="shIntro">Paper uses the same order types as Live and continues while you view Live. Only Live can send real orders. Fills use natural prices on fresh snapshots (2s between checks plus request time). Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
 <div id="shTicket" class="ticketGrid">
 <details open class="drawer riskSettings"><summary>Risk Settings</summary><label>Max risk per trade ($)<input id="shCap" type="number" step=".01" value="2000"></label><label id="shLinkRow"><input type="checkbox" id="shLinkBudget" checked> Use per-trade amount as daily budget</label>
@@ -161,7 +167,13 @@
 <small id="brokerStatus" role="status"></small>
 <div class="creditChoice" id="riskActions"><button id="pauseEntries">Pause new entries</button><button id="quickCancel" hidden>Cancel working order…</button><button id="quickClose" hidden>Close position…</button><small id="pauseStatus" role="status"></small></div>
 <div id="brokerData" hidden>
-<div class="stats"><div>Net liquidation<strong id="brokerEquity"></strong></div><div>Cash balance<strong id="brokerCash"></strong></div><div>Buying power<strong id="brokerPower"></strong></div></div>
+<div class="stats"><div>Net liquidation<strong id="brokerEquity"></strong></div><div>Cash balance<strong id="brokerCash"></strong></div><div>Buying power<strong id="brokerPower"></strong></div>
+<div>Entries today (ET)<strong id="brokerEntries" title="Filled same-day SPXW opening orders in the account snapshot.">—</strong></div></div>
+<div class="dailyBudget">
+<span>Daily loss budget <small>· SPXW before fees (ET)</small></span>
+<progress id="brokerBudgetBar" aria-label="Live daily loss budget used" hidden></progress>
+<strong id="brokerBudgetStatus">—</strong>
+</div>
 <details id="dailyLimits"><summary id="riskSummary">Risk Settings</summary>
 <small>Same-day SPXW spreads · Eastern time · History before fees. New risk includes estimated fees. Each filled opening order counts once. New entries must fit their maximum loss within the remaining budget. Profits don’t enlarge it. This cannot cap actual losses.</small>
 <div class="ticketGrid"><label>Max risk per trade ($)<input id="ltCap" type="number" min="1" step=".01" value="2000"></label><label>Daily loss budget ($)<input id="dayLoss" type="number" min=".01" step=".01"></label><label>Max entries per day<input id="dayTrades" type="number" min="1" step="1"></label>

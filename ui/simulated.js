@@ -42,6 +42,19 @@ function paperTotals(o,mark){
   return {...ledger,reserve};
 }
 
+function paperLossBudget(total,pnl){
+  const used=Math.max(0,-pnl);
+  return {used,remaining:Math.max(0,total-used)};
+}
+
+function paperEntriesUsed(day,order,date){
+  const archived=day?.date===date?day.trades:0;
+  if(!Number.isSafeInteger(archived)||archived<0)return null;
+  return archived+(order?.date===date&&order.filled>0?1:0);
+}
+function paperEntryMessage(used,limit){
+  return 'Daily entry limit reached · '+used+' of '+limit+' used today. Increase “Paper entries per day” in Risk Settings or wait until the next trading day.';
+}
 function paperEntryGuard(o,day){
   if(!o.parity)return;
   if(o.market||!Number.isSafeInteger(o.limit)||o.limit<500||o.limit%500||o.limit>=o.width||
@@ -53,9 +66,9 @@ function paperEntryGuard(o,day){
   const daily=day?.date===o.date?day:{trades:0,pnl:0};
   if(!Number.isSafeInteger(daily.trades)||daily.trades<0||!Number.isSafeInteger(daily.pnl))
     throw Error('Paper daily totals unavailable.');
-  if(daily.trades>=o.dayTrades)throw Error('Paper daily trade limit reached.');
+  if(daily.trades>=o.dayTrades)throw Error(paperEntryMessage(daily.trades,o.dayTrades));
   const risk=(o.width-o.limit+(o.feeReserve??0))*o.qty;
-  if(risk>o.cap||risk>o.dayLoss+Math.min(0,daily.pnl))
+  if(risk>o.cap||risk>paperLossBudget(o.dayLoss,daily.pnl).remaining)
     throw Error('Maximum loss exceeds your remaining Paper budget.');
 }
 

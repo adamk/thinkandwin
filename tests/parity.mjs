@@ -96,7 +96,7 @@ test('daily gross loss, entry count and supported DAY limits are independent of 
  close(o,3,8000,pair(2,7000,8000),2);tick(o,pair(3,7000,8000));
  const day=ctx.paperDay(null,o);
  assert.equal(day.trades,1);assert.equal(day.pnl,-3000);
- assert.throws(()=>guard(o,day),/trade limit/);
+ assert.throws(()=>guard(o,day),/Daily entry limit reached.*1 of 1/);
  guard({...o,date:'2026-12-17'},day);
 });
 

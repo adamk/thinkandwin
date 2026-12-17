@@ -6,7 +6,7 @@ Developed by [Foxchase Trading](https://foxchasetrading.com/). The software is M
 
 thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates every order locally. **Live** can send real Schwab orders. Selecting Live requests an account snapshot. Leaving Live clears pending confirmations. Already submitted orders and previously authorized Live exit monitoring remain active independently of the selected tab. Keep the app open and the computer awake for monitoring.
 
-[Beta.7 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.7)
+[Beta.8 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.8)
 
 ![thinkandwin Paper dashboard showing a simulated 6800/6790 SPXW bull put spread, a 0.85 limit credit and fee-adjusted risk](docs/paper-dashboard.png)
 
@@ -23,7 +23,7 @@ thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates eve
 
 ## Checking for updates
 
-Install beta.7 manually if you have beta.4 or earlier. The app checks the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.
+Install beta.8 manually if you have beta.4 or earlier. The app checks the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.
 
 Click the fox logo to see the installed version or select **Check for Updates**. Starting with beta.5, **Update and Restart** downloads a newer package, verifies its signature and version, installs it and relaunches the app. **View releases** opens the manual downloads. The ZIP is for manual Mac installation. The .tar.gz and .sig assets support in-app updates.
 
@@ -106,7 +106,7 @@ OAuth tokens are stored per client ID. macOS uses Keychain. Windows uses current
 
 ### Live risk controls
 
-Set a daily loss budget in dollars and a maximum count of filled opening orders in Live → Daily limits. Limits are stored locally for this operating system user. Both are initially unset. Entry reviews may be previewed but cannot be confirmed without saved limits.
+Set a daily loss budget in dollars and a maximum count of filled opening orders in Live → Risk Settings. Limits are stored locally for this operating system user. Both are initially unset. Entry reviews may be previewed but cannot be confirmed without saved limits.
 
 The app uses completed SPXW vertical fills expiring on the current Eastern date in the linked account. One opening order counts once regardless of quantity. When flat, the remaining budget is the configured loss budget less any net realized loss before fees. Realized gains never increase it. New entries and opening replacements must fit the entire maximum loss of all spreads in that budget and the ticket cap. Missing or inconsistent fills can block entries. Other products, fees and overnight exposure are outside this calculation. This entry check cannot guarantee a maximum account loss.
 
@@ -142,7 +142,7 @@ Monitoring runs locally across tabs. Keep the computer awake and the app running
 
 ## Run on Windows
 
-**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.7/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Paper. Neither the installer test nor simulated fills validate real broker execution.
+**Windows 10 or 11, x64.** [Download the installer](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.8/thinkandwin-windows-x64-setup.exe) and run the setup executable. The development installer is unsigned. If Windows blocks it, use the source build below. Start with Paper. Neither the installer test nor simulated fills validate real broker execution.
 
 The Windows app includes the same Paper, Live, risk limits, order management and local exits as the Mac build. **Use only one computer at a time for live management.** Positions are held at Schwab, but journals, pending actions, daily limits and exit monitoring are local. They do not sync across machines. Check open orders and disarm local exits on the original computer before switching. Never assume that sleep, logout, or switching computers cancels an order.
 
@@ -160,7 +160,7 @@ After closing the app, run `npx --yes @tauri-apps/cli@2 build --bundles nsis -- 
 
 ## Run on macOS
 
-**Apple Silicon.** [Download the macOS ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.7/thinkandwin-macos-arm64.zip), extract it and move the extracted app to Applications. The app is ad hoc signed and has not been notarized by Apple.
+**Apple Silicon.** [Download the macOS ZIP](https://github.com/adamk/thinkandwin/releases/download/v0.1.0-beta.8/thinkandwin-macos-arm64.zip), extract it and move the extracted app to Applications. The app is ad hoc signed and has not been notarized by Apple.
 
 To build from source, install [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) including Xcode command line tools and stable Rust. From the repository root run
 
@@ -186,6 +186,10 @@ On **Paper**, click **Fetch quotes**. Each click requests the current Eastern da
 The parser expects explicit undelayed status, PM settlement, standard whole-point SPXW strikes, matching OCC dates, zero DTE and recent millisecond quote timestamps. It omits zero bids and expires rows after 60 seconds. This is a display filter, not an execution-quality check. The response shape has only been tested against synthetic fixtures. A missing field may cause a valid quote to be omitted.
 
 ### Ticket risk and monitoring
+
+**Entries today (ET)** counts each filled opening order once, including partial fills. The daily loss bar shows how much of the saved budget is used and how much remains. It uses realized P&L before fees. Gains can offset losses up to the original budget.
+
+Paper updates after each close, including partial closes. On Live, select **Refresh account** to update the figures from Schwab. The bar appears when the same-day SPXW fill history is complete and shows no open exposure. An unavailable budget does not imply zero losses.
 
 Risk Settings keeps Paper and Live independent. The ticket sizes a new vertical against the per-trade cap, remaining daily loss budget, available funds and 30-spread ceiling. Live also checks account equity. Daily history remains gross. New tickets reserve estimated round-trip costs, including both legs. Estimates assume a fill at the displayed credit and no fee waiver. Paper market entries reserve full width. Actual costs can differ with partial fills.
 

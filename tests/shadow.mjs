@@ -36,7 +36,7 @@ test('Shadow review, partial cancel, background monitoring, return and close use
     return {date:'2026-12-16',quotes:[6900,6890].map((strike,i)=>({strike,side:'P',symbol:'SPXW  261216P0'+strike+'000',bid:i?.25:price,ask:i?.30:price+.05,time:now}))};
   }}}};
   runInNewContext([read('book'),read('costs'),source].join('\n'),{el,window,Date:class extends Date{static now(){return now;}},dollars:String,
-    localStorage:{getItem:()=>raw,setItem:(_,v)=>raw=v},setTimeout:(fn,ms)=>{if(ms===2000)callback=fn;return fn;},clearTimeout:fn=>{if(callback===fn)callback=null;}});
+    localStorage:{getItem:k=>k==='thinkandwin.shadow.v1'?raw:null,setItem:(_,v)=>raw=v},setTimeout:(fn,ms)=>{if(ms===2000)callback=fn;return fn;},clearTimeout:fn=>{if(callback===fn)callback=null;}});
   window.showShadow(true);
   await el('shFetch').onclick();assert.equal(el('shSubmit').hidden,false);
   assert.equal(el('shPrice').value,'0.75');
@@ -44,7 +44,9 @@ test('Shadow review, partial cancel, background monitoring, return and close use
   const change=(key,value)=>{const target=el('sh'+key);target.value=value;el('shTicket').oninput({target});};
   change('DayLoss','');
   assert.match(el('shViolation').textContent,/Set Paper daily loss budget.*per-trade cap is separate/);
+  assert.equal(el('shBudgetBar').hidden,true);
   change('DayLoss','100');
+  assert.equal(el('shBudgetStatus').textContent,'0 used of 10000 · 10000 remaining');
   assert.match(el('shViolation').textContent,/10000 remaining.*including fees/);
   change('DayLoss','30000');
   assert.equal(el('shSubmit').hidden,false);
@@ -63,6 +65,7 @@ test('Shadow review, partial cancel, background monitoring, return and close use
   el('shSubmit').onclick();await new Promise(setImmediate);
   const state=()=>JSON.parse(raw).order;
   assert.equal(state().filled,5);
+  assert.equal(el('shEntries').textContent,'1 / 3');
   el('shCancel').onclick();await new Promise(setImmediate);assert.equal(state().phase,'Open');
   const scheduled=callback;
   window.showShadow(false);assert.equal(callback,scheduled);
@@ -75,6 +78,53 @@ test('Shadow review, partial cancel, background monitoring, return and close use
   await callback();
   assert.equal(state().closed,5);assert.equal(state().phase,'Closed');
   assert.deepEqual([...new Set(calls)],['schwab_snapshot','monitor_pair']);
+  assert.equal(el('shEntries').textContent,'1 / 3');
+  window.showShadow(true);
+  el('shReset').onclick();
+  assert.equal(el('shEntries').textContent,'1 / 3');
+  change('DayTrades','1');
+  price=1;
+  await el('shFetch').onclick();
+  assert.equal(el('shEntries').textContent,'1 / 1');
+  assert.match(el('shViolation').textContent,/1 of 1 used today.*Paper entries per day.*next trading day/);
+  assert.equal(el('shSubmit').hidden,true);
+  change('DayTrades','2');
+  assert.equal(el('shEntries').textContent,'1 / 2');
+  assert.equal(el('shSubmit').hidden,false);
+});
+
+test('Paper budget tracks partial closes, archive, daily rollover and linked limits',()=>{
+  const fields={},el=id=>fields[id]??={value:''};
+  const date='2026-12-17',day={date,trades:1,pnl:-2000};
+  const order={date,phase:'Open',filled:2,qty:2,closed:1,gross:10000,paid:7000,fee:65,width:100000,short:'S',long:'L'};
+  let raw;
+  const window={};
+  runInNewContext([read('book'),read('costs'),source].join('\n'),{el,window,dollars:String,
+    Date:class extends Date{static now(){return Date.UTC(2026,11,17,16);}},
+    localStorage:{getItem:k=>k==='thinkandwin.shadow.v1'?raw:null},setTimeout:()=>{},clearTimeout:()=>{}});
+  const load=(day,order=null)=>{
+    raw=JSON.stringify({day,order,history:[],settings:{DayLoss:'100',Cap:'200'}});
+    window.showShadow(true);
+    return el('shBudgetStatus').textContent;
+  };
+  assert.equal(load(day,{...order,closed:2,paid:14000,phase:'Closed'}),'6000 used of 10000 · 4000 remaining');
+  assert.equal(load(ctx.paperDay(day,{...order,closed:2,paid:14000})),'6000 used of 10000 · 4000 remaining');
+  assert.equal(load({...day,pnl:-12000}),'12000 used of 10000 · 0 remaining');
+  assert.equal(el('shBudgetBar').value,10000);
+  assert.equal(load({...day,pnl:5000}),'0 used of 10000 · 10000 remaining');
+  assert.equal(load({...day,date:'2026-12-16'}),'0 used of 10000 · 10000 remaining');
+  load(day);
+  el('shLinkBudget').checked=true;
+  el('shTicket').oninput({target:el('shLinkBudget')});
+  assert.equal(el('shBudgetStatus').textContent,'2000 used of 20000 · 18000 remaining');
+  assert.equal(load(day,order),'4000 used of 10000 · 6000 remaining');
+});
+
+test('Paper entry count ignores unfilled orders and resets on the next ET date',()=>{
+  const day={date:'2026-12-17',trades:2};
+  assert.equal(ctx.paperEntriesUsed(day,{date:day.date,filled:0},day.date),2);
+  assert.equal(ctx.paperEntriesUsed(day,{date:day.date,filled:20},day.date),3);
+  assert.equal(ctx.paperEntriesUsed(day,{date:day.date,filled:20},'2026-12-18'),0);
 });
 
 test('Shadow stop labels show credit multiples without changing numerical values',()=>{

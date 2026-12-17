@@ -27,8 +27,31 @@ function shadowSession(day,now){
     field('LossRow').hidden=linked;
     if(linked&&!book.order)field('DayLoss').value=field('Cap').value;
     field('BudgetHint').textContent=linked?
-      'Daily budget matches the per-trade cap. Today’s net losses reduce the amount left.':
+      'Daily budget matches the per-trade cap. Realized losses before fees reduce the amount left.':
       'Each order must fit both the per-trade cap and the remaining daily budget.';
+  }
+  function showBudget(date,o,t){
+    const label=field('BudgetStatus'),bar=field('BudgetBar');
+    bar.hidden=true;
+    label.className=bar.className='';
+    const archived=book.day?.date===date?book.day.pnl:0;
+    const realized=o?.date===date?t.realized:0;
+    if(!Number.isSafeInteger(archived)||!Number.isSafeInteger(realized)){
+      label.textContent='Budget unavailable';
+      return;
+    }
+    let total;
+    try{total=rate('DayLoss',100,10000000000);}catch{}
+    const {used,remaining}=paperLossBudget(total||0,archived+realized);
+    if(!total){
+      label.textContent=dollars(used)+' used · Set a daily budget in Risk Settings';
+      return;
+    }
+    label.textContent=dollars(used)+' used of '+dollars(total)+' · '+dollars(remaining)+' remaining';
+    if(!remaining)label.className=bar.className='loss';
+    bar.max=total;
+    bar.value=Math.min(total,used);
+    bar.hidden=false;
   }
   function restoreDefaults(){
     try{
@@ -226,6 +249,13 @@ function shadowSession(day,now){
     try{cash=funds()+(book.net??0);}catch{}
     field('Equity').textContent=cash==null||t?.net===null?'—':dollars(cash+(t?.net??0));
     field('Power').textContent=cash==null?'—':dollars(cash+(t?t.realized-t.fees-t.reserve:0));
+    const dateET=today();
+    showBudget(dateET,o,t);
+    const used=paperEntriesUsed(book.day,o,dateET),limit=Number(field('DayTrades').value);
+    const counter=field('Entries');
+    const configured=Number.isInteger(limit)&&limit>0&&limit<=10000;
+    counter.textContent=used===null?'—':used+(configured?' / '+limit:' used');
+    counter.className=configured&&used>=limit?'loss':'';
     field('Net').textContent=dollars((book.net??0)+(t?.realizedNet??0));
     if(o||!chain)window.strikePicker?.(field,null);
     positionCard(o,p,t);
@@ -332,15 +362,17 @@ function shadowSession(day,now){
       filled:0,closed:0,gross:0,paid:0,slip:0,phase:'Working'};
     order.feeReserve=2*paperCosts(order,1,false);
     const day=book.day?.date===date?book.day:{trades:0,pnl:0};
+    const {remaining}=paperLossBudget(order.dayLoss,day.pnl);
     const preview=ticketRisk({...order,fees:order.feeReserve,trigger:take?trigger:0,
-      power:funds()+(book.net??0),daily:order.dayLoss+Math.min(0,day.pnl),
+      power:funds()+(book.net??0),daily:remaining,
       trades:order.dayTrades-day.trades});
     const required=dollars(preview.risk);
-    const remaining=order.dayLoss+Math.min(0,day.pnl);
     if(!order.dayLoss)
       preview.error='Set Paper daily loss budget under Risk Settings. This order requires '+required+' including fees. The per-trade cap is separate.';
     else if(!order.dayTrades)
       preview.error='Set Paper entries per day under Risk Settings.';
+    else if(preview.limitedBy==='Daily entry limit')
+      preview.error=paperEntryMessage(day.trades,order.dayTrades);
     else if(preview.limitedBy==='Daily budget')
       preview.error='Paper daily loss budget · '+dollars(Math.max(0,remaining))+' remaining of '+dollars(order.dayLoss)+
         '. This order requires '+required+' including fees ('+dollars(preview.risk/qty)+' per spread). Per-trade cap '+dollars(order.cap)+'.';
@@ -449,7 +481,8 @@ function shadowSession(day,now){
       else if(['Working','Open','Closing'].includes(book.order?.phase))fetchQuotes();
     }catch{
       book=null;
-      for(const k of ['Equity','Power','Net'])field(k).textContent='—';
+      field('BudgetBar').hidden=true;
+      for(const k of ['Equity','Power','Net','Entries','BudgetStatus'])field(k).textContent='—';
       for(const key of ['Ticket','Review','Submit','Edit','Replace','Cancel','ClosePanel','Settlement','Reset'])field(key).hidden=true;
       field('Fetch').disabled=true;
       field('Position').hidden=field('EntryWarning').hidden=true;

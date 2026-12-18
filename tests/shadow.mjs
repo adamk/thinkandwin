@@ -42,6 +42,12 @@ test('Shadow review, partial cancel, background monitoring, return and close use
   assert.equal(el('shPrice').value,'0.75');
   assert.match(el('shSummary').textContent,/Total credit at limit 225000/);
   const change=(key,value)=>{const target=el('sh'+key);target.value=value;el('shTicket').oninput({target});};
+  change('Take','101');
+  assert.match(el('shViolation').textContent,/Capture must be a whole number from 0 to 100/);
+  change('Take','100');
+  assert.match(el('shSummary').textContent,/Hold to expiration.*Stop only/);
+  assert.doesNotMatch(el('shSummary').textContent,/Target ≤|Net at target/);
+  change('Take','60');
   change('DayLoss','');
   assert.match(el('shViolation').textContent,/Set Paper daily loss budget.*per-trade cap is separate/);
   assert.equal(el('shBudgetBar').hidden,true);
@@ -74,6 +80,10 @@ test('Shadow review, partial cancel, background monitoring, return and close use
   assert.equal(raw,before);
   el('shExitBuffer').value='0.05';
   el('shExitStop').value='1.5';
+  el('shExitTake').value='100';
+  el('shApplyExits').onclick();await new Promise(setImmediate);
+  assert.equal(state().take,100);
+  assert.match(el('shExitPreview').textContent,/Hold to expiration.*SL ≥/);
   el('shExitTake').value='55';
   el('shApplyExits').onclick();await new Promise(setImmediate);
   assert.equal(state().take,55);

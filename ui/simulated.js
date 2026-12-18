@@ -3,7 +3,7 @@
 // Amounts in account cents, one SPXW vertical is one short and one long contract.
 function shadowLevels(o){
   return {
-    target:o.legacyTarget?Math.floor(o.gross*(100-o.take)/(50000*o.filled))*500:captureDebit(o.gross,o.filled,o.take),
+    target:o.take===100?null:o.legacyTarget?Math.floor(o.gross*(100-o.take)/(50000*o.filled))*500:captureDebit(o.gross,o.filled,o.take),
     stop:Math.ceil(o.gross*o.stop/(500*o.filled))*500
   };
 }
@@ -19,7 +19,7 @@ function paperExitIssue(o){
     return 'Fixed stop limit '+pts(cap)+' must be at least '+pts(stop)+' and below '+pts(o.width)+' pts in 0.05 steps. Clear the override to use the trigger.';
   if(!o.marketStop&&cap>=o.width)
     return 'Stop '+pts(stop)+' plus buffer '+pts(o.buffer)+' gives '+pts(cap)+' pts. Reduce the buffer to stay below the '+pts(o.width)+' pt width.';
-  if(target<500)return 'No positive capture fits this credit. Minimum buyback is 0.05 pts. Capture 0 disables both automatic exits.';
+  if(target!==null&&target<500)return 'No positive capture fits this credit. Minimum buyback is 0.05 pts. Use 100 for stop only or 0 for manual exits.';
   return '';
 }
 
@@ -151,8 +151,8 @@ function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
   if(o.phase==='Open'&&o.take){
     const {target,stop}=shadowLevels(o);
     const cap=o.stopCap??(stop+(o.buffer??0));
-    if(target<500||cap<stop||cap>=o.width){o.take=0;o.reason='Exit limits incompatible with fills · manual only';return;}
-    const profit=p.debit<=target,mark=paperStopMark(o,p);
+    if((target!==null&&target<500)||cap<stop||cap>=o.width){o.take=0;o.reason='Exit limits incompatible with fills · manual only';return;}
+    const profit=target!==null&&p.debit<=target,mark=paperStopMark(o,p);
     if(!profit&&mark<stop)return;
     const confirmed=!profit&&paperTriggerMode(o)==='Confirmed';
     if(confirmed&&(!first||now-first.time>=5000||now<first.time)){

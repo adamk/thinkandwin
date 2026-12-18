@@ -22,6 +22,12 @@ function shadowSession(day,now){
   const defaultsKey='thinkandwin.paper.defaults.v1';
   const preferences=[...settings,'Side','Width','Delta','Qty','Pricing','Take','Stop','Trigger'];
   const message=text=>field('DefaultsNote').textContent=text;
+  const holdLabel='Hold to expiration · Stop only';
+  function checkCapture(key){
+    const value=number(key);
+    if(field(key).value===''||!Number.isInteger(value)||value<0||value>100)
+      throw Error('Capture must be a whole number from 0 to 100. Use 0 for manual exits or 100 to hold to expiration with the stop active.');
+  }
   function syncBudget(){
     const linked=field('LinkBudget').checked;
     field('LossRow').hidden=linked;
@@ -86,6 +92,7 @@ function shadowSession(day,now){
   field('SaveDefaults').onclick=()=>{
     if(!visible||!book||book.order)return;
     syncBudget();
+    try{checkCapture('Take');}catch(e){message(e.message);return;}
     try{
       if(rate('Cap',100,10000000000)<=0||
          (rate('DayLoss',100,10000000000)<=0||rate('DayTrades',1,10000)<=0))
@@ -268,7 +275,7 @@ function shadowSession(day,now){
       metric('Fees incurred',money(t.fees));
       if(o.phase==='Open'&&o.take){
         const {target,stop}=shadowLevels(o);
-        add(box,'div','Target ≤ '+pts(target)+' ('+(100*(1-target/avg)).toFixed(1)+'%) · Stop ≥ '+pts(stop)+
+        add(box,'div',(target===null?holdLabel:'Target ≤ '+pts(target)+' ('+(100*(1-target/avg)).toFixed(1)+'%)')+' · Stop ≥ '+pts(stop)+
           ' · '+(o.marketStop?'Market exit':'Stop limit '+pts(o.stopCap??(stop+(o.buffer??0)))),'posOrder');
         add(box,'div',p?stopDistance(o,p,stop):modeLabel(o)+' · Awaiting fresh quotes',p&&stop-paperStopMark(o,p)<=500?'posWarning':'posState');
       }else if(o.phase==='Open'&&!o.take)add(box,'div','Manual exits only','posWarning');
@@ -305,12 +312,13 @@ function shadowSession(day,now){
       if(o.phase==='Working')lines.push('Exits paused until entry completes or remainder is canceled.');
       if(o.phase==='Open'&&o.take){
         const {target,stop}=shadowLevels(o);
-        lines.push('Target ≤ '+pts(target)+' ('+(100*(1-target*o.filled/o.gross)).toFixed(1)+'% captured) · Stop ≥ '+pts(stop)+' · Max debit '+(o.marketStop?'Market · uncapped':pts(o.stopCap??(stop+(o.buffer??0)))));
+        lines.push((target===null?holdLabel:'Target ≤ '+pts(target)+' ('+(100*(1-target*o.filled/o.gross)).toFixed(1)+'% captured)')+' · Stop ≥ '+pts(stop)+' · Max debit '+(o.marketStop?'Market · uncapped':pts(o.stopCap??(stop+(o.buffer??0)))));
       }
     }
     if(today()>o.date&&['Working','Closing'].includes(o.phase))
       lines.push('DAY remainder expired · no further fills');
     if(o.reason)lines.push(o.reason+(o.phase==='Closing'?(o.closeMarket?' · Market':' · Limit '+pts(o.maxDebit)):''));
+    if(o.take===100&&o.phase!=='Open')lines.push(holdLabel);
     if(o.exitEvent)lines.push(triggerText(o));
     if(o.quoteLog?.length)lines.push('Leg quotes · bid / ask · ET',...quoteLines(o));
     return lines.join('\n');
@@ -319,16 +327,18 @@ function shadowSession(day,now){
   function exitDraft(){
     const o=book?.order;
     if(o?.phase!=='Open'||o.filled<=o.closed||today()!==o.date)throw Error('No eligible open spread.');
-    const take=number('ExitTake'),stop=number('ExitStop'),buffer=rate('ExitBuffer',10000,100000000);
-    if(!field('ExitTake').value||!Number.isInteger(take)||take<0||take>99||
-       ![1.5,2,3].includes(stop)||!field('ExitBuffer').value||buffer%500)
-      throw Error('Use whole percentages and a nonnegative buffer in 0.05 steps.');
+    checkCapture('ExitTake');
+    const take=number('ExitTake'),stop=number('ExitStop'),buffer=Math.round(number('ExitBuffer')*10000);
+    if(![1.5,2,3].includes(stop))throw Error('Select a stop multiple of 1.5×, 2× or 3× credit.');
+    if(!field('ExitBuffer').value||!Number.isSafeInteger(buffer)||buffer<0||buffer%500||Math.abs(number('ExitBuffer')*10000-buffer)>1e-6)
+      throw Error('Stop limit buffer must be nonnegative in 0.05-point steps.');
     const next={...o,take,stop,buffer,marketStop:false,legacyTarget:false};
     delete next.stopCap;
     delete next.pendingStop;
     const levels=shadowLevels(next),limit=levels.stop+buffer;
-    if(take&&(levels.target<500||limit>=o.width))throw Error('Target must be positive and stop limit below spread width.');
-    field('ExitPreview').textContent=take?'TP ≤ '+pts(levels.target)+' · SL ≥ '+pts(levels.stop)+' · Limit '+pts(limit)+' · '+modeLabel(next):'Manual only · Both automatic exits will be disabled.';
+    if(take&&levels.target!==null&&levels.target<500)throw Error('Minimum buyback is 0.05 pts. Use 100 for stop only or 0 for manual exits.');
+    if(take&&limit>=o.width)throw Error('Stop limit must be below the spread width. Reduce the buffer or stop multiple.');
+    field('ExitPreview').textContent=take?(levels.target===null?holdLabel:'TP ≤ '+pts(levels.target))+' · SL ≥ '+pts(levels.stop)+' · Limit '+pts(limit)+' · '+modeLabel(next):'Manual only · Both automatic exits will be disabled.';
     return next;
   }
   function previewExits(){
@@ -470,7 +480,11 @@ function shadowSession(day,now){
     if(book.order||!chain)throw Error('Fetch quotes first.');
     window.strikePicker?.(field,null);
     const side=field('Side').value,w=number('Width'),qty=number('Qty'),batch=number('Batch'),take=number('Take'),stop=number('Stop');
-    if(![w,qty,batch,take].every(Number.isSafeInteger)||w<1||qty<1||qty>30||batch<1||batch>30||take<0||take>99||![1.5,2,3].includes(stop))throw Error('Check quantity, batch size and exit settings.');
+    checkCapture('Take');
+    if(!Number.isSafeInteger(w)||w<1)throw Error('Width must be a positive whole number of points.');
+    if(!Number.isInteger(qty)||qty<1||qty>30)throw Error('Spreads must be a whole number from 1 to 30.');
+    if(!Number.isInteger(batch)||batch<1||batch>30)throw Error('Max spreads per fill must be a whole number from 1 to 30 under Paper execution & fees.');
+    if(![1.5,2,3].includes(stop))throw Error('Select a stop multiple of 1.5×, 2× or 3× credit.');
     if(number('Delta')&&!locked){
       const target=number('Delta');
       const mode=field('Pricing').value;
@@ -544,9 +558,9 @@ function shadowSession(day,now){
       (distance>0?'Near stop':triggerMode==='Confirmed'?'First stop check possible':'Immediate stop possible')+
       ' · '+stopDistance(order,p,trigger)+' at this credit. Actual fills set the stop.':'';
     draft={order,warning,summary:qty+' × '+short+' / '+long+' · Limit '+pts(limit)+' · Total credit at limit '+dollars(limit*qty)+' before fees'+' · Natural '+pts(p.credit)+' · Mid '+pts(order.mid)+
-      (take?' · Target ≤ '+pts(captureDebit(limit,1,take))+' pts ('+(100*(1-captureDebit(limit,1,take)/limit)).toFixed(1)+'% captured)':'')+
+      (take===100?' · '+holdLabel:take?' · Target ≤ '+pts(captureDebit(limit,1,take))+' pts ('+(100*(1-captureDebit(limit,1,take)/limit)).toFixed(1)+'% captured)':'')+
       (take?' · Stop '+pts(trigger)+' · '+stopDistance(order,p,trigger):'')+
-      '\nMax loss before fees '+dollars(risk)+' · '+costPreview(p,limit,qty,take,fee,extra*2)};
+      '\nMax loss before fees '+dollars(risk)+' · '+(take===100?'Net if worthless at expiry '+dollars(limit*qty-paperCosts(order,qty,false))+' · Record settlement after expiration day.':costPreview(p,limit,qty,take,fee,extra*2))};
     render(p);
   }
   field('Trigger').value='Mid';

@@ -61,3 +61,21 @@ test('target still needs natural debit, including after a pending stop',()=>{
   tick(o,9000,500,1000);
   assert.equal(o.exitEvent.kind,'Target');assert.equal(o.quoteLog.at(-1).price,1000);
 });
+test('100% has no buyback target, even at one nickel, and keeps buffered stops after reload',()=>{
+  const o=JSON.parse(JSON.stringify({...opened('Mid'),take:100,buffer:500}));
+  assert.equal(api.paperExitIssue({...o,limit:500}),'');
+  assert.equal(api.shadowLevels(o).target,null);
+  tick(o,5000,0,500);
+  assert.equal(o.phase,'Open');assert.equal(o.take,100);
+  tick(o,7000,4000,5000);
+  assert.equal(o.exitEvent.kind,'Stop');assert.equal(o.maxDebit,5000);
+  tick(o,9000,4500,5500);assert.equal(o.closed,0);
+  tick(o,11000,4000,5000);assert.equal(o.closed,10);
+});
+test('hold to expiry preserves intrinsic losses and zero-debit settlement',()=>{
+  for(const [level,debit] of [[724900,0],[725300,30000],[726500,100000]]){
+    const o={...opened('Natural'),take:100,date:'2026-12-18',short:'SPXW  261218C07250000'};
+    api.settlePaper(o,level,'2026-12-19');
+    assert.equal(o.paid,20*debit);assert.equal(o.phase,'Closed');
+  }
+});

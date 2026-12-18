@@ -12,7 +12,7 @@
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.1-beta.5.22 · Public</p>
+<p id="aboutVersion">Version 0.1.1-beta.5.23 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>
@@ -68,7 +68,7 @@
 <label id="shPricingRow">Entry pricing<select id="shPricing"><option value="Mid">Midpoint</option><option value="Natural">Natural</option><option value="Custom">Custom</option></select></label>
 <label id="shPriceRow">Limit credit (pts)<input id="shPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
 
-<label>Capture % (0 manual)<input id="shTake" type="number" value="60" min="0" max="99"></label>
+<label>Capture % (0 manual · 100 hold to expiry with stop)<input id="shTake" type="number" value="60" min="0" max="100" required></label>
 <label>Stop multiple<select id="shStop"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
 <label id="shTriggerRow">Stop trigger price<select id="shTrigger" autocomplete="off"><option value="Mid" selected>Midpoint</option><option value="Confirmed">Confirmed midpoint · 2 checks</option><option value="Natural">Natural debit</option></select></label>
 <label id="shExecutionRow">Local stop execution<select id="shExecution"><option value="Limit">Limit</option><option value="Buffered">Buffered Limit</option></select></label>
@@ -91,7 +91,7 @@
 <section id="shPosition" aria-label="Paper position" hidden></section>
 <details id="shExits" hidden><summary>Edit SL / TP · Paper</summary>
 <div class="ticketGrid">
-<label>Premium captured % (0 disables both)<input id="shExitTake" type="number" min="0" max="99" required></label>
+<label>Capture % (0 manual · 100 hold to expiry with stop)<input id="shExitTake" type="number" min="0" max="100" required></label>
 <label>Stop debit<select id="shExitStop"><option value="1.5">1.5× credit</option><option value="2">2× credit</option><option value="3">3× credit</option></select></label>
 <label>Stop limit buffer (pts)<input id="shExitBuffer" type="number" min="0" step=".05"></label>
 </div><p id="shExitPreview" role="status"></p>

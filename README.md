@@ -8,7 +8,7 @@ thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates eve
 
 > **Real money at risk.** Live options trading can cause substantial losses. Software failures, outages and stale quotes can prevent exits. Stops and loss budgets cannot guarantee a maximum loss. Verify orders and positions directly with Schwab. This experimental software is provided as is, without warranty or investment advice. thinkandwin is independent of Charles Schwab and has no Schwab endorsement. [Read the full risk disclosure and limitation of liability](DISCLAIMER.md).
 
-**Beta 5.22 source (0.1.1-beta.5.22)** adds editable exits for open Paper spreads and shows the Live exit editor by default. The downloads below are for the earlier release.
+**Beta 5.23 source (0.1.1-beta.5.23)** adds a stop-only mode to the Paper ticket and open Paper spreads. Live exits are unchanged. The downloads below are for the earlier release.
 
 [Beta.12 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.12)
 
@@ -95,7 +95,7 @@ The expiration chart shows theoretical P&L before fees. A blocked quote can stil
 1. Complete the [market data setup](#schwab-api-setup), open **Paper**, set your daily loss and entry limits, and wait for quotes or select **Fetch quotes** for an immediate snapshot.
 2. Choose a strategy, width, short delta (or manual strike), and spread count. **Max spreads per fill** in Paper execution & fees caps simulated fills per fresh quote pair.
 3. Choose **Midpoint** (default), **Natural**, or **Custom**. Only Custom requires typing a limit. For example, 0.70 requires at least $70 per spread before fees.
-4. Set your loss cap and exits. A 60% capture target aims to keep 60% of the opening credit before fees. A 2× credit stop sets the trigger and closing limit at twice the credit. Set capture to 0 for manual exits.
+4. Set your loss cap and exits. A 60% capture target aims to keep 60% of the opening credit before fees. A 2× credit stop sets the trigger and closing limit at twice the credit. In Paper, set capture to 0 for manual exits, 1–99 for a target and stop, or 100 to hold until expiration with only the stop active. You can also change this through **Edit SL / TP**.
 5. Select **Review paper order**, check the limit and maximum loss, then **Simulate entry**. Active Paper orders refresh on either tab. If the natural credit stays below your limit, the entry stays unfilled.
 
 Paper reads real same-day quotes and keeps a separate local simulation journal. Open Paper orders continue receiving quotes on Live. Switching tabs clears unsubmitted reviews and leaves both monitors independent. Existing Live monitoring continues. Each newer synchronized pair can fill up to the simulated batch size at natural prices. Displayed size on either leg can reduce the fill cap. Missing size uses the configured cap. Queue position and broker acceptance are unknown. A stop starts a limit order that may remain unfilled. Archive after the session does not assume settlement.

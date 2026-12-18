@@ -124,7 +124,7 @@
       chain=data;
       field('Stamp').textContent='Snapshot '+new Date(data.received).toLocaleTimeString();
       preview();
-    }catch{if(v===version&&(!auto||field('Auto').checked)){invalidate();chain=null;field('Stamp').textContent='';note('Quotes unavailable. Retry fetch.');}}
+    }catch(e){if(v===version&&(!auto||field('Auto').checked)){invalidate();chain=null;field('Stamp').textContent='';note(refresh.pause(e)||quoteFailure(e));}}
   };
   review.onclick=async()=>{
     if(review.disabled||sending)return;

@@ -104,3 +104,14 @@ test('working, open and closing orders cannot be reset',()=>{
     assert.equal(data.get(journalKey),raw);
   }
 });
+
+test('Paper upgrades older defaults to midpoint and remembers a selected mode',()=>{
+  const data=new Map(),f=open(data);
+  assert.equal(f('Trigger').value,'Mid');
+  f('Trigger').value='Confirmed';f('SaveDefaults').onclick();
+  assert.equal(open(data)('Trigger').value,'Confirmed');
+  const key='thinkandwin.paper.defaults.v1',saved=JSON.parse(data.get(key));
+  delete saved.values.Trigger;saved.values.Qty='11';data.set(key,JSON.stringify(saved));
+  const restored=open(data);
+  assert.equal(restored('Trigger').value,'Mid');assert.equal(restored('Qty').value,'11');
+});

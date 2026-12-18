@@ -12,7 +12,7 @@
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.0-beta.12 · Public</p>
+<p id="aboutVersion">Version 0.1.1-beta.5.22 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>
@@ -69,7 +69,8 @@
 <label id="shPriceRow">Limit credit (pts)<input id="shPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
 
 <label>Capture % (0 manual)<input id="shTake" type="number" value="60" min="0" max="99"></label>
-<label>Stop trigger<select id="shStop"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
+<label>Stop multiple<select id="shStop"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
+<label id="shTriggerRow">Stop trigger price<select id="shTrigger" autocomplete="off"><option value="Mid" selected>Midpoint</option><option value="Confirmed">Confirmed midpoint · 2 checks</option><option value="Natural">Natural debit</option></select></label>
 <label id="shExecutionRow">Local stop execution<select id="shExecution"><option value="Limit">Limit</option><option value="Buffered">Buffered Limit</option></select></label>
 <label id="shBufferRow" hidden>Extra debit (pts)<input id="shBuffer" type="number" min=".05" step=".05" value="0.05"></label><section class="tradeRisk"><div class="riskGrid"><div>Max Profit<strong id="shProfit">—</strong></div><div>Max Loss<strong id="shLoss">—</strong></div><div>Estimated Stop Loss<strong id="shEstimate">—</strong></div><div>Return on Risk<strong id="shReturn">—</strong></div><div>Maximum Allowable Spreads<strong id="shMaximum">—</strong></div></div><small id="shEstimateNote"></small><div class="riskError" role="alert" id="shViolation"></div></section><section hidden class="spreadVisual" id="shVisual"></section>
 <details class="drawer" id="shModel"><summary>Paper execution &amp; fees</summary>
@@ -88,6 +89,14 @@
 </div>
 <div id="shEntryWarning" role="status" hidden></div>
 <section id="shPosition" aria-label="Paper position" hidden></section>
+<details id="shExits" hidden><summary>Edit SL / TP · Paper</summary>
+<div class="ticketGrid">
+<label>Premium captured % (0 disables both)<input id="shExitTake" type="number" min="0" max="99" required></label>
+<label>Stop debit<select id="shExitStop"><option value="1.5">1.5× credit</option><option value="2">2× credit</option><option value="3">3× credit</option></select></label>
+<label>Stop limit buffer (pts)<input id="shExitBuffer" type="number" min="0" step=".05"></label>
+</div><p id="shExitPreview" role="status"></p>
+<button id="shApplyExits">Save Paper exits</button>
+<small>Current rules remain active until saved. New rules apply on the next fresh quote.</small></details>
 <section id="shPayoff" class="spreadVisual" hidden></section>
 <pre id="shSummary"></pre><small id="shStatus" role="status"></small>
 <div class="creditChoice"><button id="shReview">Review paper order</button><button id="shSubmit" hidden>Simulate entry</button>

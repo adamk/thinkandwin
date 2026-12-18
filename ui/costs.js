@@ -1,4 +1,25 @@
 'use strict';
+// Show only fixed, non-sensitive errors sent by the market-data commands.
+function quoteFailure(error){
+  const message=typeof error==='string'?error:error?.message;
+  const safe=[
+    'Rate limited. Wait before refreshing.',
+    'Quote provider temporarily unavailable. Retry in 30 seconds.',
+    'No eligible same-day PM quotes within 60 seconds. Check market hours and data access.',
+    'Duplicate SPXW series. Snapshot discarded.',
+    'Expected an undelayed $SPX chain with explicit status.',
+    'Session date changed. Refresh again.',
+    'Market feed disconnected or timed out.',
+    'Unconfirmed option pair. Check data access and contract symbols.',
+    'Quotes stale or out of sync.',
+    'Check market-data authorization.',
+    'Quote rate limited.',
+    'Quote provider temporarily unavailable.',
+    'Incomplete snapshot','Snapshot exceeds the size limit.','Unexpected market response',
+    'Market data unavailable.','Check dedicated market-data authorization.'
+  ];
+  return safe.includes(message)?message:'Quote request failed. Refresh and check Connection details.';
+}
 function contractCost(value){
   if(!/^\d{1,2}(\.\d{1,2})?$/.test(value))throw Error('Enter estimated cost per contract from 0 to 99.99.');
   return Math.round(Number(value)*100);
@@ -93,11 +114,30 @@ function riskView(field,r){
 }
 
 // Entry polling is separate from position monitoring. Only schedule after completion.
+// Shared by the two entry tickets only. Active exit checks keep their own schedule.
+let entryRetryAt=0;
 function entryRefresh(field,available,fetch){
+  const remaining=()=>Math.max(0,entryRetryAt-Date.now());
+  function pause(error){
+    const reason=quoteFailure(error);
+    const seconds=reason==='Rate limited. Wait before refreshing.'?60:
+      reason==='Quote provider temporarily unavailable. Retry in 30 seconds.'?30:0;
+    if(!seconds)return '';
+    entryRetryAt=Math.max(entryRetryAt,Date.now()+seconds*1000);
+    stamp=0;
+    schedule();
+    return seconds===60?'Quote feed rate limited.':'Quote provider temporarily unavailable.';
+  }
   const toggle=field('Auto'),badge=field('Age');
   let timer,clock,busy=false,frozen=false,stamp=0;
   function age(){
     clearTimeout(clock);
+    if(remaining()&&!frozen&&available()){
+      badge.textContent=(toggle.checked?'Auto-retry in ':'Manual retry in ')+Math.ceil(remaining()/1000)+'s';
+      if(badge.dataset)badge.dataset.fresh='false';
+      clock=setTimeout(age,Math.min(1000,remaining()));
+      return;
+    }
     const seconds=Math.floor((Date.now()-stamp)/1000);
     const fresh=stamp&&seconds>=0&&seconds<15;
     badge.textContent=frozen?'Review paused refresh':!available()?'':!stamp?
@@ -109,17 +149,18 @@ function entryRefresh(field,available,fetch){
   function schedule(){
     clearTimeout(timer);
     age();
-    if(!busy&&!frozen&&toggle.checked&&available())timer=setTimeout(()=>run(true),5000);
+    if(!busy&&!frozen&&toggle.checked&&available())timer=setTimeout(()=>run(true),remaining()||5000);
   }
   async function run(auto=false){
     if(busy||frozen||!available()||(auto&&!toggle.checked))return;
+    if(remaining()){schedule();return;}
     busy=true;
     clearTimeout(timer);
     try{await fetch(auto);}
     finally{busy=false;schedule();}
   }
   toggle.onchange=()=>{schedule();if(toggle.checked)run(true);};
-  return {run,schedule,mark(time=0){stamp=time;age();},
+  return {run,schedule,pause,mark(time=0){stamp=time;age();},
     freeze(value){if(frozen!==value){frozen=value;schedule();}},
     reset(){stamp=0;frozen=false;schedule();}};
 }

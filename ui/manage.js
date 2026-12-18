@@ -156,7 +156,8 @@ function monitorHealth(status,now){
     const basis=fill.gross??fill.credit*opened,gross=basis*qty/opened;
     const box=node('details'),grid=node('div'),summary=node('pre');
     grid.className='ticketGrid';
-    box.append(node('summary','Automatic exits · '+fill.short+' / '+fill.long+' · '+qty+' × '+(gross/qty/100).toFixed(basis%opened?4:2)+' avg credit'),
+    box.open=true;
+    box.append(node('summary',(monitor.key?'Edit SL / TP':'Set SL / TP')+' · Live · '+fill.short+' / '+fill.long+' · '+qty+' × '+(gross/qty/100).toFixed(basis%opened?4:2)+' avg credit'),
       node('small','Local only · 2s between checks plus request and account verification time while awake. Missing quotes pause triggers. Quitting ends monitoring. One DAY debit limit, no retries. A triggered order may remain unfilled. Verify fills at Schwab.'),grid,summary);
     exits.append(box);
     const take=select(grid,'Premium captured',[[50,'50%'],[25,'25%'],[60,'60%'],[75,'75%']]);

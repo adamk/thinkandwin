@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 test('exit and cancellation confirmations are separate, reset on edit, and submit once',async()=>{
+  let monitor={armed:false,message:""};
   const fields={},calls=[];
   class Element {
     constructor(tag,value){this.tag=tag;this.children=[];this.value=value??'';}
@@ -14,7 +15,7 @@ test('exit and cancellation confirmations are separate, reset on edit, and submi
   }
   const el=id=>fields[id]??=new Element('div');
   const invoke=async(name,args)=>{
-    if(name==='monitor_status')return {armed:false,message:''};
+    if(name==='monitor_status')return monitor;
     calls.push([name,args]);return 'Confirmed';
   };
   const window={__TAURI__:{core:{invoke}},loadPortfolio:async()=>{}};
@@ -42,6 +43,18 @@ test('exit and cancellation confirmations are separate, reset on edit, and submi
   assert.equal(calls.length,1);
   confirm.value='CANCEL 1001';confirm.oninput();await Promise.all([cancel.onclick(),cancel.onclick()]);
   assert.equal(calls.length,2);assert.equal(calls[1][0],'cancel_live');
+  monitor={armed:true,key:'old',rules:{id:'42',take:60,multiple:20,cap:140}};
+  fill.id='42';
+  await window.syncMonitor();
+  const editor=el('exitPanel').children[0];
+  assert.equal(editor.open,true);
+  const [,,controls,,prompt,update]=editor.children;
+  const target=controls.children[0].children[0];
+  assert.equal(target.value,'60');
+  target.value='75';target.onchange();
+  const input=prompt.children[0];
+  input.value='UPDATE 1234';input.oninput();await update.onclick();
+  assert.equal(calls.pop()[1].take,75);
   window.manageOrders();assert.equal(el('cancelPanel').children.length,0);
   confirm.value='CANCEL 1001';confirm.oninput();await cancel.onclick();
   assert.equal(calls.length,2,'detached confirmation must not cancel an order');

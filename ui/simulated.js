@@ -87,12 +87,32 @@ function paperClose(o,qty,limit,p,now,reason='Manual'){
     throw Error('Choose a whole number of open spreads.');
   if(limit!==null&&(!Number.isSafeInteger(limit)||limit<500||limit%500||limit>=o.width))
     throw Error('Choose a closing debit below width in 0.05 steps.');
+  delete o.pendingStop;
   if(reason==='Manual')o.take=0;
   Object.assign(o,{phase:'Closing',reason,closeMarket:limit===null,maxDebit:limit,
     closeStart:o.closed,closeTo:o.closed+qty,st:p.shortTime,lt:p.longTime,ready:now+(o.delay??0)});
 }
 
+// Existing orders without a stored mode keep their original natural-debit stop.
+function paperTriggerMode(o){
+  return ['Mid','Confirmed'].includes(o.triggerMode)?o.triggerMode:'Natural';
+}
+function paperStopMark(o,p){
+  return paperTriggerMode(o)==='Natural'?p.debit:(p.credit+p.debit)/2;
+}
+function paperQuote(o,p,time,kind,quantity,price){
+  const {shortTime,longTime,shortBid,shortAsk,longBid,longAsk,credit,debit}=p;
+  return {time,kind,quantity,price,shortTime,longTime,shortBid,shortAsk,longBid,longAsk,
+    credit,debit,mid:(credit+debit)/2,mode:paperTriggerMode(o)};
+}
+function recordPaperQuotes(o,...rows){
+  // The caller stages a shallow copy until journal persistence succeeds.
+  o.quoteLog=[...(o.quoteLog??[]),...rows];
+}
+
 function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
+  const first=o.pendingStop;
+  delete o.pendingStop;
   if(!['Working','Open','Closing'].includes(o.phase)||p.shortTime<=o.st||p.longTime<=o.lt||
     Math.min(p.shortTime,p.longTime)<(o.ready??0)||Math.max(p.shortTime,p.longTime)>now||
     now-Math.min(p.shortTime,p.longTime)>=15000||Math.abs(p.shortTime-p.longTime)>3000||
@@ -110,6 +130,7 @@ function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
     if(!(price>0&&price<o.width))return;
     if(closing){
       if(!o.closeMarket&&price>o.maxDebit)return;
+      recordPaperQuotes(o,paperQuote(o,p,now,'Exit fill',n,price));
       o.exitFees=(o.exitFees??o.closed*2*(o.fee??0))+paperCosts(o,n,true,p.shortAsk+(o.impact??0));
       o.closed+=n;o.paid+=n*price;
       o.slip+=n*(price-(p.credit+p.debit)/2);
@@ -121,6 +142,7 @@ function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
     if((o.filled+n)*(o.width+(o.feeReserve??0))-o.gross-n*price>o.cap){
       o.phase=o.filled?'Open':'Canceled';o.reason='Entry remainder rejected · loss cap exceeded';o.take=0;return;
     }
+    recordPaperQuotes(o,paperQuote(o,p,now,'Entry fill',n,price));
     o.entryFees=(o.entryFees??o.filled*2*(o.fee??0))+paperCosts(o,n,false);
     o.filled+=n;o.gross+=n*price;
     o.slip+=n*(o.mid-price);
@@ -130,12 +152,18 @@ function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
     const {target,stop}=shadowLevels(o);
     const cap=o.stopCap??(stop+(o.buffer??0));
     if(target<500||cap<stop||cap>=o.width){o.take=0;o.reason='Exit limits incompatible with fills · manual only';return;}
-    if(p.debit<=target||p.debit>=stop){
-      const profit=p.debit<=target;
-
-      paperClose(o,o.filled-o.closed,profit?target:o.marketStop&&!o.parity?null:cap,p,now,profit?'Target':'Stop');
-      o.exitEvent={kind:o.reason,time:now,level:profit?target:stop,debit:p.debit,atEntry:entryTick};
+    const profit=p.debit<=target,mark=paperStopMark(o,p);
+    if(!profit&&mark<stop)return;
+    const confirmed=!profit&&paperTriggerMode(o)==='Confirmed';
+    if(confirmed&&(!first||now-first.time>=5000||now<first.time)){
+      o.pendingStop=paperQuote(o,p,now,'Stop check 1/2',0,mark);
+      return;
     }
+    const price=profit?p.debit:mark;
+    paperClose(o,o.filled-o.closed,profit?target:o.marketStop&&!o.parity?null:cap,p,now,profit?'Target':'Stop');
+    o.exitEvent={kind:o.reason,time:now,level:profit?target:stop,debit:p.debit,price,atEntry:entryTick};
+    const event=paperQuote(o,p,now,o.reason+' trigger',0,price);
+    recordPaperQuotes(o,...(confirmed?[first,event]:[event]));
   }
 }
 

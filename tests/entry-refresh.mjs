@@ -45,3 +45,26 @@ for(const live of [false,true])test((live?'Live':'Paper')+' entry polling locks 
     el('liveTicket').open=false;el('liveTicket').ontoggle();assert.equal(polls().length,0);
   }
 });
+
+for(const [reason,seconds] of [['Rate limited. Wait before refreshing.',60],['Quote provider temporarily unavailable. Retry in 30 seconds.',30]]){
+  test('entry cooldown shared across tabs and manual clicks for '+seconds+'s',async()=>{
+    let now=100000,calls=0;
+    const timers=new Map(),ctx={Date:{now:()=>now},setTimeout(fn,ms){timers.set(fn,ms);return fn;},clearTimeout(fn){timers.delete(fn);}};
+    runInNewContext(read('costs'),ctx);
+    const fields={Auto:{checked:true},Age:{dataset:{}}};
+    const ticket=ctx.entryRefresh(k=>fields[k],()=>true,async()=>{if(!calls++)ticket.pause(reason);});
+    const other=ctx.entryRefresh(()=>({checked:false}),()=>true,async()=>{calls++;});
+    await ticket.run();
+    assert.equal(fields.Age.textContent,'Auto-retry in '+seconds+'s');
+    assert.ok([...timers.values()].includes(seconds*1000));
+    now+=seconds*1000-1000;
+    await ticket.run();await other.run();
+    assert.equal(fields.Age.textContent,'Auto-retry in 1s');
+    assert.equal(calls,1);
+    fields.Auto.checked=false;fields.Auto.onchange();
+    assert.equal(fields.Age.textContent,'Manual retry in 1s');
+    now+=1000;await ticket.run();
+    assert.equal(calls,2);
+    assert.equal(fields.Age.textContent,'Manual refresh');
+  });
+}

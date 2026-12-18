@@ -208,3 +208,7 @@ section.tradeRisk,section#shPosition{display:block}
 #riskAnswers input{width:17px;height:17px;margin:2px 0;flex:none;accent-color:#81ebce}
 #riskNotice{display:block;color:#ffd18b;margin:12px 0}
 #acceptRisk:disabled{opacity:.55;cursor:default}
+#shPosition details pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;margin:8px 0;padding:8px 0;border-top:1px solid #365267;font-size:12px;color:#cee1ed}
+#shExits{padding:12px;border:1px solid #365267;border-radius:10px;background:#101e2a;margin:12px 0}
+#shExits summary{cursor:pointer;color:#64e3bf;font-weight:600}
+#shExits small{display:block;margin-top:8px}

@@ -32,7 +32,7 @@ test('Shadow review, partial cancel, background monitoring, return and close use
   const fields={},el=id=>fields[id]??={value:''},calls=[];
   for(const [k,v] of Object.entries({Side:'P',Width:10,Qty:30,Strike:6900,Batch:5,DayLoss:30000,DayTrades:3,Cap:30000,Fee:'0.65',Take:60,Stop:2}))el('sh'+k).value=String(v);
   const window={__TAURI__:{core:{invoke:async cmd=>{
-    calls.push(cmd);now+=1000;if(price===null)throw Error('Disconnected');
+    calls.push(cmd);now+=1000;if(price===null)throw Error('Quote provider temporarily unavailable.');
     return {date:'2026-12-16',quotes:[6900,6890].map((strike,i)=>({strike,side:'P',symbol:'SPXW  261216P0'+strike+'000',bid:i?.25:price,ask:i?.30:price+.05,time:now}))};
   }}}};
   runInNewContext([read('book'),read('costs'),source].join('\n'),{el,window,Date:class extends Date{static now(){return now;}},dollars:String,
@@ -67,10 +67,23 @@ test('Shadow review, partial cancel, background monitoring, return and close use
   assert.equal(state().filled,5);
   assert.equal(el('shEntries').textContent,'1 / 3');
   el('shCancel').onclick();await new Promise(setImmediate);assert.equal(state().phase,'Open');
+  assert.equal(el('shExits').hidden,false);
+  el('shExitBuffer').value='10';
+  const before=raw;
+  el('shApplyExits').onclick();
+  assert.equal(raw,before);
+  el('shExitBuffer').value='0.05';
+  el('shExitStop').value='1.5';
+  el('shExitTake').value='55';
+  el('shApplyExits').onclick();await new Promise(setImmediate);
+  assert.equal(state().take,55);
+  assert.equal(state().stop,1.5);
+  assert.equal(state().buffer,500);
+  assert.equal(state().gross,JSON.parse(before).order.gross);
   const scheduled=callback;
   window.showShadow(false);assert.equal(callback,scheduled);
   const saved=raw;price=null;await callback();
-  assert.equal(raw,saved);assert.match(el('shAlert').textContent,/suspended/);assert.match(el('shStatus').textContent,/Retrying/);
+  assert.equal(raw,saved);assert.match(el('shAlert').textContent,/suspended.*provider temporarily unavailable/);assert.match(el('shStatus').textContent,/Retrying/);
   price=.45;await callback();assert.match(el('shAlert').textContent,/not fully filled/);
   assert.equal(state().phase,'Closing');
   const pending=callback;
@@ -138,6 +151,11 @@ test('midpoint limit waits for a qualifying natural credit',()=>{
   tick(o,1,7000,8000);assert.equal(o.filled,0);
   tick(o,2,7500,8500);assert.equal(o.filled,5);
 });
+test('feed errors show safe reasons only',()=>{
+ assert.equal(ctx.quoteFailure('Rate limited. Wait before refreshing.'),'Rate limited. Wait before refreshing.');
+ assert.match(ctx.quoteFailure('Quotes stale or out of sync.'),/stale/);
+ assert.doesNotMatch(ctx.quoteFailure('private debug detail'),/private debug detail/);
+});
 
 test('Paper exit messages respect nickel rounding, exact width and overrides',()=>{
  const issue=x=>ctx.paperExitIssue({limit:1000,take:60,stop:2,width:100000,...x});
@@ -176,6 +194,9 @@ test('immediate stop, later 5 of 10 filled, stale quote clears only the mark',as
   window.showShadow(true);
   f('Pricing').value='Natural';
   await f('Fetch').onclick();
+  assert.match(f('EntryWarning').textContent,/Near stop.*Midpoint 0.15.*0.05 pts to stop/);
+  f('Trigger').value='Natural';
+  await f('Fetch').onclick();
   assert.match(f('EntryWarning').textContent,/Immediate stop possible.*0.20/);
   f('Submit').onclick();await new Promise(setImmediate);
   await poll();
@@ -191,4 +212,17 @@ test('immediate stop, later 5 of 10 filled, stale quote clears only the mark',as
   expiry();
   assert.match(card(),/Current closing debit —.*Avg exit fill 0.15/);
   assert.equal(state().closed,5);
+  assert.match(card(),/Short 0.25 \/ 0.30 .*Long 0.10 \/ 0.15/);
+  await poll();
+  assert.equal(state().phase,'Closed');
+  f('Reset').onclick();
+  assert.match(f('History').textContent,/Entry fill[\s\S]*Stop trigger[\s\S]*Exit fill[\s\S]*Short 0.25 \/ 0.25/);
+});
+
+test('20 open spreads move $100 per nickel and lose their mark without fresh quotes',()=>{
+  const {paperTotals}=runInNewContext(read('book')+'\n'+read('simulated')+'\n({paperTotals})',{});
+  const o={qty:20,filled:20,closed:0,paid:0,gross:33500,entryFees:2600,exitFees:0,width:100000,phase:'Open'};
+  assert.equal(paperTotals(o,1500).net,900);
+  assert.equal(paperTotals(o,1000).net,10900);
+  assert.equal(paperTotals(o).net,null);
 });

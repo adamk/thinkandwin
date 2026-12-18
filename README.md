@@ -8,6 +8,8 @@ thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates eve
 
 > **Real money at risk.** Live options trading can cause substantial losses. Software failures, outages and stale quotes can prevent exits. Stops and loss budgets cannot guarantee a maximum loss. Verify orders and positions directly with Schwab. This experimental software is provided as is, without warranty or investment advice. thinkandwin is independent of Charles Schwab and has no Schwab endorsement. [Read the full risk disclosure and limitation of liability](DISCLAIMER.md).
 
+**Beta 5.22 source (0.1.1-beta.5.22)** adds editable exits for open Paper spreads and shows the Live exit editor by default. The downloads below are for the earlier release.
+
 [Beta.12 downloads and SHA-256 checksums](https://github.com/adamk/thinkandwin/releases/tag/v0.1.0-beta.12)
 
 ![thinkandwin Paper dashboard showing a simulated 6800/6790 SPXW bull put spread, a 0.85 limit credit and fee-adjusted risk](docs/paper-dashboard.png)
@@ -88,7 +90,7 @@ To start fresh, open **Paper history → Reset Paper Account**, enter a positive
 
 Use **Save Paper defaults** to remember risk limits, quantity, strategy, delta, fees and exit preferences on this device. Manual strikes and prices are excluded. Link the daily budget to the per-trade cap to enter one amount, or set separate limits. A trade must fit the remaining daily budget after losses.
 
-The expiration chart shows theoretical P&L before fees. A blocked quote can still show a hypothetical payoff. Paper warns if the current buyback debit already meets the proposed stop. A stop can trigger on the final entry fill, with a simulated exit fill on a later eligible quote. The position view separates the trigger, current debit and average exit fill.
+The expiration chart shows theoretical P&L before fees. A blocked quote can still show a hypothetical payoff. Paper warns when the selected trigger price is near or above the proposed stop. A stop can trigger on the final entry fill, with a simulated exit fill on a later eligible quote. The position view separates the trigger, current debit and average exit fill.
 
 1. Complete the [market data setup](#schwab-api-setup), open **Paper**, set your daily loss and entry limits, and wait for quotes or select **Fetch quotes** for an immediate snapshot.
 2. Choose a strategy, width, short delta (or manual strike), and spread count. **Max spreads per fill** in Paper execution & fees caps simulated fills per fresh quote pair.
@@ -104,7 +106,9 @@ New tickets use 10 points. Live and Paper use an editable illustrative $0.65 per
 
 Paper uses the same quote filters and 1:1 SPXW vertical convention as Live. One point is $100 per spread. A midpoint is a proposed limit only. New fills require newer quotes on both legs after the minimum latency. Positive slippage worsens the natural price. The simulator does not reproduce complex-book price improvement, queue priority or exchange cancellation races. Set the Paper daily loss budget and entry limit before review. Paper accepts DAY limits for 1–30 equal-leg verticals, one active ticket at a time. The daily budget uses gross loss before fees and gains never increase it. Filled entries count once, including canceled partial fills. Limits persist on submission. New Paper orders use limit prices for entry and exit. Paper cannot send broker orders. Existing simulations retain their original terms.
 
-Automatic exits compare the natural closing debit to the weighted credit thresholds. The target rounds to the nearest positive 0.05-point debit below the average credit (ties round up) and the stop rounds up to a nickel. The stop submits a simulated debit limit on a later sample. A gap past the maximum can leave the order open. A manual close disables automatic exits for the remaining quantity. The app must stay open and awake. Paper resumes from the last committed quote pair after restart and cannot reconstruct missed trades. After expiration day enter the official final SPX level for simulated intrinsic settlement. Cash posting dates, holidays and exercise fees are not modeled.
+For an open spread, expand **Edit SL / TP**, review the target, stop and limit, then save. A capture of 0 turns off both automatic exits. Saved changes apply on the next eligible quote. In Live, use **Set SL / TP** or **Edit SL / TP** and type the requested confirmation. The current plan remains active until the replacement passes validation.
+
+Paper targets use the natural closing debit. New Paper stops default to midpoint. You can select two consecutive midpoint checks or natural debit at entry. Older orders without a trigger setting keep natural debit. Simulated fills still use natural prices. The target rounds to the nearest positive 0.05-point debit below the average credit (ties round up) and the stop rounds up to a nickel. The stop submits a simulated debit limit on a later sample. A gap past the maximum can leave the order open. A manual close disables automatic exits for the remaining quantity. The app must stay open and awake. Paper resumes from the last committed quote pair after restart and cannot reconstruct missed trades. After expiration day enter the official final SPX level for simulated intrinsic settlement. Cash posting dates, holidays and exercise fees are not modeled.
 
 The separate Paper ledger starts at $100,000 unless changed. Settings persist with the submitted ticket. Earlier history stays intact and does not seed balances. Equity includes current marks and modeled fees. Estimated buying power reserves open spread risk plus pending entry risk. Live shows the broker account values and estimates gross position results. This model cannot reproduce account-specific margin or broker settlement.
 

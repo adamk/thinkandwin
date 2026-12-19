@@ -113,7 +113,7 @@ fn unknown_acknowledgment_needs_a_unique_recent_candidate() {
 }
 
 #[test]
-fn candidate_detail_cannot_substitute_wrong_spread_or_broker_id() {
+fn candidate_detail_requires_exact_spread_shape() {
     let (order, broker) = fixture();
     assert!(order.matches(&broker));
     for (path, replacement) in [
@@ -128,8 +128,11 @@ fn candidate_detail_cannot_substitute_wrong_spread_or_broker_id() {
         *changed.pointer_mut(path).unwrap() = replacement;
         assert!(!order.matches(&changed), "{path}");
     }
-    // Reconcile also verifies the orderId against the selected candidate.
-    assert_ne!(broker["orderId"].as_u64(), Some(43));
+    // This shape matcher deliberately does not check orderId. The caller in
+    // reconcile checks the selected candidate ID separately before accepting it.
+    let mut foreign_id = broker.clone();
+    foreign_id["orderId"] = json!(43);
+    assert!(order.matches(&foreign_id));
 }
 
 #[test]

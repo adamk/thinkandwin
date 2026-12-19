@@ -37,6 +37,8 @@ fn owner() -> Result<(), String> {
 }
 #[derive(Serialize, Deserialize, Clone)]
 pub(in crate::auth) struct Order {
+    #[serde(default)] trace: String,
+    #[serde(default)] previous_trace: String,
     base: String,
     day: String,
     payload: V,
@@ -111,6 +113,7 @@ pub(super) fn disarm() -> Result<(), String> {
 impl Order {
     fn new(base: String, payload: V, fill: Option<V>, exits: Option<Rules>, cap: u64) -> Self {
         Self {
+            trace: uuid::Uuid::new_v4().to_string(), previous_trace: String::new(),
             day: today(),
             base,
             payload,
@@ -122,6 +125,9 @@ impl Order {
             previous: None,
             started: Utc::now().timestamp(),
         }
+    }
+    pub(in crate::auth) fn dispatch(&self,start:crate::execution::Stamp,kind:&str,market:Option<crate::execution::Market>,age:i64){
+        crate::execution::dispatch(&self.trace,start,kind,self.price(),market,age);
     }
     fn quantity(&self) -> u64 {
         self.payload["orderLegCollection"][0]["quantity"]
@@ -194,6 +200,7 @@ pub(in crate::auth) fn acknowledge(
     mut order: Order,
     response: Result<reqwest::Response, reqwest::Error>,
 ) -> Result<String, String> {
+    crate::execution::reply(&order.trace,&response);
     let id = response
         .ok()
         .filter(|r| r.status().as_u16() == 201)
@@ -247,6 +254,7 @@ fn start() {
                     keep
                 }
                 Err(e) => {
+                    crate::execution::monitor(false);
                     message(format!("{e} Check Schwab. Refresh Live to reconcile."));
                     retries += 1;
                     retries < 3
@@ -319,6 +327,21 @@ fn phase(o: &V) -> Phase {
         | "PENDING" => Phase::Pending,
         _ => Phase::Unknown,
     }
+}
+fn execution_price(o:&V)->Option<f64>{
+    let q=o["filledQuantity"].as_f64()?;
+    if q<=0. || q.fract()!=0. || q>i32::MAX as f64{return None}
+    let legs=o["orderLegCollection"].as_array()?;
+    let [a,b]=legs.as_slice() else{return None};
+    if a["legId"]==b["legId"]{return None}
+    let total=|leg|crate::auth::limits::leg_total(o,leg,q as i64);
+    let d=total(a)?-total(b)?;
+    let signed=match (a["instruction"].as_str()?,b["instruction"].as_str()?){
+        ("SELL_TO_OPEN","BUY_TO_OPEN")|("BUY_TO_CLOSE","SELL_TO_CLOSE")=>d,
+        ("BUY_TO_OPEN","SELL_TO_OPEN")|("SELL_TO_CLOSE","BUY_TO_CLOSE")=>-d,
+        _=>return None,
+    };
+    Some(signed as f64/(100.*q))
 }
 fn flat(a: &V) -> bool {
     a["positions"].as_array().is_some_and(Vec::is_empty)
@@ -444,6 +467,7 @@ async fn reconcile() -> Result<bool, String> {
         {
             return Err("Original replacement status or fill unresolved.".into());
         }
+        crate::execution::observed(&order.previous_trace,"REPLACED",Some(0.),None,true);
     }
     let status = broker["status"].as_str().unwrap_or("Unknown");
     let label = if order.fill.is_some() {
@@ -453,6 +477,10 @@ async fn reconcile() -> Result<bool, String> {
     };
     let mut text = format!("{label} #{id} · {status}");
     let mut state = phase(&broker);
+    let filled=broker["filledQuantity"].as_f64();
+    let terminal=matches!(state,Phase::Filled|Phase::NoFill) || (state==Phase::Partial && matches!(status,"CANCELED"|"EXPIRED"|"REJECTED"));
+    let observed_status=if status=="FILLED" && state!=Phase::Filled {"UNCONFIRMED"} else {status};
+    crate::execution::observed(&order.trace,observed_status,filled,execution_price(&broker),terminal);
     if let Some(prior) = &order.fill {
         if state == Phase::Partial
             || (state == Phase::Filled && order.quantity() < size(prior) as u64)
@@ -620,6 +648,7 @@ pub async fn replace_live(
     limit: i64,
     confirmation: String,
 ) -> Result<String, String> {
+    let submitted=crate::execution::Stamp::now();
     let _guard = ACCOUNT_SESSION.lock().await;
     let Some(Journal::Order(mut o)) = read()? else {
         return Err(CHANGED.into());
@@ -654,6 +683,7 @@ pub async fn replace_live(
     }
     let mut new_risk = None;
     let deadline;
+    let market;
     if let Some(f) = &o.fill {
         if !eligible(&a, f) {
             return Err(CHANGED.into());
@@ -661,6 +691,7 @@ pub async fn replace_live(
         let chain =
             serde_json::to_value(crate::market::schwab_snapshot().await?).map_err(|_| QUOTES)?;
         debit(&chain, f, Utc::now().timestamp_millis()).ok_or(QUOTES)?;
+        market=crate::execution::Market::from_chain(&chain,f["short"].as_str().unwrap_or(""),f["long"].as_str().unwrap_or(""));
         deadline = chain["quotes"]
             .as_array()
             .ok_or(QUOTES)?
@@ -694,6 +725,7 @@ pub async fn replace_live(
         if !funding(&a, o.price().ok_or(CHANGED)? * count, limit * count, risk) {
             return Err("Insufficient buying power or equity for replacement.".into());
         }
+        market=crate::execution::Market::from_chain(&chain,legs[0]["instrument"]["symbol"].as_str().unwrap_or(""),legs[1]["instrument"]["symbol"].as_str().unwrap_or(""));
         deadline = expires;
     }
     if let Some(prior) = o.previous.filter(|i| *i != id) {
@@ -712,7 +744,9 @@ pub async fn replace_live(
     if let Some(risk) = new_risk {
         crate::auth::limits::guard(&a, risk)?;
     }
+    o.previous_trace=std::mem::replace(&mut o.trace,uuid::Uuid::new_v4().to_string());
     write(Journal::Order(o.clone()))?;
+    o.dispatch(submitted,if o.fill.is_some(){"Closing replacement"}else{"Opening replacement"},market,15000);
     let result = http
         .put(url)
         .bearer_auth(token)

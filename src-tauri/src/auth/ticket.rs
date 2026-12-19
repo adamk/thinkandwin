@@ -2,10 +2,11 @@ use super::{account_token, portfolio::snapshot, ACCOUNT_SESSION};
 use chrono::{Datelike, Timelike, Utc};
 use chrono_tz::America::New_York;
 use serde_json::{json, Value};
-use std::time::Duration;
+use crate::execution::{Market, Stamp};
 use tokio::sync::Mutex;
 
 struct Review {
+    market: Option<Market>,
     fee_reserve: u64,
     cap: u64,
     nonce: String,
@@ -172,6 +173,7 @@ pub async fn review_vertical(
     let view = json!({"quantity":quantity,"nonce":nonce,"reason":reason,"expires":expires,"risk":gross_risk,"suffix":suffix,"short":short,"long":long,"price":payload["price"]});
     if reason.is_none() {
         *REVIEW.lock().await = Some(Review {
+            market: Market::from_chain(&chain,&short,&long),
             fee_reserve,
             cap,
             nonce,
@@ -189,6 +191,7 @@ pub async fn review_vertical(
 #[tauri::command]
 pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String, String> {
     super::disclosure::require_entry()?;
+    let submitted = Stamp::now();
     let _guard = ACCOUNT_SESSION.lock().await;
     let r = REVIEW.lock().await.take().ok_or(EXPIRED)?;
     if nonce != r.nonce
@@ -210,17 +213,14 @@ pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String
         return Err(reason.into());
     }
     super::manage::ready()?;
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .retry(reqwest::retry::never())
-        .timeout(Duration::from_secs(12))
-        .build()
+    let client = crate::http::pooled(true)
         .map_err(|_| EXPIRED)?;
     super::limits::guard(&a, r.risk)?;
     if Utc::now().timestamp_millis() >= r.expires {
         return Err(EXPIRED.into());
     }
     let order = super::manage::recovery::entry(base.clone(), r.payload.clone(), r.exits, r.cap, r.fee_reserve)?;
+    order.dispatch(submitted,"Opening",r.market,15000);
     let reply = client
         .post(format!("{base}/orders"))
         .bearer_auth(token)

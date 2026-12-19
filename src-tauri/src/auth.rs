@@ -3,7 +3,7 @@ use chrono::Utc;
 #[cfg(windows)]
 use crate::windows_store as keyring;
 use keyring::Entry;
-use reqwest::{Client, Url};
+use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
@@ -132,9 +132,8 @@ async fn exchange(store: Entry, id: &str, secret: &str, code: Option<String>, pr
         _ => return Err(AUTH_ERROR.into()),
     };
     let now = Utc::now().timestamp();
-    let response = Client::builder().redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(15)).build().map_err(|_| AUTH_ERROR)?
-        .post(TOKEN).basic_auth(id, Some(secret)).form(&form)
+    let response = crate::http::pooled(false).map_err(|_| AUTH_ERROR)?
+        .post(TOKEN).timeout(Duration::from_secs(15)).basic_auth(id, Some(secret)).form(&form)
         .send().await.map_err(|_| "Authorization service unavailable.")?;
     if response.status().as_u16() != 200 { return Err(AUTH_ERROR.into()); }
     let saved = merge(response.json::<Reply>().await.map_err(|_| AUTH_ERROR)?, prior, now)?;
@@ -285,9 +284,10 @@ async fn account_token()->Result<String,String>{
 }
 
 async fn account_get(url:&str,token:&str)->Result<serde_json::Value,String>{
-    let mut response=Client::builder().redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(15)).build().map_err(|_| ACCOUNT_ERROR)?
-        .get(url).bearer_auth(token).send().await.map_err(|_| ACCOUNT_ERROR)?;
+    let reply = crate::http::pooled(false).map_err(|_| ACCOUNT_ERROR)?
+        .get(url).timeout(Duration::from_secs(15)).bearer_auth(token).send().await;
+    crate::execution::api(&reply);
+    let mut response=reply.map_err(|_| ACCOUNT_ERROR)?;
     match response.status().as_u16() {
         200 => (),
         401 => return Err("Schwab requires a fresh sign-in.".into()),

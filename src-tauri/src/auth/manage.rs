@@ -143,11 +143,7 @@ pub(super) fn actions(rows: &[V], pos: &[V], day: &str) -> V {
     json!({"cancel":cancel,"fill":fill})
 }
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .retry(reqwest::retry::never())
-        .timeout(Duration::from_secs(12))
-        .build()
+    crate::http::pooled(true)
         .map_err(|_| CHANGED.into())
 }
 #[tauri::command]
@@ -279,7 +275,7 @@ fn debit(chain: &V, f: &V, now: i64) -> Option<i64> {
 }
 // Observations never authorize submissions. Only the plan that initiated the
 // request may publish its check. Discard results after an edit or disarm.
-async fn probe(f: &V, plan: Option<&Plan>) -> Option<i64> {
+async fn probe(f: &V, plan: Option<&Plan>) -> Option<(i64,Option<crate::execution::Market>)> {
     let start = std::time::Instant::now();
     let result = crate::market::monitor::monitor_pair(
         f["short"].as_str()?.into(),
@@ -287,7 +283,12 @@ async fn probe(f: &V, plan: Option<&Plan>) -> Option<i64> {
     ).await;
     let now = Utc::now().timestamp_millis();
     let price = result.as_ref().ok()
-        .and_then(|pair| debit(&serde_json::to_value(pair).ok()?, f, now));
+        .and_then(|pair| {
+            let chain=serde_json::to_value(pair).ok()?;
+            let price=debit(&chain,f,now)?;
+            crate::execution::quote_seen(pair.oldest);
+            Some((price,crate::execution::Market::from_chain(&chain,f["short"].as_str()?,f["long"].as_str()?)))
+        });
     if let Some(p) = plan {
         let mut s = STATE.lock().unwrap();
         if !current(&s, p) { return None; }
@@ -305,7 +306,7 @@ async fn probe(f: &V, plan: Option<&Plan>) -> Option<i64> {
     price
 }
 async fn quote(f: &V) -> Option<i64> {
-    probe(f, None).await
+    probe(f, None).await.map(|(price,_)|price)
 }
 fn closing(p: &Plan, d: i64) -> Option<V> {
     let limit = if d <= p.target {
@@ -375,7 +376,7 @@ async fn watch(p: Plan) {
             }
             checked = std::time::Instant::now();
         }
-        let Some(d) = probe(&p.fill, Some(&p)).await else {
+        let Some((d,_)) = probe(&p.fill, Some(&p)).await else {
             update(&p, QUOTES.into(), false);
             tokio::time::sleep(Duration::from_secs(2)).await;
             continue;
@@ -411,9 +412,10 @@ async fn recheck(p: &Plan) -> Result<String, String> {
     Ok(token)
 }
 async fn trigger(p: &Plan) -> Result<bool, String> {
+    let submitted=crate::execution::Stamp::now();
     let token = recheck(p).await?;
     let base = &p.base;
-    let Some(d) = probe(&p.fill, Some(p)).await else {
+    let Some((d,market)) = probe(&p.fill, Some(p)).await else {
         update(p, QUOTES.into(), false);
         return Ok(false);
     };
@@ -421,7 +423,7 @@ async fn trigger(p: &Plan) -> Result<bool, String> {
         update(p, "Trigger cleared on confirmation · Monitoring locally.".into(), false);
         return Ok(false);
     };
-    submit_close(base, &token, &p.fill, payload, Some(&p.key)).await?;
+    submit_close(base, &token, &p.fill, payload, Some(&p.key),submitted,market,"Automated exit").await?;
     Ok(true)
 }
 
@@ -442,6 +444,7 @@ async fn submit_close(
     f: &V,
     payload: V,
     key: Option<&str>,
+    submitted:crate::execution::Stamp, market:Option<crate::execution::Market>,kind:&str,
 ) -> Result<(), String> {
     let http = client()?;
     let order = {
@@ -456,6 +459,7 @@ async fn submit_close(
         s.message = "Submitting closing limit. Verify at Schwab.".into();
         order
     };
+    order.dispatch(submitted,kind,market,5000);
     let result = http
         .post(format!("{base}/orders"))
         .bearer_auth(token)
@@ -474,6 +478,7 @@ pub async fn manual_close(
     confirmation: String,
     key: Option<String>,
 ) -> Result<(), String> {
+    let submitted=crate::execution::Stamp::now();
     let _lock = ACCOUNT_SESSION.lock().await;
     if limit < 5
         || limit % 5 != 0
@@ -488,13 +493,13 @@ pub async fn manual_close(
     if a["suffix"] != suffix || !eligible(&a, &fill) {
         return Err(CHANGED.into());
     }
-    quote(&fill).await.ok_or(QUOTES)?;
+    let (_,market)=probe(&fill,None).await.ok_or(QUOTES)?;
     submit_close(
         &base,
         &token,
         &fill,
         sized_close(&fill, limit, quantity),
-        key.as_deref(),
+        key.as_deref(),submitted,market,"Manual close",
     )
     .await
 }

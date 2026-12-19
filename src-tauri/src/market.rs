@@ -97,9 +97,8 @@ async fn snapshot(timeout: u64) -> Result<Snapshot, String> {
         .ok_or("No dedicated market-data token. Simulation remains available.")?;
     let date = Utc::now().with_timezone(&New_York).date_naive();
     let day = date.to_string();
-    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(timeout)).build().map_err(|_| "Market client unavailable")?;
-    let mut response = client.get("https://api.schwabapi.com/marketdata/v1/chains")
+    let client = crate::http::pooled(false).map_err(|_| "Market client unavailable")?;
+    let mut response = client.get("https://api.schwabapi.com/marketdata/v1/chains").timeout(Duration::from_secs(timeout))
         .query(&[("symbol", "$SPX"), ("contractType", "ALL"), ("strategy", "SINGLE"),
                  ("fromDate", day.as_str()), ("toDate", day.as_str())])
         .bearer_auth(token).send().await.map_err(|_| "Market request failed")?;

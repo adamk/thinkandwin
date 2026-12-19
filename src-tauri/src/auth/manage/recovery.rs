@@ -928,3 +928,6 @@ mod tests {
         assert_eq!(o.payload["price"], "0.80");
     }
 }
+
+#[cfg(test)]
+mod stress;

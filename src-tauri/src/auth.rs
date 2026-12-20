@@ -329,6 +329,11 @@ pub mod manage;
 pub mod limits;
 pub mod disclosure;
 
+// The read-only diagnostics must not interfere with outstanding Live operations.
+pub(crate) fn market_benchmark_allowed() -> bool {
+    ACCOUNT_SESSION.try_lock().is_ok() && manage::ready().is_ok()
+}
+
 pub(crate) fn update_guard() -> Result<impl Drop, String> {
     let guard=ACCOUNT_SESSION.try_lock().map_err(|_| "Live account operation in progress.")?;
     if guard.is_some() || manage::monitor_status()["tracking"] != false {

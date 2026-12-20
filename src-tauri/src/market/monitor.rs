@@ -198,7 +198,7 @@ pub async fn monitor_pair(short: String, long: String) -> Result<Pair, String> {
         (request(&c).await?, "Two contracts")
     } else {
         // Re-establish instrument metadata after a process restart.
-        let chain = super::snapshot(4)
+        let chain = super::snapshot(4, true)
             .await
             .map_err(|_| "Pair lookup failed. Check quote source.")?;
         let mut quotes = Vec::new();

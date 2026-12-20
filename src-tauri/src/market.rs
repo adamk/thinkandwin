@@ -147,7 +147,7 @@ pub async fn benchmark_market() -> Result<Value, String> {
         .map_err(|_| "A read-only benchmark is already running.")?;
     // Never compete with a local Live order/exit monitor. This is intentionally
     // stricter than required for a read-only endpoint.
-    crate::auth::manage::ready().map_err(|_| "Finish active Live monitoring before benchmarking.")?;
+    if !crate::auth::market_benchmark_allowed() { return Err("Finish active Live monitoring before benchmarking.".into()); }
     let mut durations: Vec<u64> = Vec::new();
     let mut quote_ages: Vec<i64> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
@@ -155,7 +155,7 @@ pub async fn benchmark_market() -> Result<Value, String> {
     for index in 0..5 {
         if index > 0 { tokio::time::sleep(StdDuration::from_millis(1000)).await; }
         // Recheck between probes: do not continue benchmarking if Live becomes active.
-        if crate::auth::manage::ready().is_err() {
+        if !crate::auth::market_benchmark_allowed() {
             errors.push("Aborted: Live monitoring became active.".into());
             break;
         }

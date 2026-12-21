@@ -107,6 +107,8 @@ fn newer_release(data: &serde_json::Value, installed: &str, asset: &str) -> Resu
 
 #[tauri::command]
 pub async fn check_updates() -> Result<Option<String>, ()> {
+    #[cfg(all(target_os = "macos", feature = "managed-mac"))]
+    if crate::MANAGED { return crate::managed::check().await; }
     let asset = if cfg!(all(windows,target_arch="x86_64")) {
         "thinkandwin-windows-x64-setup.exe"
     } else if cfg!(all(target_os="macos",target_arch="aarch64")) {

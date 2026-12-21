@@ -81,7 +81,7 @@
       offered=version;
       install.hidden=!version;
       badge.hidden=!version;
-      if(releases)releases.hidden=!version;
+      if(releases)releases.hidden=!version||!!window.managedEdition;
       status.textContent=version?'Version '+version+' available. Verify Live is flat with no working orders before restarting.':'You’re up to date.';
     }catch{
       status.textContent='Could not check for updates. Try again later.';

@@ -1,10 +1,23 @@
 'use strict';
 // Paper-only adapter. No IPC, broker references, storage or background tasks.
 // Amounts in account cents, one SPXW vertical is one short and one long contract.
+const paperPresets=[1.5,2,2.5,3,3.5,4];
+function paperMultiple(value){
+  const n=Number(value);
+  if(!/^\d+(?:\.\d{1,2})?$/.test(String(value))||n<=1||!Number.isSafeInteger(Math.round(n*100)))
+    throw Error('Enter a stop multiple above 1× with up to two decimal places.');
+  return n;
+}
+function paperTrigger(gross,filled,multiple){
+  // Work in hundredths of a multiple so exact nickel boundaries stay exact.
+  const scaled=gross*Math.round(multiple*100);
+  if(!Number.isSafeInteger(scaled))throw Error('Stop multiple is too large.');
+  return Math.ceil(scaled/(50000*filled))*500;
+}
 function shadowLevels(o){
   return {
     target:o.take===100?null:o.legacyTarget?Math.floor(o.gross*(100-o.take)/(50000*o.filled))*500:captureDebit(o.gross,o.filled,o.take),
-    stop:Math.ceil(o.gross*o.stop/(500*o.filled))*500
+    stop:paperTrigger(o.gross,o.filled,o.stop)
   };
 }
 
@@ -40,6 +53,12 @@ function paperTotals(o,mark){
   const reserve=n*o.width-ledger.basis+(o.phase==='Working'?
     (o.qty-o.filled)*(o.width-(o.market?0:o.limit)):0);
   return {...ledger,reserve};
+}
+
+function paperStopLoss(o,debit){
+  const qty=o.filled-o.closed;
+  const ledger=paperTotals(o,debit);
+  return {gross:-ledger.unrealized,net:-ledger.unrealizedNet+paperCosts(o,qty,true,debit)};
 }
 
 function paperLossBudget(total,pnl){
@@ -88,7 +107,7 @@ function paperClose(o,qty,limit,p,now,reason='Manual'){
   if(limit!==null&&(!Number.isSafeInteger(limit)||limit<500||limit%500||limit>=o.width))
     throw Error('Choose a closing debit below width in 0.05 steps.');
   delete o.pendingStop;
-  if(reason==='Manual')o.take=0;
+  if(reason==='Manual'){o.take=0;delete o.schedule;}
   Object.assign(o,{phase:'Closing',reason,closeMarket:limit===null,maxDebit:limit,
     closeStart:o.closed,closeTo:o.closed+qty,st:p.shortTime,lt:p.longTime,ready:now+(o.delay??0)});
 }
@@ -111,6 +130,11 @@ function recordPaperQuotes(o,...rows){
 }
 
 function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
+  if(o.take===100&&o.schedule?.minutes){
+    const {day,minute}=exchangeClock(now);
+    const end=spxwClose(day);
+    if(!end||o.schedule.day!==day||minute<570||minute>=end)return;
+  }
   const first=o.pendingStop;
   delete o.pendingStop;
   if(!['Working','Open','Closing'].includes(o.phase)||p.shortTime<=o.st||p.longTime<=o.lt||
@@ -153,6 +177,22 @@ function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
     const cap=o.stopCap??(stop+(o.buffer??0));
     if((target!==null&&target<500)||cap<stop||cap>=o.width){o.take=0;o.reason='Exit limits incompatible with fills · manual only';return;}
     const profit=target!==null&&p.debit<=target,mark=paperStopMark(o,p);
+    // A due schedule competes with the stop for one transition to Closing.
+    const due=o.take===100&&scheduleDue(o.schedule,now);
+    const auto=due&&o.schedule.cap==='auto';
+    if(due&&((!auto&&!Number.isSafeInteger(o.schedule.cap))||o.marketStop))throw Error('Check the scheduled plan.');
+    const confirmedStop=paperTriggerMode(o)!=='Confirmed'||(first&&now-first.time<5000&&now>=first.time);
+    if(due&&(mark<stop||!confirmedStop)){
+      // Also accept the earlier Paper-only preview's explicit auto marker.
+      const authorized=(auto?scheduledCeiling(o.width/100):o.schedule.cap)*100;
+      if(o.schedule.day!==o.date.replaceAll('-','').slice(2)||!Number.isSafeInteger(authorized)||
+        authorized<500||authorized%500||authorized>=o.width||now-Math.min(p.shortTime,p.longTime)>=5000||
+        Math.abs(p.shortTime-p.longTime)>1500)throw Error('Scheduled exit unconfirmed. Check the cap and quotes.');
+      const limit=Math.min(authorized,Math.ceil(p.debit/500)*500);
+      paperClose(o,o.filled-o.closed,limit,p,now,'Scheduled');
+      recordPaperQuotes(o,paperQuote(o,p,now,'Scheduled trigger',0,limit));
+      return;
+    }
     if(!profit&&mark<stop)return;
     const confirmed=!profit&&paperTriggerMode(o)==='Confirmed';
     if(confirmed&&(!first||now-first.time>=5000||now<first.time)){

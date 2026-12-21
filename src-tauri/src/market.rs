@@ -23,12 +23,24 @@ pub struct Quote {
     ask_size: Option<u64>,
 }
 
+#[derive(Serialize, serde::Deserialize, Debug)]
+struct Levels {
+    time: i64,
+    spot: f64,
+    net: f64,
+    positive: Option<f64>,
+    negative: Option<f64>,
+    unit: String,
+}
+
 #[derive(Serialize, Debug)]
 pub struct Snapshot {
     date: String,
     received: i64,
     quotes: Vec<Quote>,
     spot: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gex: Option<std::collections::BTreeMap<String, Levels>>,
 }
 
 fn quote(row: &Value, side: char, date: NaiveDate, strike: u32, now: i64) -> Option<Quote> {
@@ -80,31 +92,51 @@ fn parse(data: &Value, date: NaiveDate, now: i64) -> Result<Snapshot, String> {
         return Err("No eligible same-day PM quotes within 60 seconds. Check market hours and data access.".into());
     }
     let spot = data["underlyingPrice"].as_f64().filter(|x| *x > 0.0);
-    Ok(Snapshot { date: date.to_string(), received: now, quotes, spot })
+    let mut gex = std::collections::BTreeMap::new();
+    if crate::MANAGED {
+        for key in ["SPX", "NDX"] {
+            if let Ok(level) = serde_json::from_value::<Levels>(data["gex"][key].clone()) {
+                if level.spot > 0.0 && level.time <= now && level.time > now.saturating_sub(120000) {
+                    gex.insert(key.to_string(),level);
+                }
+            }
+        }
+    }
+    Ok(Snapshot { date: date.to_string(), received: now, quotes, spot, gex: crate::MANAGED.then_some(gex) })
 }
 
 #[tauri::command]
 pub async fn schwab_snapshot() -> Result<Snapshot, String> {
-    snapshot(12, true).await
+    snapshot(if crate::MANAGED { 24 } else { 12 }, true).await
 }
 
 async fn snapshot(timeout: u64, remember_for_trading: bool) -> Result<Snapshot, String> {
-    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-    let token = crate::auth::access().await?;
-    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-    let token = std::env::var("THINKANDWIN_MARKET_TOKEN").ok()
-        .filter(|v| !v.trim().is_empty())
-        .ok_or("No dedicated market-data token. Simulation remains available.")?;
     let date = Utc::now().with_timezone(&New_York).date_naive();
-    let day = date.to_string();
-    let client = crate::http::pooled(false).map_err(|_| "Market client unavailable")?;
-    let mut response = client.get("https://api.schwabapi.com/marketdata/v1/chains").timeout(Duration::from_secs(timeout))
-        .query(&[("symbol", "$SPX"), ("contractType", "ALL"), ("strategy", "SINGLE"),
-                 ("fromDate", day.as_str()), ("toDate", day.as_str())])
-        .bearer_auth(token).send().await.map_err(|_| "Market request failed")?;
+    let mut response = if crate::MANAGED {
+        #[cfg(all(target_os = "macos", feature = "managed-mac"))]
+        { crate::managed::quotes(None, Duration::from_secs(timeout)).await? }
+        #[cfg(not(all(target_os = "macos", feature = "managed-mac")))]
+        unreachable!()
+    } else {
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        let token = crate::auth::access().await?;
+        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+        let token = std::env::var("THINKANDWIN_MARKET_TOKEN").ok()
+            .filter(|v| !v.trim().is_empty())
+            .ok_or("No dedicated market-data token. Simulation remains available.")?;
+        let day = date.to_string();
+        let client = crate::http::pooled(false).map_err(|_| "Market client unavailable")?;
+        client.get("https://api.schwabapi.com/marketdata/v1/chains").timeout(Duration::from_secs(timeout))
+            .query(&[("symbol", "$SPX"), ("contractType", "ALL"), ("strategy", "SINGLE"),
+                     ("fromDate", day.as_str()), ("toDate", day.as_str())])
+            .bearer_auth(token).send().await.map_err(|_| "Market request failed")?
+    };
     match response.status().as_u16() {
         200 => (),
         401 | 403 => return Err("Check dedicated market-data authorization.".into()),
+        409 if crate::MANAGED => return Err("Quote provider version mismatch.".into()),
+        503 if crate::MANAGED => return Err("Quote provider temporarily unavailable. Retry in 30 seconds.".into()),
+        502 if crate::MANAGED => return Err("Market feed disconnected or timed out.".into()),
         429 => return Err("Rate limited. Wait before refreshing.".into()),
         _ => return Err("Market data unavailable.".into()),
     }
@@ -227,7 +259,15 @@ mod tests {
         assert_eq!(parse(&data,date,now).unwrap().quotes.len(),1);
         data["underlyingPrice"] = json!(6825.0);
         data["putExpDateMap"]["2026-12-16:0"]["6800.0"][0]["delta"] = json!(-0.15);
+        let level=serde_json::json!({"time":now,"spot":6801,"net":-500,"positive":6900,"negative":6740,"unit":"test"});
+        data["gex"]=serde_json::json!({"SPX":level,"NDX":level});
+        data["gex"]["NDX"]["time"]=serde_json::json!(now-120000);
         let snapshot = parse(&data,date,now).unwrap();
+        assert_eq!(snapshot.gex.is_some(),crate::MANAGED);
+        if let Some(levels)=&snapshot.gex {
+            assert_eq!(levels.len(),1);
+            assert_eq!(levels["SPX"].negative,Some(6740.0));
+        }
         assert_eq!(snapshot.spot,Some(6825.0));
         assert_eq!(snapshot.quotes[0].delta,Some(-0.15));
         data["putExpDateMap"]["2026-12-16:0"]["6800.0"][0]["delta"] = json!(0.15);

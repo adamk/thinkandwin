@@ -47,7 +47,7 @@ fn blocked(a: &Value, risk: u64) -> Option<&'static str> {
 pub(super) fn session() -> bool {
     let now = Utc::now().with_timezone(&New_York);
     now.weekday().number_from_monday() <= 5
-        && (570..960).contains(&(now.hour() * 60 + now.minute()))
+        && (570..super::manage::schedule::close(now.date_naive()).unwrap_or(960)).contains(&(now.hour() * 60 + now.minute()))
 }
 pub(super) fn build(
     chain: &Value,

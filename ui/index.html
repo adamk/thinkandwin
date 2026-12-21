@@ -12,7 +12,7 @@
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.1-beta.5.24 · Public</p>
+<p id="aboutVersion">Version 0.1.1-beta.5.29 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>
@@ -63,13 +63,18 @@
 <label>Width (pts)<input id="shWidth" type="number" value="10" min="1"></label>
 <label>Short delta<select id="shDelta"><option>10</option><option>5</option><option>15</option><option>20</option><option value="">Manual</option></select></label>
 <label>Short strike<input id="shStrike" type="number" min="1"></label>
+<label>Long strike<input id="shLongStrike" readonly placeholder="From width"></label>
 <div id="shPicker" class="strikePicker" hidden></div>
 <label>Spreads<input id="shQty" type="number" value="1" min="1" max="30"></label>
 <label id="shPricingRow">Entry pricing<select id="shPricing"><option value="Mid">Midpoint</option><option value="Natural">Natural</option><option value="Custom">Custom</option></select></label>
 <label id="shPriceRow">Limit credit (pts)<input id="shPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
 
-<label>Capture % (0 manual · 100 hold to expiry with stop)<input id="shTake" type="number" value="60" min="0" max="100" required></label>
-<label>Stop multiple<select id="shStop"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
+<label>Capture % (0 manual · 100 timed exit or hold with stop)<input id="shTake" type="number" value="60" min="0" max="100" required></label>
+<label id="shScheduleRow" hidden>Scheduled exit<select id="shSchedule">
+<option value="30">3:30 PM ET</option><option value="20" selected>3:40 PM ET</option><option value="15">3:45 PM ET</option><option value="10">3:50 PM ET</option><option value="0">Hold through expiration</option></select></label>
+<label id="shTimeCapRow" hidden>Scheduled max debit (pts, optional)<input type="number" min="0.05" step="0.05" id="shTimeCap" placeholder="Auto" autocomplete="off"><small>Blank uses the fresh short ask minus long bid, rounded up to a nickel and kept below spread width. Stops take priority. Keep the app awake.</small></label>
+<label>Stop multiple<select id="shStop"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="2.5">2.5× credit</option><option value="3">3× credit</option><option value="3.5">3.5× credit</option><option value="4">4× credit</option><option value="custom">Custom…</option></select></label>
+<label id="shStopCustomRow" hidden>Custom multiple (× credit)<input id="shStopCustom" type="number" min="1.01" step="0.01" placeholder="e.g. 2.25"></label>
 <label id="shTriggerRow">Stop trigger price<select id="shTrigger" autocomplete="off"><option value="Mid" selected>Midpoint</option><option value="Confirmed">Confirmed midpoint · 2 checks</option><option value="Natural">Natural debit</option></select></label>
 <label id="shExecutionRow">Local stop execution<select id="shExecution"><option value="Limit">Limit</option><option value="Buffered">Buffered Limit</option></select></label>
 <label id="shBufferRow" hidden>Extra debit (pts)<input id="shBuffer" type="number" min=".05" step=".05" value="0.05"></label><section class="tradeRisk"><div class="riskGrid"><div>Max Profit<strong id="shProfit">—</strong></div><div>Max Loss<strong id="shLoss">—</strong></div><div>Estimated Stop Loss<strong id="shEstimate">—</strong></div><div>Return on Risk<strong id="shReturn">—</strong></div><div>Maximum Allowable Spreads<strong id="shMaximum">—</strong></div></div><small id="shEstimateNote"></small><div class="riskError" role="alert" id="shViolation"></div></section><section hidden class="spreadVisual" id="shVisual"></section>
@@ -91,8 +96,12 @@
 <section id="shPosition" aria-label="Paper position" hidden></section>
 <details id="shExits" hidden><summary>Edit SL / TP · Paper</summary>
 <div class="ticketGrid">
-<label>Capture % (0 manual · 100 hold to expiry with stop)<input id="shExitTake" type="number" min="0" max="100" required></label>
-<label>Stop debit<select id="shExitStop"><option value="1.5">1.5× credit</option><option value="2">2× credit</option><option value="3">3× credit</option></select></label>
+<label>Capture % (0 manual · 100 timed exit or hold with stop)<input id="shExitTake" type="number" min="0" max="100" required></label>
+<label id="shExitScheduleRow" hidden>Scheduled exit<select id="shExitSchedule">
+<option value="30">3:30 PM ET</option><option value="20" selected>3:40 PM ET</option><option value="15">3:45 PM ET</option><option value="10">3:50 PM ET</option><option value="0">Hold through expiration</option></select></label>
+<label id="shExitTimeCapRow" hidden>Scheduled max debit (pts, optional)<input type="number" min="0.05" step="0.05" id="shExitTimeCap" placeholder="Auto" autocomplete="off"><small>Blank uses the fresh short ask minus long bid, rounded up to a nickel and kept below spread width. Stops take priority. Keep the app awake.</small></label>
+<label>Stop multiple<select id="shExitStop"><option value="1.5">1.5× credit</option><option value="2">2× credit</option><option value="2.5">2.5× credit</option><option value="3">3× credit</option><option value="3.5">3.5× credit</option><option value="4">4× credit</option><option value="custom">Custom…</option></select></label>
+<label id="shExitStopCustomRow" hidden>Custom multiple (× credit)<input id="shExitStopCustom" type="number" min="1.01" step="0.01" placeholder="e.g. 2.25"></label>
 <label>Stop limit buffer (pts)<input id="shExitBuffer" type="number" min="0" step=".05"></label>
 </div><p id="shExitPreview" role="status"></p>
 <button id="shApplyExits">Save Paper exits</button>
@@ -100,7 +109,9 @@
 <section id="shPayoff" class="spreadVisual" hidden></section>
 <pre id="shSummary"></pre><small id="shStatus" role="status"></small>
 <div class="creditChoice"><button id="shReview">Review paper order</button><button id="shSubmit" hidden>Simulate entry</button>
-<label id="shEdit" hidden>New limit (pts)<input id="shLimit" type="number" min=".05" step=".05"></label><button id="shReplace" hidden>Replace paper limit</button>
+<label id="shEdit" hidden><span id="shLimitLabel">New minimum credit (pts)</span>
+<input id="shLimit" type="number" min=".05" step=".05" aria-labelledby="shLimitLabel" aria-describedby="shLimitContext">
+<small id="shLimitContext"></small></label><button id="shReplace" hidden>Replace paper limit</button>
 <button id="shCancel" hidden>Cancel remainder</button><div id="shClosePanel" hidden><div class="ticketGrid">
 <label>Spreads to close<input id="shCloseQty" type="number" min="1"></label>
 <label id="shDebitRow">Max debit (pts)<input id="shDebit" type="number" step=".05" placeholder="Natural rounded up"></label>
@@ -142,6 +153,8 @@
 </details>
 <details class="drawer"><summary>Option chain</summary>
 <div class="feedBar"><h2>SPXW quotes</h2><output id="chainStatus" aria-live="polite">No snapshot</output><button id="fetchChain">Fetch snapshot</button></div>
+<div id="paperGex" class="contextBox" hidden>
+<div class="gexRow gexHead"><span>Index</span><span>Spot</span><span>Net GEX</span><span>Top +GEX</span><span>Top −GEX</span><span>Captured</span></div><div class="gexRow"><strong>SPX</strong><span id="SPXSpot">—</span><span id="SPXNet">—</span><span id="SPXPos">—</span><span id="SPXNeg">—</span><span id="SPXTime">—</span></div><div class="gexRow"><strong>NDX</strong><span id="NDXSpot">—</span><span id="NDXNet">—</span><span id="NDXPos">—</span><span id="NDXNeg">—</span><span id="NDXTime">—</span></div></div>
 <div id=tableWrap><table><thead><tr><th>Contract</th><th>Bid</th><th>Ask</th><th>Delta</th><th>Quote ET</th></tr></thead>
 <tbody id=quotes></tbody></table></div>
 </details>
@@ -251,7 +264,10 @@
 </div>
 <section hidden class="spreadVisual" id="ltVisual"></section>
 <div class="creditChoice"><small id="ltMoney">Minimum credit before fees. A limit may not fill.</small></div>
-<div class="creditChoice"><label>After fill<select id="ltTake"><option value="0">Manual exits</option><option value="25">Capture 25%</option><option value="50">Capture 50%</option><option value="60">Capture 60%</option><option value="75">Capture 75%</option></select></label><label id="ltStopRow" hidden>Stop trigger<select id="ltStop"><option value="15">1.5× credit</option><option value="20" selected>2× credit</option><option value="30">3× credit</option></select></label></div>
+<div class="creditChoice"><label>After fill<select id="ltTake"><option value="0">Manual exits</option><option value="25">Capture 25%</option><option value="50">Capture 50%</option><option value="60">Capture 60%</option><option value="75">Capture 75%</option><option value="100">Capture 100% · timed exit or hold</option></select></label><label id="ltScheduleRow" hidden>Scheduled exit<select id="ltSchedule">
+<option value="30">3:30 PM ET</option><option value="20" selected>3:40 PM ET</option><option value="15">3:45 PM ET</option><option value="10">3:50 PM ET</option><option value="0">Hold through expiration</option></select></label>
+<label id="ltTimeCapRow" hidden>Scheduled max debit (pts, optional)<input type="number" min="0.05" step="0.05" id="ltTimeCap" placeholder="Auto" autocomplete="off"><small>Blank uses the fresh short ask minus long bid, rounded up to a nickel and kept below spread width. Stops take priority. Keep the app awake.</small></label>
+<label id="ltStopRow" hidden>Stop trigger<select id="ltStop"><option value="15">1.5× credit</option><option value="20" selected>2× credit</option><option value="30">3× credit</option></select></label></div>
 <label id="ltExecutionRow">Local stop execution<select id="ltExecution"><option value="Limit">Limit</option><option value="Buffered">Buffered Limit</option></select></label>
 <label id="ltBufferRow" hidden>Extra debit (pts)<input id="ltBuffer" type="number" min=".05" step=".05" value="0.05"></label><section class="tradeRisk"><div class="riskGrid"><div>Max Profit<strong id="ltProfit">—</strong></div><div>Max Loss<strong id="ltLoss">—</strong></div><div>Estimated Stop Loss<strong id="ltEstimate">—</strong></div><div>Return on Risk<strong id="ltReturn">—</strong></div><div>Maximum Allowable Spreads<strong id="ltMaximum">—</strong></div></div><small id="ltEstimateNote"></small><div class="riskError" role="alert" id="ltViolation"></div></section><div class="creditChoice"><label>Est. commission + fees / contract / side ($)<input id="ltFee" type="number" value="0.65" min="0" step=".01"></label><small id="ltCosts"></small></div>
 <small id="ltStamp"></small><pre id="ltSummary" role="status"></pre>
@@ -265,4 +281,4 @@
 <details id="brokerPast"><summary>Order history · Last 60 days</summary><div id="brokerHistory"></div></details>
 </div></main>
 <script src="common.js"></script><script src="market.js"></script><script src="benchmark.js"></script><script src="auth.js"></script><script src="targets.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script>
-<script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="simulated.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="gex.js"></script><script src="disclosure.js"></script><script src="execution.js"></script><script src="tabs.js"></script></body></html>
+<script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="simulated.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="gex.js"></script><script src="disclosure.js"></script><script src="execution.js"></script><script src="tabs.js"></script><script src="edition.js"></script></body></html>

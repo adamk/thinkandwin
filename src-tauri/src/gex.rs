@@ -101,6 +101,7 @@ fn endpoint(index: &str) -> Result<&'static str, &'static str> {
 
 #[tauri::command]
 pub async fn local_gex(index: String) -> Result<Levels, String> {
+    if crate::MANAGED { return Err("Managed market data.".into()); }
     static SESSION: OnceLock<String> = OnceLock::new();
     let url = endpoint(&index)?;
     let mut response = reqwest::Client::builder()

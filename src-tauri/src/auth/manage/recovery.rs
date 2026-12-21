@@ -358,6 +358,7 @@ fn flat(a: &V) -> bool {
         })
 }
 fn resume(mut p: Plan) -> Result<(), String> {
+    schedule::validate(p.take,p.schedule.as_ref(),p.fill["width"].as_i64().ok_or(CHANGED)?,&today())?;
     if !session() || p.fill["day"] != today() {
         return Err("Outside session. No exits running.".into());
     }
@@ -565,6 +566,7 @@ async fn reconcile() -> Result<bool, String> {
                 if let Some(rules) = order.exits {
                     let (target, stop) = rules.filled_levels(f)?;
                     resume(Plan {
+                        schedule: rules.schedule.clone(),
                         take: rules.take,
                         multiple: rules.multiple,
                         base,
@@ -777,6 +779,7 @@ mod tests {
             payload.clone(),
             None,
             Some(Rules {
+                schedule: None,
                 nearest: true,
                 buffer: 0,
                 take: 60,

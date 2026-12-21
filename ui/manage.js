@@ -1,13 +1,14 @@
 'use strict';
 function monitorHealth(status,now){
   const h=status.health;
-  const text=status.message||'';
+  const text=[status.message,status.rules?.take===100?scheduleText(status.rules.schedule):''].filter(Boolean).join(' · ');
   const age=h?.oldest!=null?now-h.oldest:null;
   const stale=age!==null&&(age>=5000||age<0);
   const unfilled=status.busy||/Exit (unfilled|partially filled)|No fill|Close #.*(REJECTED|EXPIRED|CANCELED)/i.test(text);
-  const warning=!!(h?.error||stale||unfilled||/paused|disconnected|stopped|unconfirmed|unavailable|unknown|check Schwab|unresolved/i.test(text));
+  const due=status.rules?.take===100&&scheduleDue(status.rules.schedule,now);
+  const warning=!!(due||h?.error||stale||unfilled||/paused|disconnected|stopped|unconfirmed|unavailable|unknown|check Schwab|unresolved/i.test(text));
   const title=unfilled?'Exit fill unconfirmed · Check Schwab':h?.error?'Checks suspended · '+h.error:
-    stale?'Stale quote · Waiting for fresh data':warning?'Check monitoring':h?.last?'Local monitoring':'';
+    due?'Scheduled exit due · Verify closing order and fills':stale?'Stale quote · Waiting for fresh data':warning?'Check monitoring':h?.last?'Local monitoring':'';
   const details=h?[
     h.source,age!==null&&age>=0?'Oldest quote '+(age/1000).toFixed(1)+'s':'Quote age unavailable',
     h.last?'Last good check '+new Date(h.last).toLocaleTimeString():'Awaiting first good check',
@@ -160,31 +161,46 @@ function monitorHealth(status,now){
     box.append(node('summary',(monitor.key?'Edit SL / TP':'Set SL / TP')+' · Live · '+fill.short+' / '+fill.long+' · '+qty+' × '+(gross/qty/100).toFixed(basis%opened?4:2)+' avg credit'),
       node('small','Local only · 2s between checks plus request and account verification time while awake. Missing quotes pause triggers. Quitting ends monitoring. One DAY debit limit, no retries. A triggered order may remain unfilled. Verify fills at Schwab.'),grid,summary);
     exits.append(box);
-    const take=select(grid,'Premium captured',[[50,'50%'],[25,'25%'],[60,'60%'],[75,'75%']]);
+    const take=select(grid,'Premium captured',[[50,'50%'],[25,'25%'],[60,'60%'],[75,'75%'],[100,'100% · timed exit or hold']]);
     window.addCaptureChoices?.(take);
     const mult=select(grid,'Stop debit',[[20,'2× credit'],[15,'1.5× credit'],[30,'3× credit']]);
     const kind=select(grid,'Local stop',[[0,'Limit'],[1,'Buffered Limit']]);
     const label=node('label','Max stop debit (pts)'),cap=node('input');
     cap.type='number';cap.step='0.05';cap.min='0.05';label.append(cap);grid.append(label);
+    const time=select(grid,'Scheduled exit',[[30,'3:30 PM ET'],[20,'3:40 PM ET'],[15,'3:45 PM ET'],[10,'3:50 PM ET'],[0,'Hold through expiration']]);
+    time.value='20';
+    const debitLabel=node('label','Scheduled max debit (pts, optional)'),timeCap=node('input');
+    timeCap.type='number';timeCap.step='0.05';timeCap.min='0.05';timeCap.placeholder='Auto';timeCap.autocomplete='off';
+    debitLabel.append(timeCap);grid.append(debitLabel);
+    const scheduleField=k=>({Schedule:time,ScheduleRow:time.parentElement,TimeCap:timeCap,TimeCapRow:debitLabel})[k];
     const thresholds=()=>[captureDebit(basis*100,opened,Number(take.value))/100,Math.ceil(basis*Number(mult.value)/(50*opened))*5];
     function params(){
+      const pct=Number(take.value);
+      showSchedule(scheduleField,pct,fill.day);
+      let schedule;
+      try{schedule=readSchedule(scheduleField,pct,fill.width,fill.day);}
+      catch(e){summary.textContent=e.message;return null;}
       const [target,trigger]=thresholds(),n=Math.round(Number(cap.value)*100);
-      if((kind.value==='1'?n<=trigger:n!==trigger)||target<5||!Number.isSafeInteger(n)||Math.abs(n-Number(cap.value)*100)>1e-6||n%5||n<trigger||n>=fill.width){
+      if((kind.value==='1'?n<=trigger:n!==trigger)||(pct!==100&&target<5)||!Number.isSafeInteger(n)||Math.abs(n-Number(cap.value)*100)>1e-6||n%5||n<trigger||n>=fill.width){
         summary.textContent='Choose a valid target and maximum debit at or above the stop, below width, in 0.05 steps.';
         return null;
       }
-      summary.textContent='Buy back short / sell long · '+qty+' spread(s)\nTarget ≤ '+pts(target)+' ('+(100*(1-target*opened/basis)).toFixed(1)+'% captured) · Stop ≥ '+pts(trigger)+' · Loss at trigger '+dollars((trigger*qty-gross)*100)+' gross · Stop limit '+pts(n)+
-        '\nAt limits before fees · Profit '+dollars((gross-target*qty)*100)+' · Loss '+dollars((n*qty-gross)*100)+' if filled';
-      return {suffix,fill,key:monitor.key??null,take:Number(take.value),multiple:Number(mult.value),cap:n};
+      summary.textContent='Buy back short / sell long · '+qty+' spread(s)\n'+(pct===100?scheduleText(schedule)+(schedule.minutes?' · Short ask minus long bid, rounded up to a nickel. Stop has priority.':''):'Target ≤ '+pts(target)+' ('+(100*(1-target*opened/basis)).toFixed(1)+'% captured)')+' · Stop ≥ '+pts(trigger)+' · Loss at trigger '+dollars((trigger*qty-gross)*100)+' gross · Stop limit '+pts(n)+
+        '\nAt limits before fees · '+(pct===100?'':'Profit '+dollars((gross-target*qty)*100)+' · ')+'Loss '+dollars((n*qty-gross)*100)+' if filled';
+      return {suffix,fill,schedule,key:monitor.key??null,take:Number(take.value),multiple:Number(mult.value),cap:n};
     }
     const reset=authorize(box,(monitor.key?'UPDATE ':'ARM ')+suffix,monitor.key?'Update exits':'Arm real exits','arm_live',params);
     mult.onchange=kind.onchange=()=>{
       cap.readOnly=kind.value!=='1';
       cap.value=pts(thresholds()[1]+(cap.readOnly?0:5));reset();params();
     };
-    take.onchange=cap.oninput=()=>{reset();params();};
+    time.onchange=timeCap.oninput=take.onchange=cap.oninput=()=>{reset();params();};
     if(monitor.key){
       take.value=String(monitor.rules.take);
+      if(monitor.rules.take===100){
+        time.value=String(monitor.rules.schedule?.minutes??0);
+        timeCap.value=scheduledCapInput(monitor.rules.schedule,fill.width);
+      }
       mult.value=String(monitor.rules.multiple);
       kind.value=monitor.rules.cap===thresholds()[1]?'0':'1';
       cap.readOnly=kind.value==='0';cap.value=pts(monitor.rules.cap);

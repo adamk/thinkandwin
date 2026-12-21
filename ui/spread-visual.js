@@ -122,9 +122,9 @@ function nearbyPairs(chain,side,width,now,rule){
       const limit=entryCredit(k=>k==='Price'?price:{value:rule.mode},p);
       if(!(limit>0&&limit<p.width))continue;
       if(rule.take){
-        const stop=Math.ceil(limit*rule.multiple/500)*500;
+        const stop=rule.paper?paperTrigger(limit,1,rule.multiple):Math.ceil(limit*rule.multiple/500)*500;
         const cap=stop+rule.buffer;
-        if(!captureDebit(limit,1,rule.take)||p.debit>=stop||stop>=p.width||
+        if((rule.take!==100&&!captureDebit(limit,1,rule.take))||p.debit>=stop||stop>=p.width||
            (!Number.isSafeInteger(cap)||cap%500||cap<stop||cap>=p.width))continue;
       }
       const delta=Number.isFinite(q.delta)&&sign*q.delta>0&&Math.abs(q.delta)<=1?Math.abs(q.delta)*100:null;
@@ -162,7 +162,7 @@ window.strikePicker=function(field,chain,paper,choose){
   const custom=field('Price').value;
   if(mode==='Custom'&&!custom){add('small','Enter your custom credit to compare pairs.');return;}
   const rule={current:k,delta:Number(field('Delta').value),mode,custom,
-    take:Number(field('Take').value),multiple:Number(field('Stop').value)/(paper?1:10),
+    take:Number(field('Take').value),paper,multiple:paper?Number(field('Stop').value==='custom'?field('StopCustom').value:field('Stop').value):Number(field('Stop').value)/10,
     buffer:field('Execution').value==='Buffered'?Math.round(Number(field('Buffer').value)*10000):0};
   const choices=nearbyPairs(chain,side,w,now,rule).slice(0,3);
   if(!choices.length){add('small','No other fresh OTM pair fits this width and exit settings.');return;}

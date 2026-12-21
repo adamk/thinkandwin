@@ -85,10 +85,10 @@ fn parse(data: &Value, date: NaiveDate, now: i64) -> Result<Snapshot, String> {
 
 #[tauri::command]
 pub async fn schwab_snapshot() -> Result<Snapshot, String> {
-    snapshot(12).await
+    snapshot(12, true).await
 }
 
-async fn snapshot(timeout: u64) -> Result<Snapshot, String> {
+async fn snapshot(timeout: u64, remember_for_trading: bool) -> Result<Snapshot, String> {
     #[cfg(any(target_os = "macos", windows))]
     let token = crate::auth::access().await?;
     #[cfg(not(any(target_os = "macos", windows)))]
@@ -122,8 +122,91 @@ async fn snapshot(timeout: u64) -> Result<Snapshot, String> {
     }
     let result = parse(&data, date, now.timestamp_millis())?;
     #[cfg(any(target_os = "macos", windows))]
-    monitor::remember(&result);
+    if remember_for_trading { monitor::remember(&result); }
     Ok(result)
+}
+
+// This is a low-rate, READ-ONLY diagnostic: no order endpoints and no changes
+// to the active quote monitor. It measures complete app-observed requests,
+// including credential retrieval, network transfer and parsing, not fills.
+// Do not treat the first pooled request as a fresh TCP/TLS handshake.
+#[cfg(any(target_os = "macos", windows))]
+static BENCHMARK_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn nearest_rank(sorted: &[u64], percentile: usize) -> Option<u64> {
+    if sorted.is_empty() || !(1..=100).contains(&percentile) { return None; }
+    let index = ((sorted.len() * percentile).div_ceil(100)).saturating_sub(1);
+    sorted.get(index).copied()
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[tauri::command]
+pub async fn benchmark_market() -> Result<Value, String> {
+    use std::time::{Duration as StdDuration, Instant};
+    let _lock = BENCHMARK_GATE.try_lock()
+        .map_err(|_| "A read-only benchmark is already running.")?;
+    // Never compete with a local Live order/exit monitor. This is intentionally
+    // stricter than required for a read-only endpoint.
+    if !crate::auth::market_benchmark_allowed() { return Err("Finish active Live monitoring before benchmarking.".into()); }
+    let mut durations: Vec<u64> = Vec::new();
+    let mut quote_ages: Vec<i64> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    let mut attempted = 0_u32;
+    for index in 0..5 {
+        if index > 0 { tokio::time::sleep(StdDuration::from_millis(1000)).await; }
+        // Recheck between probes: do not continue benchmarking if Live becomes active.
+        if !crate::auth::market_benchmark_allowed() {
+            errors.push("Aborted: Live monitoring became active.".into());
+            break;
+        }
+        attempted += 1;
+        let start = Instant::now();
+        match snapshot(12, false).await {
+            Ok(result) => {
+                durations.push(start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64);
+                if let Some(age) = result.quotes.iter()
+                    .map(|q| result.received - q.time).max() {
+                    quote_ages.push(age.max(0));
+                }
+            }
+            Err(err) => {
+                // Existing errors are sanitized; never include credentials or responses.
+                let stop = err.contains("Rate limited") ||
+                    err.contains("authorization") || err.contains("Sign in");
+                errors.push(err);
+                if stop { break; }
+            }
+        }
+    }
+    durations.sort_unstable();
+    quote_ages.sort_unstable();
+    let reported_age = quote_ages.iter().copied().max();
+    Ok(serde_json::json!({
+        "kind": "read-only-schwab-spxw-chain-v1",
+        "attempted": attempted,
+        "successes": durations.len(),
+        "failures": attempted as usize - durations.len(),
+        "medianMs": nearest_rank(&durations, 50),
+        "p95Ms": nearest_rank(&durations, 95),
+        "p99Ms": nearest_rank(&durations, 99),
+        "firstResultIsNotColdTls": true,
+        "oldestQuoteAgeMaxMs": reported_age,
+        "errors": errors,
+        "note": "End-to-end app-observed chain retrieval (auth lookup, transfer, JSON parsing). Small sample; P95/P99 are exploratory. No order or fill latency measured."
+    }))
+}
+
+#[cfg(test)]
+mod benchmark_tests {
+    use super::nearest_rank;
+    #[test]
+    fn nearest_rank_reports_only_observed_samples() {
+        assert_eq!(nearest_rank(&[], 50), None);
+        assert_eq!(nearest_rank(&[12, 20, 30, 40, 50], 50), Some(30));
+        assert_eq!(nearest_rank(&[12, 20, 30, 40, 50], 95), Some(50));
+        assert_eq!(nearest_rank(&[12, 20, 30, 40, 50], 99), Some(50));
+        assert_eq!(nearest_rank(&[12], 0), None);
+    }
 }
 
 #[cfg(test)]

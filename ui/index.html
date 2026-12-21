@@ -145,6 +145,11 @@
 <div id=tableWrap><table><thead><tr><th>Contract</th><th>Bid</th><th>Ask</th><th>Delta</th><th>Quote ET</th></tr></thead>
 <tbody id=quotes></tbody></table></div>
 </details>
+<details class="drawer"><summary>Read-only connection benchmark · Schwab</summary>
+<p>Five throttled same-day SPXW chain requests. Do not run while managing a Live trade. Timing includes credential lookup, network transfer and parsing—not order or fill speed.</p>
+<button id="runMarketBenchmark" type="button">Run read-only benchmark</button>
+<pre id="marketBenchmarkOutput" role="status" style="white-space:pre-wrap">Not measured.</pre>
+</details>
 
 <small id="journalNote" role="alert"></small>
 <details class="drawer" id="archive" hidden><summary>Earlier paper journal</summary>
@@ -259,5 +264,5 @@
 <details id="executionAnalytics"><summary>Execution health &amp; analytics · Schwab</summary><small>Real order observations on this device. Paper and Shadow simulations are excluded. Fill times include REST observation delay. A dash means unavailable.</small><pre style="white-space:pre-wrap" id="executionResults">Collecting observations…</pre></details>
 <details id="brokerPast"><summary>Order history · Last 60 days</summary><div id="brokerHistory"></div></details>
 </div></main>
-<script src="common.js"></script><script src="market.js"></script><script src="auth.js"></script><script src="targets.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script>
+<script src="common.js"></script><script src="market.js"></script><script src="benchmark.js"></script><script src="auth.js"></script><script src="targets.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script>
 <script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="simulated.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="gex.js"></script><script src="disclosure.js"></script><script src="execution.js"></script><script src="tabs.js"></script></body></html>

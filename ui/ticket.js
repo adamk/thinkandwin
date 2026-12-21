@@ -29,6 +29,9 @@
     field('Pricing').value='Mid';setEntryMode(field);
     field('Qty').value='1';
     field('Take').value='0';
+    field('Schedule').value='20';
+    field('TimeCap').value='';
+    showSchedule(field,0);
     field('Stop').value='20';
     field('StopRow').hidden=true;
     chain=null;
@@ -73,6 +76,7 @@
   }
   function preview(){
     invalidate();
+    showSchedule(field,Number(field('Take').value));
     try{
       const exit=stopOptions(field);
       const {short,long,pair}=getPair();
@@ -85,20 +89,23 @@
       const pct=Number(field('Take').value);
       const credit=limit/100;
       const target=captureDebit(limit,1,pct)/100;
-      if(pct&&credit>0)field('Money').textContent+=target>=5?
+      if(pct===100){
+        const schedule=readSchedule(field,pct,pair.width/100);
+        field('Money').textContent+=' · '+scheduleText(schedule);
+      }else if(pct&&credit>0)field('Money').textContent+=target>=5?
         ' · At limit, close ≤ '+(target/100).toFixed(2)+' pts ('+((credit-target)*100/credit).toFixed(1)+'% captured)':
         ' · No profitable 0.05 buyback fits. Use manual exits or change the credit.';
       if(profit>0&&risk>0)
-        field('Costs').textContent=costPreview(pair,credit*100,qty,pct,contractCost(field('Fee').value));
+        field('Costs').textContent=costPreview(pair,credit*100,qty,pct===100?0:pct,contractCost(field('Fee').value));
       if(!window.ticketBudget)throw Error('Check account balances, open positions and saved daily limits.');
       riskView(field,ticketRisk({...window.ticketBudget,...exit,qty,width:pair.width,limit,
         fees:4*contractCost(field('Fee').value),cap:Math.round(Number(field('Cap').value)*100),
         trigger:pct?Math.ceil(limit*Number(field('Stop').value)/5000)*500:0}));
-      review.disabled=sending||Boolean(pct&&target<5);
+      review.disabled=sending||Boolean(pct&&pct!==100&&target<5);
       timer=setTimeout(()=>{invalidate();note('Quotes expired. Fetch again.');},Math.max(0,Math.min(pair.shortTime,pair.longTime)+15000-Date.now()));
     }catch(e){if(chain)field('Violation').textContent=e.message;note(e.message.replace('Paper fills require','Use'));}
   }
-  for(const key of ['Side','Width','Delta','Strike','Pricing','Price','Cap','Qty','Take','Stop','Fee','Execution','Buffer'])field(key).oninput=()=>{
+  for(const key of ['Side','Width','Delta','Strike','Pricing','Price','Cap','Qty','Take','Stop','Fee','Execution','Buffer','Schedule','TimeCap'])field(key).oninput=()=>{
     refresh.freeze(false);
     if(['Side','Width','Delta','Strike'].includes(key))locked=false;
     if(key==='Strike')field('Delta').value='';
@@ -141,7 +148,7 @@
         return n;
       };
       const take=Number(field('Take').value);
-      const exits=take?{take,multiple:Number(field('Stop').value),buffer:stopOptions(field).buffer/100}:null;
+      const exits=take?{take,schedule:readSchedule(field,take,pair.width/100),multiple:Number(field('Stop').value),buffer:stopOptions(field).buffer/100}:null;
       args={short,long,suffix,quantity:count(),limit,cap:amount('Cap'),fee:contractCost(field('Fee').value),exits};
     }catch(e){note(e.message);return;}
     const snapshot=field('EstimateNote').textContent;
@@ -157,7 +164,7 @@
       if(r.expires<=Date.now())throw 'Refresh expired quotes.';
       const summary='Schwab •••• '+r.suffix+' · DAY · Net credit '+r.price+' pts\nSell to open '+args.quantity+' '+r.short+'\nBuy to open '+args.quantity+' '+r.long+
         '\nAt limit before fees · Max profit '+dollars(args.limit*100*args.quantity)+' · Max loss '+dollars(r.risk);
-      const plan=args.exits?'\nLocal after fill · Capture '+args.exits.take+'% · Stop '+args.exits.multiple/10+'× actual credit (rounded up to nickel) + '+(args.exits.buffer/100).toFixed(2)+' pts to the limit. Target uses nearest valid 0.05 based on fill. At limit '+(captureDebit(args.limit*100,1,args.exits.take)/10000).toFixed(2)+' pts ('+(100-captureDebit(args.limit*100,1,args.exits.take)/args.limit).toFixed(1)+'% captured). Requires fresh quotes. Limit may not fill.':'\nManual exits';
+      const plan=args.exits?'\nLocal after fill · Capture '+args.exits.take+'% · Stop '+args.exits.multiple/10+'× actual credit (rounded up to nickel) + '+(args.exits.buffer/100).toFixed(2)+' pts to the limit. '+(args.exits.take===100?scheduleText(args.exits.schedule)+' · No profit target. Stop remains active and has priority.':'Target uses nearest valid 0.05 based on fill. At limit '+(captureDebit(args.limit*100,1,args.exits.take)/10000).toFixed(2)+' pts ('+(100-captureDebit(args.limit*100,1,args.exits.take)/args.limit).toFixed(1)+'% captured).')+' Requires the app awake and fresh quotes. Limit may not fill.':'\nManual exits';
       note(summary+'\n'+snapshot+(costs?'\n'+costs:'')+plan+(args.quantity>1?'\nPartial entry · Cancel the remainder and wait for confirmation before exits can arm.':'')+'\nQuotes valid until '+new Date(r.expires).toLocaleTimeString()+(r.reason?'\nBlocked · '+r.reason:''));
       if(r.reason){field('Violation').textContent=r.reason;field('Quote').disabled=false;refresh.freeze(false);return;}
       approved=r;

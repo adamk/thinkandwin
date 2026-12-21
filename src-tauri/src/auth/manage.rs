@@ -1,7 +1,9 @@
 pub mod recovery;
 mod remainder;
+pub(super) mod schedule;
+use schedule::Schedule;
 use super::{account_token, portfolio::snapshot, ticket::session, ACCOUNT_SESSION};
-use chrono::Utc;
+use chrono::{Utc,Timelike};
 use chrono_tz::America::New_York;
 use remainder::opened;
 use serde_json::{json, Value as V};
@@ -189,6 +191,8 @@ pub async fn cancel_live(order: V, suffix: String, confirmation: String) -> Resu
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Plan {
+    #[serde(default)]
+    schedule: Option<Schedule>,
     take: i64,
     multiple: i64,
     fill: V,
@@ -233,7 +237,7 @@ fn thresholds(f: &V, take: i64, multiple: i64, cap: i64) -> Result<(i64, i64), S
 }
 fn thresholds_mode(f: &V, take: i64, multiple: i64, cap: i64, nearest: bool) -> Result<(i64, i64), String> {
     let c = f["credit"].as_i64().ok_or(CHANGED)?;
-    if !(1..=99).contains(&take) || !matches!(multiple, 15 | 20 | 30) || c <= 0 || c > 10000000 {
+    if !(1..=100).contains(&take) || !matches!(multiple, 15 | 20 | 30) || c <= 0 || c > 10000000 {
         return Err(CHANGED.into());
     }
     let n = opened(f);
@@ -242,12 +246,12 @@ fn thresholds_mode(f: &V, take: i64, multiple: i64, cap: i64, nearest: bool) -> 
     }
     let total = gross(f);
     // Pending entries from earlier releases retain their reviewed rounding rule.
-    let target = if nearest && total > 5 * n {
+    let target = if take == 100 { 0 } else if nearest && total > 5 * n {
         ((total * (100 - take) + 250 * n) / (500 * n)).max(1).min((total - 1) / (5 * n)) * 5
     } else {
         total * (100 - take) / (500 * n) * 5
     };
-    if target < 5 {
+    if take != 100 && target < 5 {
         return Err(
             "No valid positive target debit. Review the credit or use manual exits.".into(),
         );
@@ -309,10 +313,17 @@ async fn quote(f: &V) -> Option<i64> {
     probe(f, None).await.map(|(price,_)|price)
 }
 fn closing(p: &Plan, d: i64) -> Option<V> {
-    let limit = if d <= p.target {
+    let now = Utc::now().with_timezone(&New_York);
+    closing_at(p, d, now.date_naive(), now.hour()*60+now.minute())
+}
+// A stop and a scheduled close share one decision and the same durable claim.
+fn closing_at(p: &Plan, d: i64, date: chrono::NaiveDate, minute: u32) -> Option<V> {
+    let limit = if p.take != 100 && d <= p.target {
         p.target
     } else if d >= p.stop {
         p.cap
+    } else if p.take == 100 {
+        p.schedule.as_ref()?.limit_at(date,minute,d,p.fill["width"].as_i64()?)?
     } else {
         return None;
     };
@@ -383,7 +394,12 @@ async fn watch(p: Plan) {
         };
         let credit = gross(&p.fill) as f64 * size(&p.fill) as f64 / opened(&p.fill) as f64;
         let total = (d * size(&p.fill)) as f64;
-        update(&p,format!("Local · 2s between requests · Debit {:.2} · Est. gross P&L ${:+.2} · {:.1}% captured · Target ≤ {:.2} · Stop ≥ {:.2} · Max debit {:.2} · {} ET",d as f64/100.,credit-total,100.*(credit-total)/credit,p.target as f64/100.,p.stop as f64/100.,p.cap as f64/100.,Utc::now().with_timezone(&New_York).format("%T")),false);
+        let target = if p.take == 100 {
+            "No profit target".to_string()
+        } else {
+            format!("Target ≤ {:.2}", p.target as f64 / 100.)
+        };
+        update(&p,format!("Local · 2s between requests · Debit {:.2} · Est. gross P&L ${:+.2} · {:.1}% captured · {} · Stop ≥ {:.2} · Stop cap {:.2} · {} ET",d as f64/100.,credit-total,100.*(credit-total)/credit,target,p.stop as f64/100.,p.cap as f64/100.,Utc::now().with_timezone(&New_York).format("%T")),false);
         if closing(&p, d).is_some() {
             update(&p, "Trigger observed · Rechecking position and quotes. No confirmed fill.".into(), false);
             let _lock = ACCOUNT_SESSION.lock().await;
@@ -393,6 +409,7 @@ async fn watch(p: Plan) {
             let result = trigger(&p).await;
             match result {
                 Ok(true) => return,
+                Err(reason) if reason == QUOTES => update(&p, QUOTES.into(), false),
                 Err(_) => {
                     update(&p,"Monitoring stopped. Account, position or orders unconfirmed. Verify with Schwab.".into(),true);
                     return;
@@ -423,6 +440,14 @@ async fn trigger(p: &Plan) -> Result<bool, String> {
         update(p, "Trigger cleared on confirmation · Monitoring locally.".into(), false);
         return Ok(false);
     };
+    if p.take == 100 {
+        let s = STATE.lock().unwrap();
+        let now = Utc::now().timestamp_millis();
+        if !current(&s,p) || s.health["key"] != p.key ||
+            !s.health["oldest"].as_i64().is_some_and(|t| (0..5000).contains(&now.saturating_sub(t))) {
+            return Err(QUOTES.into());
+        }
+    }
     submit_close(base, &token, &p.fill, payload, Some(&p.key),submitted,market,"Automated exit").await?;
     Ok(true)
 }
@@ -569,6 +594,7 @@ pub async fn arm_live(
     take: i64,
     multiple: i64,
     cap: i64,
+    schedule: Option<Schedule>,
     key: Option<String>,
     confirmation: String,
 ) -> Result<(), String> {
@@ -581,12 +607,14 @@ pub async fn arm_live(
     if a["suffix"] != suffix || !eligible(&a, &fill) {
         return Err(CHANGED.into());
     }
+    schedule::validate(take,schedule.as_ref(),fill["width"].as_i64().ok_or(CHANGED)?,&today())?;
     let (target, stop) = thresholds(&fill, take, multiple, cap)?;
     let d = quote(&fill).await.ok_or(QUOTES)?;
     if d <= target || d >= stop {
         return Err("Trigger already crossed. Manage directly at Schwab.".into());
     }
     let p = Plan {
+        schedule,
         take,
         multiple,
         fill,
@@ -612,7 +640,7 @@ pub async fn arm_live(
 pub fn monitor_status() -> V {
     let s = STATE.lock().unwrap();
     let health = s.plan.as_ref().filter(|p| s.health["key"] == p.key).map(|_| &s.health);
-    json!({"health":health,"tracking":recovery::running(),"rules":s.plan.as_ref().map(|p|json!({"id":p.fill["id"],"take":p.take,"multiple":p.multiple,"cap":p.cap})),"key":s.plan.as_ref().map(|p|&p.key),"attempted":s.attempted,"armed":s.waiting||s.plan.is_some(),"waiting":s.waiting,"busy":s.busy,"message":s.message})
+    json!({"health":health,"tracking":recovery::running(),"rules":s.plan.as_ref().map(|p|json!({"id":p.fill["id"],"take":p.take,"multiple":p.multiple,"cap":p.cap,"schedule":p.schedule})),"key":s.plan.as_ref().map(|p|&p.key),"attempted":s.attempted,"armed":s.waiting||s.plan.is_some(),"waiting":s.waiting,"busy":s.busy,"message":s.message})
 }
 #[tauri::command]
 pub async fn disarm_live() -> Result<(), String> {
@@ -780,12 +808,13 @@ mod tests {
         assert_eq!(thresholds(&f, 60, 20, 150).unwrap(), (30, 140));
         assert_eq!(thresholds(&f, 63, 20, 150).unwrap(), (25, 140));
         assert_eq!(thresholds(&f, 99, 20, 150).unwrap(), (5, 140));
-        for bad in [0, 100] {
+        for bad in [0, 101] {
             assert!(thresholds(&f, bad, 20, 150).is_err());
         }
         assert_eq!(thresholds(&f, 75, 20, 150).unwrap(), (20, 140));
         assert!(thresholds(&f, 50, 20, 135).is_err());
         let p = Plan {
+            schedule: None,
             take: 50,
             multiple: 20,
             fill: f,
@@ -831,6 +860,8 @@ mod tests {
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Rules {
     #[serde(default)]
+    schedule: Option<Schedule>,
+    #[serde(default)]
     pub(super) nearest: bool,
     #[serde(default)]
     buffer: i64,
@@ -845,11 +876,13 @@ impl Rules {
         trigger.checked_add(self.buffer).ok_or_else(|| CHANGED.into())
     }
     fn filled_levels(&self, f: &V) -> Result<(i64, i64), String> {
+        schedule::validate(self.take,self.schedule.as_ref(),f["width"].as_i64().ok_or(CHANGED)?,&today())?;
         let n = opened(f);
         let cap = (gross(f) * self.multiple + 50 * n - 1) / (50 * n) * 5;
         thresholds_mode(f, self.take, self.multiple, self.max_debit(cap)?, self.nearest)
     }
     pub(super) fn levels(&self, credit: i64, width: i64) -> Result<(i64, i64), String> {
+        schedule::validate(self.take,self.schedule.as_ref(),width,&today())?;
         if !matches!(self.multiple, 15 | 20 | 30) {
             return Err(CHANGED.into());
         }
@@ -888,6 +921,7 @@ fn matches_entry(f: &V, id: u64, payload: &V) -> bool {
 #[test]
 fn preconfigured_exits_bind_both_legs_and_order() {
     let rules = Rules {
+        schedule: None,
         nearest: true,
         buffer: 0,
         take: 50,
@@ -933,6 +967,7 @@ mod close_tests {
     fn stale_edits_and_second_attempts_are_blocked() {
         let f = json!({"id":"1"});
         let p = Plan {
+            schedule: None,
             take: 50,
             multiple: 20,
             fill: f.clone(),
@@ -976,6 +1011,39 @@ fn buffer_survives_restart_and_does_not_move_the_trigger() {
     assert_eq!(restored.max_debit(trigger).unwrap(), 155);
     assert!(restored.levels(70, 155).is_err());
     for buffer in [-5, 1, i64::MAX] {
-        assert!(Rules { buffer, ..restored }.levels(70, 2000).is_err());
+        assert!(Rules { buffer, ..restored.clone() }.levels(70, 2000).is_err());
     }
+}
+
+#[test]
+fn scheduled_live_limit_is_single_capped_and_restorable() {
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+    let fill = json!({"credit":100,"width":1000,"quantity":3,"short":"S","long":"L","day":"261224"});
+    assert_eq!(thresholds(&fill,100,20,215).unwrap(),(0,200));
+    let mut p = Plan {
+        schedule: Some(serde_json::from_value(json!({"day":"261224","minutes":20,"cap":155})).unwrap()),
+        take:100, multiple:20, fill, base:String::new(), target:0, stop:200, cap:215,key:"demo".into()
+    };
+    let restored: Plan = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+    assert!(closing_at(&restored, 5, date, 759).is_none());
+    for (minute,debit,price) in [(759,200,"2.15"),(760,121,"1.25"),(761,160,"1.55"),(761,200,"2.15")] {
+        let order = closing_at(&restored,debit,date,minute).unwrap();
+        assert_eq!(order["orderType"],"NET_DEBIT");
+        assert_eq!(order["price"],price);
+        assert_eq!(order["duration"],"DAY");
+        assert_eq!(order["orderLegCollection"][0]["quantity"],3);
+        assert_eq!(order["orderLegCollection"][0]["instruction"],"BUY_TO_CLOSE");
+        assert_eq!(order["orderLegCollection"][1]["instruction"],"SELL_TO_CLOSE");
+    }
+    assert!(closing_at(&restored,120,date,780).is_none());
+    p.schedule=Some(serde_json::from_value(json!({"day":"261224","minutes":0,"cap":0})).unwrap());
+    assert!(closing_at(&p,50,date,779).is_none());
+    assert!(closing_at(&p,200,date,779).is_some());
+    let mut old=serde_json::to_value(&p).unwrap();
+    old.as_object_mut().unwrap().remove("schedule");
+    old["take"]=json!(50);
+    old["target"]=json!(50);
+    let legacy:Plan=serde_json::from_value(old).unwrap();
+    assert!(closing_at(&legacy,120,date,779).is_none());
+    assert_eq!(closing_at(&legacy,50,date,779).unwrap()["price"],"0.50");
 }

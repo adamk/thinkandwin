@@ -124,7 +124,7 @@ function nearbyPairs(chain,side,width,now,rule){
       if(rule.take){
         const stop=rule.paper?paperTrigger(limit,1,rule.multiple):Math.ceil(limit*rule.multiple/500)*500;
         const cap=stop+rule.buffer;
-        if(!captureDebit(limit,1,rule.take)||p.debit>=stop||stop>=p.width||
+        if((rule.take!==100&&!captureDebit(limit,1,rule.take))||p.debit>=stop||stop>=p.width||
            (!Number.isSafeInteger(cap)||cap%500||cap<stop||cap>=p.width))continue;
       }
       const delta=Number.isFinite(q.delta)&&sign*q.delta>0&&Math.abs(q.delta)<=1?Math.abs(q.delta)*100:null;

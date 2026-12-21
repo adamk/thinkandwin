@@ -9,6 +9,7 @@ test('exit and cancellation confirmations are separate, reset on edit, and submi
     constructor(tag,value){this.tag=tag;this.children=[];this.value=value??'';}
     append(...items){
       this.children.push(...items);
+      for(const item of items)item.parentElement=this;
       if(this.tag==='select'&&this.children.length===1)this.value=items[0].value;
     }
     replaceChildren(){this.children=[];}
@@ -51,6 +52,18 @@ test('exit and cancellation confirmations are separate, reset on edit, and submi
   const [,,controls,,prompt,update]=editor.children;
   const target=controls.children[0].children[0];
   assert.equal(target.value,'60');
+  fill.day='261224';
+  target.value='100';target.onchange();
+  const time=controls.children[4].children[0],limit=controls.children[5].children[0];
+  assert.equal(time.value,'20');
+  assert.match(editor.children[3].textContent,/Authorize/);
+  const approval=prompt.children[0];
+  approval.value='UPDATE 1234';approval.oninput();
+  limit.value='1.25';limit.oninput();
+  assert.equal(update.disabled,true);
+  assert.match(editor.children[3].textContent,/12:40 PM ET.*1.25.*Stop/);
+  time.value='0';time.onchange();
+  assert.match(editor.children[3].textContent,/Hold through expiration/);
   target.value='75';target.onchange();
   const input=prompt.children[0];
   input.value='UPDATE 1234';input.oninput();await update.onclick();

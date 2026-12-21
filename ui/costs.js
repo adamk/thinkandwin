@@ -1,4 +1,57 @@
 'use strict';
+// Expiring SPXW only. Cboe US options holiday calendar, mirrored in schedule.rs.
+// Caps use hundredths of a point, including on the Paper journal.
+function spxwClose(day){
+  if(!/^2[67]\d{4}$/.test(day))return null;
+  const iso='20'+day.slice(0,2)+'-'+day.slice(2,4)+'-'+day.slice(4);
+  const date=new Date(iso+'T12:00:00Z');
+  if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==iso)return null;
+  if([0,6].includes(date.getUTCDay())||
+    ['260101','260119','260216','260403','260525','260619','260703','260907','261126','261225',
+     '270101','270118','270215','270326','270531','270618','270705','270906','271125','271224'].includes(day))return 0;
+  return ['261127','261224','271126'].includes(day)?780:960;
+}
+function exchangeClock(now=Date.now()){
+  const fmt=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'2-digit',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const f=Object.fromEntries(fmt.formatToParts(now).map(p=>[p.type,p.value]));
+  return {day:f.year+f.month+f.day,minute:Number(f.hour)*60+Number(f.minute)};
+}
+function exitTime(day,minutes){
+  if(!minutes)return 'Hold through expiration';
+  const end=spxwClose(day);
+  if(!end)return 'Session unavailable';
+  const time=end-minutes;
+  return (Math.floor(time/60)%12||12)+':'+String(time%60).padStart(2,'0')+' PM ET';
+}
+function scheduleText(s){
+  if(!s?.minutes)return 'Hold through expiration · Stop only';
+  return 'Scheduled '+exitTime(s.day,s.minutes)+' · Scheduled cap '+(s.cap/100).toFixed(2)+' pts · DAY limit may not fill';
+}
+function showSchedule(field,take,day=exchangeClock().day){
+  field('ScheduleRow').hidden=take!==100;
+  const select=field('Schedule');
+  field('TimeCapRow').hidden=take!==100||select.value==='0';
+  if(take===100&&select.options){
+    for(const option of select.options)option.textContent=exitTime(day,Number(option.value));
+  }
+}
+function readSchedule(field,take,width,day=exchangeClock().day){
+  if(take!==100)return null;
+  const value=field('Schedule').value;
+  if(value==='0')return {day,minutes:0,cap:0};
+  if(!['30','20','15','10'].includes(value)||!spxwClose(day))
+    throw Error('Scheduled exit unavailable. Verify the exchange session or select hold.');
+  const raw=field('TimeCap').value,cap=Math.round(Number(raw)*100);
+  if(!/^(?:\d+|\d*\.\d{1,2})$/.test(raw)||!Number.isSafeInteger(cap)||cap<5||cap%5||!(cap<width))
+    throw Error('Authorize a scheduled maximum debit below width in 0.05-point steps.');
+  return {day,minutes:Number(value),cap};
+}
+function scheduleDue(s,now){
+  if(!s?.minutes)return false;
+  const {day,minute}=exchangeClock(now),end=spxwClose(day);
+  return s.day===day&&[10,15,20,30].includes(s.minutes)&&!!end&&minute>=end-s.minutes&&minute<end;
+}
+
 // Show only fixed, non-sensitive errors sent by the market-data commands.
 function quoteFailure(error){
   const message=typeof error==='string'?error:error?.message;
@@ -26,7 +79,7 @@ function contractCost(value){
 }
 // Account cents. Closest positive nickel below average entry, ties toward a higher debit.
 function captureDebit(gross,qty,take){
-  if(!take||qty<=0||gross<=500*qty)return 0;
+  if(!take||take===100||qty<=0||gross<=500*qty)return 0;
   const step=500*qty;
   return 500*Math.min(Math.floor((gross-1)/step),Math.max(1,Math.round(gross*(100-take)/(100*step))));
 }
@@ -108,7 +161,7 @@ function riskView(field,r){
     Return:r&&r.ror.toFixed(2)+'% net',Maximum:r?.max}))field(k).textContent=v??'—';
   field('EstimateNote').textContent=r?'Round-trip costs '+dollars(r.fees)+(r.stop===null?' · Manual exits':
     r.stopCap===null?' · Market stop has no debit cap. Gaps can increase losses.':
-    ' · Max closing debit '+(r.stopCap/10000).toFixed(2)+' pts per spread at this credit. Limits may not fill.'):'';
+    ' · Max stop debit '+(r.stopCap/10000).toFixed(2)+' pts per spread at this credit. Limits may not fill.'):'';
   field('Violation').textContent=r?.error||'';
   if(r?.error)throw Error(r.error);
 }

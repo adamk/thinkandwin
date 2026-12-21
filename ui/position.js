@@ -26,6 +26,8 @@
     });
     const stamp=node('small','Checking quotes…');
     panel.append(header,stats,stamp);
+    if(monitor?.rules?.id===fill.id&&monitor?.rules?.take===100)
+      panel.append(node('strong',scheduleText(monitor.rules.schedule)));
     if(window.positionPayoff){
       const payoff=node('section');payoff.className='spreadVisual';
       window.positionPayoff(payoff,{short,long,qty:quantity,credit:original*100/opened});

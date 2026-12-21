@@ -107,7 +107,7 @@ function paperClose(o,qty,limit,p,now,reason='Manual'){
   if(limit!==null&&(!Number.isSafeInteger(limit)||limit<500||limit%500||limit>=o.width))
     throw Error('Choose a closing debit below width in 0.05 steps.');
   delete o.pendingStop;
-  if(reason==='Manual')o.take=0;
+  if(reason==='Manual'){o.take=0;delete o.schedule;}
   Object.assign(o,{phase:'Closing',reason,closeMarket:limit===null,maxDebit:limit,
     closeStart:o.closed,closeTo:o.closed+qty,st:p.shortTime,lt:p.longTime,ready:now+(o.delay??0)});
 }
@@ -130,6 +130,11 @@ function recordPaperQuotes(o,...rows){
 }
 
 function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
+  if(o.take===100&&o.schedule?.minutes){
+    const {day,minute}=exchangeClock(now);
+    const end=spxwClose(day);
+    if(!end||o.schedule.day!==day||minute<570||minute>=end)return;
+  }
   const first=o.pendingStop;
   delete o.pendingStop;
   if(!['Working','Open','Closing'].includes(o.phase)||p.shortTime<=o.st||p.longTime<=o.lt||
@@ -172,6 +177,20 @@ function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
     const cap=o.stopCap??(stop+(o.buffer??0));
     if((target!==null&&target<500)||cap<stop||cap>=o.width){o.take=0;o.reason='Exit limits incompatible with fills · manual only';return;}
     const profit=target!==null&&p.debit<=target,mark=paperStopMark(o,p);
+    // A due schedule competes with the stop for one transition to Closing.
+    const due=o.take===100&&scheduleDue(o.schedule,now);
+    if(due&&(!Number.isSafeInteger(o.schedule.cap)||o.marketStop))throw Error('Check the scheduled plan.');
+    const confirmedStop=paperTriggerMode(o)!=='Confirmed'||(first&&now-first.time<5000&&now>=first.time);
+    if(due&&(mark<stop||!confirmedStop)){
+      const authorized=o.schedule.cap*100;
+      if(o.schedule.day!==o.date.replaceAll('-','').slice(2)||!Number.isSafeInteger(authorized)||
+        authorized<500||authorized%500||authorized>=o.width||now-Math.min(p.shortTime,p.longTime)>=5000||
+        Math.abs(p.shortTime-p.longTime)>1500)throw Error('Scheduled exit unconfirmed. Check the cap and quotes.');
+      const limit=Math.min(authorized,Math.ceil(p.debit/500)*500);
+      paperClose(o,o.filled-o.closed,limit,p,now,'Scheduled');
+      recordPaperQuotes(o,paperQuote(o,p,now,'Scheduled trigger',0,limit));
+      return;
+    }
     if(!profit&&mark<stop)return;
     const confirmed=!profit&&paperTriggerMode(o)==='Confirmed';
     if(confirmed&&(!first||now-first.time>=5000||now<first.time)){

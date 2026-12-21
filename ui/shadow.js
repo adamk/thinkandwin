@@ -473,15 +473,58 @@ function shadowSession(day,now){
     if(!visible||!book)return;
     try{action();}catch(e){draft=null;if(book)render();if(!book?.order)field('Violation').textContent=e.message;status(book&&!book.order?'':e.message||'Paper unavailable.');}
   }
+  // One lookup per saved Paper order. Manual settlement and archiving
+  // replace the order object, invalidating even an already in-flight reply.
+  let checkingClose=null,closeRetry;
+  function recordSettlement(order,hundredths,source){
+    if(!active()||book.order!==order)throw Error('Paper position changed. Check Paper again.');
+    const next={...order};
+    settlePaper(next,hundredths,Date.now());
+    next.reason+=' · '+source;
+    delete next.pendingStop;
+    save(next);
+    checkingClose=null;
+    clearTimeout(closeRetry);clearTimeout(poll);version++;
+    render();status(next.reason+'. Select Archive simulation to move this result to Paper history.');
+  }
+  async function checkClose(order,attempt=0){
+    if(checkingClose||!active()||book.order!==order||paperExpiry(order.date)!=='expired')return;
+    const note=field('CloseLookup');
+    if(!paperSettlementPair(order)){
+      note.textContent='Automatic settlement unavailable. Verify the contracts and expiration before recording a level.';
+      return;
+    }
+    checkingClose=order;
+    clearTimeout(closeRetry);
+    note.textContent='Checking Cboe for the published SPX close…';
+    let result,problem='Cboe has not published this date yet.';
+    try{
+      result=await window.__TAURI__.core.invoke('paper_spx_close',{date:order.date});
+      if(result!==null)problem='The published close could not be verified.';
+    }catch{problem='Cboe daily SPX data unavailable.';}
+    if(checkingClose!==order)return;
+    checkingClose=null;
+    if(book?.order!==order||!active()||paperExpiry(order.date)!=='expired')return;
+    if(result?.date===order.date&&Number.isSafeInteger(result.hundredths)&&
+       result.hundredths>0&&result.hundredths<=9999999){
+      try{recordSettlement(order,result.hundredths,'Cboe daily SPX close');}
+      catch(e){note.textContent=e.message||'Unable to save settlement. Check the Paper journal.';}
+      return;
+    }
+    const minutes=[5,10,15,30][Math.min(attempt,3)];
+    note.textContent=problem+' Retrying in '+minutes+' minutes. You can also enter the published level below.';
+    closeRetry=setTimeout(()=>checkClose(order,attempt+1),minutes*60000);
+  }
   function endSession(){
     const o=book.order,end=active()?paperExpiry(o.date):null;
     if(!end)return false;
     version++;clearTimeout(poll);chain=null;
     render();
     const open=o.filled-o.closed;
-    alarm('Session ended · Checks stopped.');
+    alarm('Session ended · Quote checks stopped.');
     status(end==='unconfirmed'?'Session calendar unavailable. Check again on the next ET date.':
       open?'DAY expired. Awaiting official SPX settlement. Equity and final P&L are pending.':'DAY expired. Archive the simulation.');
+    if(open>0&&end==='expired')checkClose(o);
     return true;
   }
   async function fetchQuotes(background=false,auto=false){
@@ -633,7 +676,7 @@ function shadowSession(day,now){
     draft={order,warning,summary:qty+' × Short '+short+' / Long '+long+' · Limit '+pts(limit)+' · Total credit at limit '+dollars(limit*qty)+' before fees'+' · Natural '+pts(p.credit)+' · Mid '+pts(order.mid)+
       (take===100?' · '+scheduleText(order.schedule):take?' · Target ≤ '+pts(captureDebit(limit,1,take))+' pts ('+(100*(1-captureDebit(limit,1,take)/limit)).toFixed(1)+'% captured)':'')+
       (take?' · Stop '+pts(trigger)+' · '+stopDistance(order,p,trigger):'')+
-      '\nMax loss before fees '+dollars(risk)+' · '+(take===100?'Net if worthless at expiry '+dollars(limit*qty-paperCosts(order,qty,false))+' · Record settlement after expiration day.':costPreview(p,limit,qty,take,fee,extra*2))};
+      '\nMax loss before fees '+dollars(risk)+' · '+(take===100?'Net if worthless at expiry '+dollars(limit*qty-paperCosts(order,qty,false))+' · Paper checks for the published SPX close after expiration.':costPreview(p,limit,qty,take,fee,extra*2))};
     render(p);
   }
   field('Trigger').value='Mid';
@@ -682,9 +725,7 @@ function shadowSession(day,now){
     save(o);fetchQuotes();
   });
   field('Settle').onclick=()=>run(()=>{
-    const o={...book.order};
-    settlePaper(o,rate('Level',100,9999999),Date.now());
-    save(o);version++;clearTimeout(poll);render();status('Cash settlement recorded.');
+    recordSettlement(book.order,rate('Level',100,9999999),'Manual SPX close');
   });
   field('Reset').onclick=()=>run(()=>{
     const o=book.order;

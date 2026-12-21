@@ -22,6 +22,8 @@ Use `https://127.0.0.1:8182` as the callback URL for each app you create. Includ
 
 ---
 
+**Beta 5.31 source** adds automatic SPXW Paper settlement from Cboe’s published daily SPX close, with manual entry available if publication is delayed.
+
 **Beta 5.24 source** adds local [Schwab execution analytics](docs/execution-audit.md) to the Live desk.
 
 **Beta 5.23 source (0.1.1-beta.5.23)** adds a stop-only mode to the Paper ticket and open Paper spreads. Live exits are unchanged. The downloads below are for the earlier release.
@@ -124,7 +126,15 @@ Paper uses the same quote filters and 1:1 SPXW vertical convention as Live. One 
 
 For an open spread, expand **Edit SL / TP**, review the target, stop and limit, then save. A capture of 0 turns off both automatic exits. Saved changes apply on the next eligible quote. In Live, use **Set SL / TP** or **Edit SL / TP** and type the requested confirmation. The current plan remains active until the replacement passes validation.
 
-Paper targets use the natural closing debit. New Paper stops default to midpoint. You can select two consecutive midpoint checks or natural debit at entry. Older orders without a trigger setting keep natural debit. Simulated fills still use natural prices. The target rounds to the nearest positive 0.05-point debit below the average credit (ties round up) and the stop rounds up to a nickel. The stop submits a simulated debit limit on a later sample. A gap past the maximum can leave the order open. A manual close disables automatic exits for the remaining quantity. The app must stay open and awake. Paper resumes from the last committed quote pair after restart and cannot reconstruct missed trades. At the scheduled expiration close, Paper stops checking quotes. Remaining spreads await manual cash settlement. Once the official final SPX closing level for that SPXW expiration is published, enter it under **Final SPX level** and select **Record simulated settlement**. This updates realized P&L and equity. Select **Archive simulation** to save the result in Paper history. If the session calendar is unavailable, settlement opens the next ET date. Paper never infers settlement from the last quote or the payoff chart. Cash posting dates, holidays and exercise fees are not modeled.
+Paper targets use the natural closing debit. New Paper stops default to midpoint. You can select two consecutive midpoint checks or natural debit at entry. Older orders without a trigger setting keep natural debit. Simulated fills still use natural prices. The target rounds to the nearest positive 0.05-point debit below the average credit (ties round up) and the stop rounds up to a nickel. The stop submits a simulated debit limit on a later sample. A gap past the maximum can leave the order open. A manual close disables automatic exits for the remaining quantity. The app must stay open and awake. Paper resumes from the last committed quote pair after restart and cannot reconstruct missed trades.
+
+### Paper expiration settlement
+
+At the scheduled SPXW expiration close, Paper stops quote checks and looks up the expiration date in [Cboe’s daily SPX history](https://cdn-api.cboe.com/api/global/us_indices/daily_prices/SPX_History.csv). The desktop app downloads the same public CSV for everyone. It sends no account credentials, trade details or requested date to Cboe. This works in both build profiles without a Schwab session.
+
+The daily close may appear hours later. Until the date is published, the remaining spreads stay pending. Paper retries after 5, 10 and 15 minutes, then every 30 minutes while running. Reopening the app resumes the lookup. Paper never substitutes an intraday quote, another date, an AM settlement value or the payoff chart. Automatic lookup covers matching SPXW verticals on supported exchange calendar dates.
+
+Once a valid level arrives, Paper settles the remaining quantity at intrinsic value and updates realized P&L, equity and estimated buying power. **Archive simulation** moves the result to Paper history. To settle manually, enter the published SPX closing level for that expiration under **Final SPX level** and choose **Record simulated settlement**. Manual settlement is final. A later lookup cannot overwrite it. If the session calendar is unavailable, manual settlement opens the next ET date. Cash posting dates, holidays and exercise fees are not modeled.
 
 The separate Paper ledger starts at $100,000 unless changed. Settings persist with the submitted ticket. Earlier history stays intact and does not seed balances. Equity includes current marks and modeled fees. Estimated buying power reserves open spread risk plus pending entry risk. Live shows the broker account values and estimates gross position results. This model cannot reproduce account-specific margin or broker settlement.
 

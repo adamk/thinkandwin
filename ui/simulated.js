@@ -220,6 +220,17 @@ function paperExpiry(date,now=Date.now()){
   return end?'expired':'unconfirmed';
 }
 
+// Only a matching whole-strike SPXW vertical can settle automatically.
+// Both OCC dates, side, direction and spread width must match the journal.
+function paperSettlementPair(o){
+  const day=o.date.replaceAll('-','').slice(2);
+  const leg=id=>/^SPXW  (\d{6})([CP])(\d{5})000$/.exec(id);
+  const a=leg(o.short),b=leg(o.long);
+  if(!a||!b||a[1]!==day||b[1]!==day||a[2]!==b[2]||!spxwClose(day))return false;
+  const width=(Number(b[3])-Number(a[3]))*(a[2]==='C'?1:-1);
+  return Number(a[3])>0&&Number(b[3])>0&&width>0&&width*10000===o.width;
+}
+
 function settlePaper(o,level,now){
   if(paperExpiry(o.date,now)!=='expired'||!Number.isSafeInteger(level)||level<=0||level>9999999||o.closed>=o.filled)
     throw Error('Enter the official SPX closing level once published for this expiration.');

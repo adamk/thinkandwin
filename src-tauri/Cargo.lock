@@ -4128,7 +4128,7 @@ dependencies = [
 
 [[package]]
 name = "thinkandwin"
-version = "0.1.1-beta.5.29"
+version = "0.1.1-beta.5.31"
 dependencies = [
  "chrono",
  "chrono-tz",

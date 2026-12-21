@@ -12,7 +12,7 @@
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.1-beta.5.29 · Public</p>
+<p id="aboutVersion">Version 0.1.1-beta.5.31 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>
@@ -118,7 +118,9 @@
 </div><small>A manual close turns off automatic exits for this position.</small>
 <button id="shClose">Simulate close</button></div>
 <div id="shSettlement" hidden>
-<p>Use the published final SPX closing level for <strong id="shSettlementDate"></strong> (SPXW PM settlement). Only the remaining spreads will settle. This cannot be undone.</p>
+<p>Automatic SPXW settlement · <strong id="shSettlementDate"></strong> (PM)</p>
+<p id="shCloseLookup" role="status"></p>
+<small>Manual fallback · Use only the published final SPX close for this date. Recording it settles the remaining spreads immediately and cannot be undone.</small>
 <label>Final SPX level<input type="number" id="shLevel" step=".01" min=".01" autocomplete="off"></label>
 <button id="shSettle">Record simulated settlement</button></div>
 <button id="shReset" hidden>Archive simulation</button></div>

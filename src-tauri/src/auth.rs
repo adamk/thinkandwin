@@ -10,6 +10,9 @@ use tokio::sync::Mutex;
 
 const CALLBACK: &str = "https://127.0.0.1:8182";
 const TOKEN: &str = "https://api.schwabapi.com/v1/oauth/token";
+#[cfg(target_os = "linux")]
+const STORE_ERROR: &str = "Secure storage unavailable. Unlock your desktop Secret Service keyring and try again.";
+#[cfg(not(target_os = "linux"))]
 const STORE_ERROR: &str = "Secure storage unavailable. Check access and try again.";
 const AUTH_ERROR: &str = "Authorization failed. Start a new sign-in.";
 static SESSION: Mutex<Option<Pending>> = Mutex::const_new(None);
@@ -54,6 +57,14 @@ fn remove_market_token(id:&str)->Result<(),String>{
     }
 }
 fn entry(id: &str) -> Result<Entry, String> {
+    // Secret Service exposes lookup attributes, so keep the client ID out of them.
+    #[cfg(target_os = "linux")]
+    let key = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(id.as_bytes()).iter().map(|b| format!("{b:02x}")).collect::<String>()
+    };
+    #[cfg(target_os = "linux")]
+    let id = key.as_str();
     Entry::new("app.thinkandwin.schwab.market.v1", id).map_err(|_| STORE_ERROR.into())
 }
 
@@ -151,6 +162,11 @@ pub async fn finish_login(callback: String) -> Result<(), String> {
 }
 
 pub async fn access() -> Result<String, String> {
+    // Preserve the explicit Linux developer override for market data only.
+    #[cfg(target_os = "linux")]
+    if let Ok(token) = std::env::var("THINKANDWIN_MARKET_TOKEN") {
+        if !token.trim().is_empty() { return Ok(token); }
+    }
     let _guard = SESSION.lock().await;
     let (id, secret) = settings()?;
     let raw = entry(&id)?.get_password().map_err(|e| match e {

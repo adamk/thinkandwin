@@ -58,7 +58,7 @@ While expanded and visible, the panel requests `/api/gex/SPX` and `/api/gex/NDX`
 
 ## Checking for updates
 
-Install beta.12 manually if you have beta.4 or earlier. The app checks the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.
+Install beta.12 manually if you have beta.4 or earlier. The Windows and macOS apps check the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.
 
 Click the fox logo to see the installed version or select **Check for Updates**. Starting with beta.5, **Update and Restart** downloads a newer package, verifies its signature and version, installs it and relaunches the app. **View releases** opens the manual downloads. The ZIP is for manual Mac installation. The .tar.gz and .sig assets support in-app updates.
 
@@ -135,9 +135,9 @@ For Paper quotes complete steps 1–3. Only **Live** needs step 4.
 3. Enter exactly `https://127.0.0.1:8182` for the callback URL. Include the port. Submit the app and wait for **Ready For Use**.
 4. Open the app details to find the **Client ID** (App Key) and **Client Secret** (App Secret). Keep credentials, tokens and redirect URLs out of source files, screenshots and issues.
 
-### 2. Launch on Windows or macOS
+### 2. Launch the desktop app
 
-Follow the [Windows](#run-on-windows) or [macOS](#run-on-macos) instructions below. Open **Paper → Connection details → Connect to Schwab** and enter the Market Data client ID and secret. Leave both blank on subsequent sign-ins. The app saves them on this computer when you start sign-in.
+Follow the [Linux](#run-on-linux), [Windows](#run-on-windows) or [macOS](#run-on-macos) instructions below. Open **Paper → Connection details → Connect to Schwab** and enter the Market Data client ID and secret. Leave both blank on subsequent sign-ins. The app saves them on this computer when you start sign-in.
 
 Existing users can still supply `THINKANDWIN_APP_KEY` and `THINKANDWIN_APP_SECRET` in the app process environment. Saved settings take priority. The app does not load a `.env` file.
 
@@ -148,7 +148,9 @@ Existing users can still supply `THINKANDWIN_APP_KEY` and `THINKANDWIN_APP_SECRE
 3. Within five minutes of starting sign-in, paste it into the masked field in thinkandwin, choose **Complete sign-in**, and clear your clipboard. If it expires, start again.
 4. During market hours, open **Option chain** and select **Fetch snapshot**. Look for a contract count and timestamp before simulating a trade.
 
-OAuth tokens are stored per client ID. macOS uses Keychain. Windows uses current-user DPAPI encryption under `%LOCALAPPDATA%\app.thinkandwin.desktop\secure`. A snapshot request refreshes the access token when fewer than 90 seconds remain. Refresh is only attempted during a data request, including optional polling. Sign in again if refresh authorization expires. **Forget market sign-in** removes the saved Market Data application settings and its local tokens. Revoke authorization separately at Schwab if needed.
+OAuth tokens are stored per client ID. Linux uses the desktop Secret Service keyring. macOS uses Keychain. Windows uses current-user DPAPI encryption under `%LOCALAPPDATA%\app.thinkandwin.desktop\secure`. A snapshot request refreshes the access token when fewer than 90 seconds remain. Refresh is only attempted during a data request, including optional polling. Sign in again if refresh authorization expires. **Forget market sign-in** removes the saved Market Data application settings and its local tokens. Revoke authorization separately at Schwab if needed.
+
+**Back at the Schwab login screen after linking an account?** Check the address bar. If it is still on Schwab, the expected redirect has not reached the address bar. Verify the callback including port 8182 and the app’s Ready For Use status. Close old login tabs and start one fresh sign-in from thinkandwin using the correct app. Only paste the full local redirect into the matching field in thinkandwin. Never post the URL or a screenshot of it. For troubleshooting, report only your OS, browser and whether you reached the loopback address.
 
 ### 4. Optional account access for Live
 
@@ -159,7 +161,7 @@ OAuth tokens are stored per client ID. macOS uses Keychain. Windows uses current
 3. Copy the full redirect URL as in step 3, paste it into the account sign-in field, select **Complete & check**, and clear your clipboard.
 4. Choose **Check linked accounts**. Verify the account suffix in **Live** and configure daily limits before reviewing an order. Account credentials and tokens are stored separately from market data credentials.
 
-## Live trading on Windows and macOS
+## Live trading on desktop
 
 ### Live risk controls
 
@@ -196,6 +198,27 @@ Manual exits are the default. The ticket prefills the midpoint rounded up to a n
 Alternatively, after a fill, refresh and separately arm one confirmed same-day SPXW vertical. Automatic closes use the full confirmed remaining quantity. The app requires exactly two matching position legs and a unique filled order with leg execution prices. Existing working orders or incomplete order data block arming. The target uses gross premium captured, rounded to the nearest valid nickel debit. The stop uses a multiple of the actual entry credit rounded up to a nickel. Check the maximum stop debit before arming. For a 0.70 credit at 50% and 2×, the trigger levels are 0.35 and 1.40.
 
 Monitoring runs locally across tabs. Keep the computer awake and the app running. It samples short ask minus long bid every two seconds plus request time. Missing, delayed, zero-bid or stale quotes can prevent detection. After a trigger, the app rechecks the account, position and quote before attempting one DAY net-debit limit. A stop can be skipped between samples or remain unfilled beyond the cap. Neither a submission acknowledgement nor the displayed loss at the limit guarantees a fill. Confirm fills directly at Schwab. A submitted close ends the plan even if the order is later canceled. Disarming does not cancel submitted orders. Quitting pauses monitoring until restart. Session end, sign-in changes or failed account checks can end monitoring. Do not manage the same position concurrently elsewhere.
+
+## Run on Linux
+
+Experimental x86-64 desktop support. Start in Paper. The Linux build includes the shared Schwab sign-in, Paper and Live features, quote monitoring, analytics and optional local GEX panel. It has not been validated with real orders.
+
+Install stable Rust with Cargo and the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/). For Ubuntu 24.04 or Debian 13, from a graphical desktop session with a default browser and an unlocked Secret Service keyring, run the following from the repository root. If your desktop already provides Secret Service, use that provider in place of GNOME Keyring.
+
+```bash
+sudo apt update
+sudo apt install build-essential pkg-config curl wget file libwebkit2gtk-4.1-dev \
+  libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev \
+  xdg-utils gnome-keyring
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo run --locked --manifest-path src-tauri/Cargo.toml
+```
+
+Sign in using the [Schwab API setup](#schwab-api-setup) above. If secure storage is unavailable, check your desktop keyring and session D-Bus. There is no plaintext fallback. Unset any old `THINKANDWIN_MARKET_TOKEN` before using browser sign-in. That developer override takes priority for market data and cannot authorize account access.
+
+The keyring stores credentials, Live settings and the outstanding order journal. The Live lock and execution analytics use `~/.local/state/app.thinkandwin.desktop`. Use one desktop and one user session for Live management. Recovery and exits do not move between computers.
+
+**Packaging and updates.** With Node.js 22+ and npm installed, run `npx --yes @tauri-apps/cli@2 build --bundles appimage -- --locked`. Look under `src-tauri/target/release/bundle/appimage/`. Linux updates are manual. Finish active monitoring and verify orders and positions before closing the app to update. Never run as root.
 
 ## Run on Windows
 
@@ -236,7 +259,7 @@ MIT licensed. Independent project with no broker affiliation.
 
 ## Market data notes
 
-On other platforms only the developer-provided THINKANDWIN_MARKET_TOKEN process variable is supported. Native sign-in is available on Windows and macOS. The callback and provider-specific fields still need verification with an approved app.
+Native sign-in is available on Linux, Windows and macOS. Other platforms only support the developer-provided `THINKANDWIN_MARKET_TOKEN` process variable for snapshots. The callback and provider-specific fields still need verification with an approved app.
 
 On **Paper**, click **Fetch quotes**. Each click requests the current Eastern date from the fixed Schwab market-data chains endpoint. The snapshot command only requests market data.  The Rust command returns only normalized quotes to the webview. Paper fills remain simulated.
 

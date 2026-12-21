@@ -88,10 +88,15 @@
     }finally{check.disabled=false;}
   }
   check.onclick=checkUpdates;
-  if(window.__TAURI__?.core)void checkUpdates();
+  const linux = /Linux/.test(window.navigator?.userAgent || '');
+  if (linux && window.__TAURI__?.core) {
+    check.hidden = true;
+    status.textContent = 'Linux builds use manual updates. Check GitHub for newer source or packages.';
+    if (releases) releases.hidden = false;
+  } else if (window.__TAURI__?.core) void checkUpdates();
   for (const link of about.querySelectorAll('a')) {
     link.onclick = async event => {
-      if (!window.__TAURI__?.core || !/Macintosh|Windows/.test(navigator.userAgent)) return;
+      if (!window.__TAURI__?.core || !/Macintosh|Windows|Linux/.test(navigator.userAgent)) return;
       event.preventDefault();
       try {
         await window.__TAURI__.core.invoke('open_project', {site: link.dataset.site});

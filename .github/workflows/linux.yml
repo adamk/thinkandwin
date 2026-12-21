@@ -1,0 +1,37 @@
+name: Linux desktop
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev xdg-utils gnome-keyring \
+            dbus-x11 xvfb xauth xdotool patchelf file
+      - run: node --test tests/*.mjs
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - name: Exercise a disposable keyring and launch in a virtual desktop
+        run: bash tests/linux-desktop.sh
+      - name: Package a test AppImage
+        env:
+          NO_STRIP: "true"
+        run: npx --yes @tauri-apps/cli@2 build --debug --bundles appimage -- --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thinkandwin-linux-x64-test
+          path: src-tauri/target/debug/bundle/appimage/*.AppImage
+          if-no-files-found: error

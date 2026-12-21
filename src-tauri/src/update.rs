@@ -100,6 +100,10 @@ fn only_newer_fixed_release_paths() {
     ] {
         assert!(asset(v).is_err());
     }
+    if cfg!(target_os = "linux") {
+        assert!(asset("99.0.0").is_err());
+        return;
+    }
     assert!(asset("99.0.0")
         .unwrap()
         .starts_with("https://github.com/adamk/thinkandwin/releases/download/v99.0.0/"));

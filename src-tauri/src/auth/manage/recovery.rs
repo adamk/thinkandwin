@@ -21,9 +21,11 @@ fn owner() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let dir = std::path::PathBuf::from(std::env::var_os("HOME").ok_or(STORAGE)?)
         .join("Library/Application Support/app.thinkandwin.desktop");
+    #[cfg(target_os = "linux")]
+    let dir = crate::linux::state_dir().map_err(|_| STORAGE)?;
     std::fs::create_dir_all(&dir).map_err(|_| STORAGE)?;
     let mut options = OpenOptions::new();
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let file = options
         .write(true)

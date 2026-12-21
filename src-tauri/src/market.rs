@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::time::Duration;
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod monitor;
 
 #[derive(Serialize, Debug, Clone)]
@@ -118,9 +118,9 @@ async fn snapshot(timeout: u64, remember_for_trading: bool) -> Result<Snapshot, 
         #[cfg(not(all(target_os = "macos", feature = "managed-mac")))]
         unreachable!()
     } else {
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         let token = crate::auth::access().await?;
-        #[cfg(not(any(target_os = "macos", windows)))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
         let token = std::env::var("THINKANDWIN_MARKET_TOKEN").ok()
             .filter(|v| !v.trim().is_empty())
             .ok_or("No dedicated market-data token. Simulation remains available.")?;
@@ -153,7 +153,7 @@ async fn snapshot(timeout: u64, remember_for_trading: bool) -> Result<Snapshot, 
         return Err("Session date changed. Refresh again.".into());
     }
     let result = parse(&data, date, now.timestamp_millis())?;
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     if remember_for_trading { monitor::remember(&result); }
     Ok(result)
 }
@@ -162,7 +162,7 @@ async fn snapshot(timeout: u64, remember_for_trading: bool) -> Result<Snapshot, 
 // to the active quote monitor. It measures complete app-observed requests,
 // including credential retrieval, network transfer and parsing, not fills.
 // Do not treat the first pooled request as a fresh TCP/TLS handshake.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 static BENCHMARK_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn nearest_rank(sorted: &[u64], percentile: usize) -> Option<u64> {
@@ -171,7 +171,7 @@ fn nearest_rank(sorted: &[u64], percentile: usize) -> Option<u64> {
     sorted.get(index).copied()
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[tauri::command]
 pub async fn benchmark_market() -> Result<Value, String> {
     use std::time::{Duration as StdDuration, Instant};

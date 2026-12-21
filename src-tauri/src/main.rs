@@ -1,13 +1,15 @@
 #![cfg_attr(all(windows,not(debug_assertions)),windows_subsystem="windows")]
 #[cfg(windows)]
 mod windows_store;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod auth;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod brand;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod update;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod gex;
 mod http;
 #[cfg(all(target_os = "macos", feature = "managed-mac"))]
@@ -18,7 +20,7 @@ const MANAGED: bool = cfg!(all(target_os = "macos", feature = "managed-mac"));
 fn managed_profile() -> Option<&'static str> {
     MANAGED.then_some(option_env!("MANAGED_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")))
 }
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod execution;
 mod market;
 mod risk;
@@ -33,21 +35,21 @@ fn main() {
     managed::launch();
     #[cfg(all(target_os = "macos", feature = "managed-mac"))]
     let _provider = managed::start();
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     execution::init();
     let app = tauri::Builder::default();
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     let app = if MANAGED { app } else { app.plugin(tauri_plugin_updater::Builder::new().build()) };
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     let app = app.menu(brand::menu).on_menu_event(brand::handle);
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     let app = app.invoke_handler(tauri::generate_handler![
         managed_profile, execution::execution_snapshot, auth::disclosure::live_disclosure, auth::disclosure::accept_disclosure,
         brand::open_project, brand::check_updates, update::install_update, gex::local_gex, preview, market::schwab_snapshot, market::benchmark_market, market::monitor::monitor_pair, auth::begin_login, auth::finish_login, auth::forget_login,
         auth::account_begin, auth::account_finish, auth::account_check, auth::portfolio::account_dashboard, auth::account_forget, auth::ticket::review_vertical, auth::ticket::send_vertical,
         auth::limits::pause_entries, auth::limits::set_limits, auth::manage::recovery::restore_orders, auth::manage::recovery::replace_live, auth::manage::manual_close, auth::manage::cancel_live, auth::manage::arm_live, auth::manage::disarm_live, auth::manage::monitor_status
     ]);
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     let app = app.invoke_handler(tauri::generate_handler![preview, market::schwab_snapshot]);
     app.run(tauri::generate_context!()).expect("Could not start thinkandwin");
 }

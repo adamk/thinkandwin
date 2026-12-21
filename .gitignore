@@ -1,5 +1,6 @@
 target/
 gen/schemas/
+src-tauri/gen/schemas/
 .env*
 .DS_Store
 *.db

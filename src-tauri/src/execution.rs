@@ -149,6 +149,8 @@ fn dir() -> Option<PathBuf> {
         .join("Library/Application Support/app.thinkandwin.desktop");
     #[cfg(windows)]
     let root = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("app.thinkandwin.desktop");
+    #[cfg(target_os = "linux")]
+    let root = crate::linux::state_dir().ok()?;
     Some(root.join("execution-analytics"))
 }
 pub fn init() {

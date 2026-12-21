@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+pub use crate::linux::open_url;
 use tauri::{
     menu::{Menu, MenuItem, MenuItemKind},
     Manager,
@@ -5,7 +7,7 @@ use tauri::{
 
 pub fn menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::default(app)?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     for entry in menu.items()? {
         if let MenuItemKind::Submenu(sub) = entry {
             if sub.text()?.replace('&', "") == "Help" {

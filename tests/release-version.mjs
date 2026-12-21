@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 test('release version agrees across package, lock, Tauri and About UI', () => {
   const toml = readFileSync('src-tauri/Cargo.toml', 'utf8');
-  const lock = readFileSync('src-tauri/Cargo.lock', 'utf8');
+  const lock = readFileSync('src-tauri/Cargo.lock', 'utf8').replaceAll('\r\n', '\n');
   const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
   const html = readFileSync('ui/index.html','utf8');
   const version = config.version;

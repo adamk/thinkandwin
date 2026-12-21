@@ -64,6 +64,7 @@ test('Paper restart confirms a saved position, respects Live and recovers on fre
    calls.push(cmd);
    if(cmd==='check_updates')return '0.1.0-beta.9';
    if(cmd==='install_update')throw 'Live operation pending';
+   if(cmd==='paper_spx_close'){assert.equal(args.date,order.date);return null;}
    assert.equal(cmd,'monitor_pair');
    assert.equal(args.short,order.short);
    if(!online)throw 'Quotes stale or out of sync.';
@@ -126,5 +127,5 @@ test('Paper restart confirms a saved position, respects Live and recovers on fre
  const count=calls.length;
  const expired=await boot();
  assert.match(expired.el('shStatus').textContent,/expired/);
- assert.deepEqual(calls.slice(count),['check_updates']);
+ assert.deepEqual(calls.slice(count),['check_updates','paper_spx_close']);
 });

@@ -1,6 +1,6 @@
 pub mod recovery;
 mod remainder;
-pub(super) mod schedule;
+pub(crate) mod schedule;
 use schedule::Schedule;
 use super::{account_token, portfolio::snapshot, ticket::session, ACCOUNT_SESSION};
 use chrono::{Utc,Timelike};

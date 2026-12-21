@@ -167,11 +167,21 @@ async fn direct(contracts: &[Contract; 2]) -> Result<reqwest::Response, String> 
 }
 
 async fn request(contracts: &[Contract; 2]) -> Result<Vec<Quote>, String> {
-    let mut response = direct(contracts).await?;
+    let mut response = if crate::MANAGED {
+        #[cfg(all(target_os = "macos", feature = "managed-mac"))]
+        {
+            let symbols = format!("{},{}",contracts[0].0,contracts[1].0);
+            crate::managed::quotes(Some(symbols),Duration::from_millis(REQUEST)).await?
+        }
+        #[cfg(not(all(target_os = "macos", feature = "managed-mac")))]
+        unreachable!()
+    } else { direct(contracts).await? };
     match response.status().as_u16() {
         200 => (),
         401 | 403 => return Err("Check market-data authorization.".into()),
         429 => return Err("Quote rate limited.".into()),
+        409 if crate::MANAGED => return Err("Quote provider version mismatch.".into()),
+        503 if crate::MANAGED => (),
         _ => return Err(NETWORK.into()),
     }
     let mut bytes = Vec::new();
@@ -180,6 +190,18 @@ async fn request(contracts: &[Contract; 2]) -> Result<Vec<Quote>, String> {
             return Err(INVALID.into());
         }
         bytes.extend_from_slice(&chunk);
+    }
+    if response.status().as_u16() == 503 {
+        let error = serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null);
+        return Err(match error["reason"].as_str() {
+            Some("renewal") => "Waiting for provider authorization renewal.",
+            Some("authorization") => "Quote provider rejected authorization.",
+            Some("timeout") => "Two-contract quote request timed out.",
+            Some("connection") => "Quote provider connection lost.",
+            Some("upstream") => "Quote provider returned a server error.",
+            Some("invalid") => "Incomplete or invalid two-contract response.",
+            _ => "Quote provider temporarily unavailable.",
+        }.into());
     }
     decode(
         &serde_json::from_slice(&bytes).map_err(|_| INVALID)?,

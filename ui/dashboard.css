@@ -38,3 +38,10 @@
 .deltaBar strong{margin-right:8px}
 #market .deltaBar button[aria-pressed=true]{background:#69e1bc;color:#062924}
 #paper #deltaInfo{flex:1;min-width:180px;margin-left:6px}
+.contextBox{padding:12px 14px;border:1px solid #30485a;border-radius:10px;background:#0e1b28;overflow-x:auto}
+.gexRow{display:grid;grid-template-columns:0.65fr repeat(4,1fr) 1.35fr;min-width:500px;text-align:right;gap:8px;font:600 14px/1.9 system-ui;font-variant-numeric:tabular-nums}
+.gexRow>:first-child{text-align:left}
+.gexRow:not(.gexHead) span{color:#e1edf6}
+.gexRow:not(.gexHead) :is(.gain,[id$=Pos]){color:#78edce}
+.gexRow:not(.gexHead) :is(.loss,[id$=Neg]){color:#ffac93}
+.gexHead,.contextBox small{font:12px/1.6 system-ui}

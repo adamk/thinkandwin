@@ -65,3 +65,19 @@ installed trust material and verify update detection on an isolated copy.
 The marketing version alone does not prove compatibility across release
 channels. Keep the previous signed artifact and original journals until
 verification and rollback rehearsal succeed.
+
+## Optional managed macOS build
+
+The default build uses direct quotes and the public updater. The opt-in
+`managed-mac` Cargo feature selects signed bundle resources named `provider`
+and `updater`. The former returns a Unix socket path on stdout and exits at
+stdin EOF. The latter supports version checks and verified updates only from
+the installed app. Neither adapter accepts executable paths from the WebView.
+Missing adapters disable their respective operations. The managed build
+uses snapshot GEX when present and the same instrument, age, account,
+order and risk validation as the default build. Set MANAGED_VERSION at
+compile time to the bundle's display version when using a distinct channel.
+Keep adapters and signing inputs external to the verified export.
+
+For pre-merge testing, record the exact PR head and base separately. A
+candidate built from a PR does not establish that main has been updated.

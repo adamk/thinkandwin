@@ -1036,6 +1036,16 @@ fn scheduled_live_limit_is_single_capped_and_restorable() {
         assert_eq!(order["orderLegCollection"][1]["instruction"],"SELL_TO_CLOSE");
     }
     assert!(closing_at(&restored,120,date,780).is_none());
+    // Blank UI maximum on a ten-point spread serializes to 995.
+    p.schedule=Some(serde_json::from_value(json!({"day":"261224","minutes":20,"cap":995})).unwrap());
+    let auto:Plan=serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+    for (debit,expected) in [(121,"1.25"),(160,"1.60"),(200,"2.15")] {
+        let order=closing_at(&auto,debit,date,760).unwrap();
+        assert_eq!(order["orderType"],"NET_DEBIT");
+        assert_eq!(order["duration"],"DAY");
+        assert_eq!(order["price"],expected);
+    }
+    assert_eq!(closing_at(&restored,160,date,760).unwrap()["price"],"1.55");
     p.schedule=Some(serde_json::from_value(json!({"day":"261224","minutes":0,"cap":0})).unwrap());
     assert!(closing_at(&p,50,date,779).is_none());
     assert!(closing_at(&p,200,date,779).is_some());

@@ -72,6 +72,14 @@ function scheduleDue(s,now){
 function quoteFailure(error){
   const message=typeof error==='string'?error:error?.message;
   const safe=[
+    'Waiting for provider authorization renewal.',
+    'Quote provider rejected authorization.',
+    'Two-contract quote request timed out.',
+    'Quote provider connection lost.',
+    'Quote provider returned a server error.',
+    'Incomplete or invalid two-contract response.',
+    'Quote provider version mismatch.',
+
     'Rate limited. Wait before refreshing.',
     'Quote provider temporarily unavailable. Retry in 30 seconds.',
     'No eligible same-day PM quotes within 60 seconds. Check market hours and data access.',

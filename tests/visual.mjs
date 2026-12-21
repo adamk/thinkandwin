@@ -41,7 +41,7 @@ for(const side of ['P','C'])test('spread visual and blocked wide quotes '+side,(
 
 for(const side of ['P','C'])test('OTM picker '+side+' filters full-width, stale and immediate-stop quotes and previews only on click',()=>{
   const now=Date.now(),ctx={window:{},document:{createElement:()=>new Element()},setTimeout(){},clearTimeout(){}};
-  runInNewContext(['common','costs','book','spread-visual'].map(f=>readFileSync('ui/'+f+'.js','utf8')).join('\n'),ctx);
+  runInNewContext(['common','costs','book','simulated','spread-visual'].map(f=>readFileSync('ui/'+f+'.js','utf8')).join('\n'),ctx);
   const sign=side==='P'?-1:1;
   function leg(strike,bid,ask,time=now){
     return {symbol:'SPXW  261217'+side+String(strike*1000).padStart(8,'0'),side,strike,bid,ask,time};

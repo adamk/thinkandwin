@@ -63,13 +63,15 @@
 <label>Width (pts)<input id="shWidth" type="number" value="10" min="1"></label>
 <label>Short delta<select id="shDelta"><option>10</option><option>5</option><option>15</option><option>20</option><option value="">Manual</option></select></label>
 <label>Short strike<input id="shStrike" type="number" min="1"></label>
+<label>Long strike<input id="shLongStrike" readonly placeholder="From width"></label>
 <div id="shPicker" class="strikePicker" hidden></div>
 <label>Spreads<input id="shQty" type="number" value="1" min="1" max="30"></label>
 <label id="shPricingRow">Entry pricing<select id="shPricing"><option value="Mid">Midpoint</option><option value="Natural">Natural</option><option value="Custom">Custom</option></select></label>
 <label id="shPriceRow">Limit credit (pts)<input id="shPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
 
 <label>Capture % (0 manual · 100 hold to expiry with stop)<input id="shTake" type="number" value="60" min="0" max="100" required></label>
-<label>Stop multiple<select id="shStop"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="3">3× credit</option></select></label>
+<label>Stop multiple<select id="shStop"><option value="1.5">1.5× credit</option><option value="2" selected>2× credit</option><option value="2.5">2.5× credit</option><option value="3">3× credit</option><option value="3.5">3.5× credit</option><option value="4">4× credit</option><option value="custom">Custom…</option></select></label>
+<label id="shStopCustomRow" hidden>Custom multiple (× credit)<input id="shStopCustom" type="number" min="1.01" step="0.01" placeholder="e.g. 2.25"></label>
 <label id="shTriggerRow">Stop trigger price<select id="shTrigger" autocomplete="off"><option value="Mid" selected>Midpoint</option><option value="Confirmed">Confirmed midpoint · 2 checks</option><option value="Natural">Natural debit</option></select></label>
 <label id="shExecutionRow">Local stop execution<select id="shExecution"><option value="Limit">Limit</option><option value="Buffered">Buffered Limit</option></select></label>
 <label id="shBufferRow" hidden>Extra debit (pts)<input id="shBuffer" type="number" min=".05" step=".05" value="0.05"></label><section class="tradeRisk"><div class="riskGrid"><div>Max Profit<strong id="shProfit">—</strong></div><div>Max Loss<strong id="shLoss">—</strong></div><div>Estimated Stop Loss<strong id="shEstimate">—</strong></div><div>Return on Risk<strong id="shReturn">—</strong></div><div>Maximum Allowable Spreads<strong id="shMaximum">—</strong></div></div><small id="shEstimateNote"></small><div class="riskError" role="alert" id="shViolation"></div></section><section hidden class="spreadVisual" id="shVisual"></section>
@@ -92,7 +94,8 @@
 <details id="shExits" hidden><summary>Edit SL / TP · Paper</summary>
 <div class="ticketGrid">
 <label>Capture % (0 manual · 100 hold to expiry with stop)<input id="shExitTake" type="number" min="0" max="100" required></label>
-<label>Stop debit<select id="shExitStop"><option value="1.5">1.5× credit</option><option value="2">2× credit</option><option value="3">3× credit</option></select></label>
+<label>Stop multiple<select id="shExitStop"><option value="1.5">1.5× credit</option><option value="2">2× credit</option><option value="2.5">2.5× credit</option><option value="3">3× credit</option><option value="3.5">3.5× credit</option><option value="4">4× credit</option><option value="custom">Custom…</option></select></label>
+<label id="shExitStopCustomRow" hidden>Custom multiple (× credit)<input id="shExitStopCustom" type="number" min="1.01" step="0.01" placeholder="e.g. 2.25"></label>
 <label>Stop limit buffer (pts)<input id="shExitBuffer" type="number" min="0" step=".05"></label>
 </div><p id="shExitPreview" role="status"></p>
 <button id="shApplyExits">Save Paper exits</button>
@@ -100,7 +103,9 @@
 <section id="shPayoff" class="spreadVisual" hidden></section>
 <pre id="shSummary"></pre><small id="shStatus" role="status"></small>
 <div class="creditChoice"><button id="shReview">Review paper order</button><button id="shSubmit" hidden>Simulate entry</button>
-<label id="shEdit" hidden>New limit (pts)<input id="shLimit" type="number" min=".05" step=".05"></label><button id="shReplace" hidden>Replace paper limit</button>
+<label id="shEdit" hidden><span id="shLimitLabel">New minimum credit (pts)</span>
+<input id="shLimit" type="number" min=".05" step=".05" aria-labelledby="shLimitLabel" aria-describedby="shLimitContext">
+<small id="shLimitContext"></small></label><button id="shReplace" hidden>Replace paper limit</button>
 <button id="shCancel" hidden>Cancel remainder</button><div id="shClosePanel" hidden><div class="ticketGrid">
 <label>Spreads to close<input id="shCloseQty" type="number" min="1"></label>
 <label id="shDebitRow">Max debit (pts)<input id="shDebit" type="number" step=".05" placeholder="Natural rounded up"></label>

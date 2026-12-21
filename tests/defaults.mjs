@@ -115,3 +115,18 @@ test('Paper upgrades older defaults to midpoint and remembers a selected mode',(
   const restored=open(data);
   assert.equal(restored('Trigger').value,'Mid');assert.equal(restored('Qty').value,'11');
 });
+
+test('Custom Paper stop survives a defaults reload without altering the journal',()=>{
+  const data=new Map(),f=open(data);
+  f('Stop').value='custom';
+  f('StopCustom').value='2.35';
+  f('SaveDefaults').onclick();
+  const b=open(data);
+  assert.equal(b('Stop').value,'custom');
+  assert.equal(b('StopCustom').value,'2.35');
+  assert.equal(b('StopCustomRow').hidden,false);
+  b('StopCustom').value='1';
+  b('SaveDefaults').onclick();
+  assert.equal(open(data)('StopCustom').value,'2.35');
+  assert.equal(data.has('thinkandwin.shadow.v1'),false);
+});

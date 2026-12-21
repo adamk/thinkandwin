@@ -1,10 +1,23 @@
 'use strict';
 // Paper-only adapter. No IPC, broker references, storage or background tasks.
 // Amounts in account cents, one SPXW vertical is one short and one long contract.
+const paperPresets=[1.5,2,2.5,3,3.5,4];
+function paperMultiple(value){
+  const n=Number(value);
+  if(!/^\d+(?:\.\d{1,2})?$/.test(String(value))||n<=1||!Number.isSafeInteger(Math.round(n*100)))
+    throw Error('Enter a stop multiple above 1× with up to two decimal places.');
+  return n;
+}
+function paperTrigger(gross,filled,multiple){
+  // Work in hundredths of a multiple so exact nickel boundaries stay exact.
+  const scaled=gross*Math.round(multiple*100);
+  if(!Number.isSafeInteger(scaled))throw Error('Stop multiple is too large.');
+  return Math.ceil(scaled/(50000*filled))*500;
+}
 function shadowLevels(o){
   return {
     target:o.take===100?null:o.legacyTarget?Math.floor(o.gross*(100-o.take)/(50000*o.filled))*500:captureDebit(o.gross,o.filled,o.take),
-    stop:Math.ceil(o.gross*o.stop/(500*o.filled))*500
+    stop:paperTrigger(o.gross,o.filled,o.stop)
   };
 }
 
@@ -40,6 +53,12 @@ function paperTotals(o,mark){
   const reserve=n*o.width-ledger.basis+(o.phase==='Working'?
     (o.qty-o.filled)*(o.width-(o.market?0:o.limit)):0);
   return {...ledger,reserve};
+}
+
+function paperStopLoss(o,debit){
+  const qty=o.filled-o.closed;
+  const ledger=paperTotals(o,debit);
+  return {gross:-ledger.unrealized,net:-ledger.unrealizedNet+paperCosts(o,qty,true,debit)};
 }
 
 function paperLossBudget(total,pnl){

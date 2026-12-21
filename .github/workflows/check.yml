@@ -3,7 +3,23 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  source-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify and export the exact shared source before building
+        run: node tools/parity.mjs "$GITHUB_SHA" . --export "$RUNNER_TEMP/verified-source"
+      - name: Run offline tests on verified bytes
+        run: |
+          cd "$RUNNER_TEMP/verified-source"
+          node --test tests/*.mjs
   mac:
+    needs: source-parity
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +46,7 @@ jobs:
           path: thinkandwin-mac.zip
           if-no-files-found: error
   windows:
+    needs: source-parity
     runs-on: windows-latest
     timeout-minutes: 45
     steps:

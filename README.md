@@ -8,7 +8,7 @@ thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates eve
 
 > **Real money at risk.** Live options trading can cause substantial losses. Software failures, outages and stale quotes can prevent exits. Stops and loss budgets cannot guarantee a maximum loss. Verify orders and positions directly with Schwab. This experimental software is provided as is, without warranty or investment advice. thinkandwin is independent of Charles Schwab and has no Schwab endorsement. [Read the full risk disclosure and limitation of liability](DISCLAIMER.md).
 
-**Beta 5.24 source** adds local [Schwab execution analytics](docs/execution-audit.md) to the Live desk.
+**Beta 5.25 release candidate source (0.1.1-beta.5.25)** adds the [options buying power correction](docs/options-buying-power.md), [read-only SPXW chain latency benchmark](docs/latency-benchmark.md), and expanded failure-recovery regression tests. **Not yet a published signed release.** Beta 5.24 introduced local [Schwab execution analytics](docs/execution-audit.md).
 
 **Beta 5.23 source (0.1.1-beta.5.23)** adds a stop-only mode to the Paper ticket and open Paper spreads. Live exits are unchanged. The downloads below are for the earlier release.
 

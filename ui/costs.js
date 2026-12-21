@@ -25,7 +25,8 @@ function exitTime(day,minutes){
 }
 function scheduleText(s){
   if(!s?.minutes)return 'Hold through expiration · Stop only';
-  return 'Scheduled '+exitTime(s.day,s.minutes)+' · Scheduled cap '+(s.cap/100).toFixed(2)+' pts · DAY limit may not fill';
+  const pricing='Auto limit from fresh natural debit'+(s.cap==='auto'?'':' · Max '+(s.cap/100).toFixed(2)+' pts');
+  return 'Scheduled '+exitTime(s.day,s.minutes)+' · '+pricing+' · DAY limit may not fill';
 }
 function showSchedule(field,take,day=exchangeClock().day){
   field('ScheduleRow').hidden=take!==100;
@@ -35,15 +36,30 @@ function showSchedule(field,take,day=exchangeClock().day){
     for(const option of select.options)option.textContent=exitTime(day,Number(option.value));
   }
 }
+// Both journals and native review use integer hundredths. The ceiling is
+// distinct from the limit, which is priced at trigger time using fresh legs.
+function scheduledCeiling(width){
+  if(!Number.isSafeInteger(width)||width<=5)throw Error('Check the spread width.');
+  return Math.floor((width-1)/5)*5;
+}
+function scheduledCapInput(plan,width){
+  if(!plan?.minutes||plan.cap==='auto'||plan.cap===scheduledCeiling(width))return '';
+  return (plan.cap/100).toFixed(2);
+}
 function readSchedule(field,take,width,day=exchangeClock().day){
   if(take!==100)return null;
   const value=field('Schedule').value;
   if(value==='0')return {day,minutes:0,cap:0};
   if(!['30','20','15','10'].includes(value)||!spxwClose(day))
     throw Error('Scheduled exit unavailable. Verify the exchange session or select hold.');
-  const raw=field('TimeCap').value,cap=Math.round(Number(raw)*100);
-  if(!/^(?:\d+|\d*\.\d{1,2})$/.test(raw)||!Number.isSafeInteger(cap)||cap<5||cap%5||!(cap<width))
-    throw Error('Authorize a scheduled maximum debit below width in 0.05-point steps.');
+  const input=field('TimeCap'),raw=input.value;
+  // A number input can report an empty string while the user is typing invalid text.
+  if(input.validity?.badInput)throw Error('Enter a valid scheduled debit.');
+  const ceiling=scheduledCeiling(width);
+  if(raw==='')return {day,minutes:Number(value),cap:ceiling};
+  const cap=Math.round(Number(raw)*100);
+  if(!/^(?:\d+|\d*\.\d{1,2})$/.test(raw)||!Number.isSafeInteger(cap)||cap<5||cap%5||cap>ceiling)
+    throw Error('Leave blank for Auto or enter a maximum debit below width in 0.05-point steps.');
   return {day,minutes:Number(value),cap};
 }
 function scheduleDue(s,now){
@@ -56,6 +72,14 @@ function scheduleDue(s,now){
 function quoteFailure(error){
   const message=typeof error==='string'?error:error?.message;
   const safe=[
+    'Waiting for provider authorization renewal.',
+    'Quote provider rejected authorization.',
+    'Two-contract quote request timed out.',
+    'Quote provider connection lost.',
+    'Quote provider returned a server error.',
+    'Incomplete or invalid two-contract response.',
+    'Quote provider version mismatch.',
+
     'Rate limited. Wait before refreshing.',
     'Quote provider temporarily unavailable. Retry in 30 seconds.',
     'No eligible same-day PM quotes within 60 seconds. Check market hours and data access.',

@@ -29,6 +29,8 @@ pub async fn install_update(app: tauri::AppHandle, version: String) -> Result<()
     let _once = INSTALL
         .try_lock()
         .map_err(|_| "Update already in progress.")?;
+    #[cfg(all(target_os = "macos", feature = "managed-mac"))]
+    if crate::MANAGED { return crate::managed::install(version).await; }
     drop(crate::auth::update_guard()?);
     let url = asset(&version)?;
     if crate::brand::check_updates()

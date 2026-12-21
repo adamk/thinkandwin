@@ -80,6 +80,7 @@ fn parse_callback(raw: &str, pending: Pending) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn begin_login(client: Option<String>, secret: Option<String>) -> Result<(), String> {
+    if crate::MANAGED { return Err("Managed market data.".into()); }
     let mut pending = SESSION.lock().await;
     *pending=None;
     let (client,secret)=(client.unwrap_or_default(),secret.unwrap_or_default());
@@ -144,6 +145,7 @@ async fn exchange(store: Entry, id: &str, secret: &str, code: Option<String>, pr
 
 #[tauri::command]
 pub async fn finish_login(callback: String) -> Result<(), String> {
+    if crate::MANAGED { return Err("Managed market data.".into()); }
     let mut guard = SESSION.lock().await;
     let code = parse_callback(&callback, guard.take().ok_or(AUTH_ERROR)?)?;
     let (id, secret) = settings()?;
@@ -151,6 +153,7 @@ pub async fn finish_login(callback: String) -> Result<(), String> {
 }
 
 pub async fn access() -> Result<String, String> {
+    if crate::MANAGED { return Err("Managed market data.".into()); }
     let _guard = SESSION.lock().await;
     let (id, secret) = settings()?;
     let raw = entry(&id)?.get_password().map_err(|e| match e {
@@ -164,6 +167,7 @@ pub async fn access() -> Result<String, String> {
 
 #[tauri::command]
 pub async fn forget_login() -> Result<(), String> {
+    if crate::MANAGED { return Err("Managed market data.".into()); }
     let mut guard = SESSION.lock().await;
     *guard = None;
     let (id, _) = settings()?;

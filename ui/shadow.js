@@ -415,7 +415,7 @@ function shadowSession(day,now){
       field('ExitTake').value=String(o.take||0);
       setStop('ExitStop',o.stop??2);
       exitField('Schedule').value=o.take===100?String(o.schedule?.minutes??0):'20';
-      exitField('TimeCap').value=o.take===100&&o.schedule?.minutes?(o.schedule.cap/100).toFixed(2):'';
+      exitField('TimeCap').value=o.take===100?scheduledCapInput(o.schedule,o.width/100):'';
       field('ExitBuffer').value=pts(o.stopCap!=null?Math.max(0,o.stopCap-shadowLevels(o).stop):o.buffer??0);
       previewExits();
     }

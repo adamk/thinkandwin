@@ -99,3 +99,35 @@ test('automatic credit rounds up by a nickel for midpoint and natural',()=>{
   fields.Price.value='0.65';
   assert.equal(ctx.entryCredit(field,pair),6500);
 });
+
+test('Live scheduled entry preview authorizes a numeric ceiling, never a market close',async()=>{
+  const now=Date.parse('2026-12-16T16:00:00Z');
+  const fields={},el=id=>fields[id]??={value:''},reviews=[];
+  const quotes=[6900,6880].map((strike,i)=>({symbol:'SPXW  261216P0'+strike+'000',side:'P',strike,
+    bid:i?.25:1,ask:i?.30:1.05,time:now,delta:-.1}));
+  const window={__TAURI__:{core:{invoke:async (cmd,args)=>{
+    if(cmd==='schwab_snapshot')return {date:'2026-12-16',received:now,quotes};
+    assert.equal(cmd,'review_vertical');
+    reviews.push(args);
+    return {...args,price:'0.70',risk:193000,expires:now+15000,nonce:'mock'};
+  }}}};
+  runInNewContext([read('costs'),read('book'),read('paper').split('(() => {')[0],read('ticket')].join('\n'),
+    {el,window,Date:class extends Date{static now(){return now;}},dollars:String,setTimeout(){},clearTimeout(){}});
+  window.resetTicket('1234');el('liveTicket').open=true;
+  window.ticketBudget={power:500000,daily:500000,trades:5};
+  for(const [k,v] of Object.entries({Side:'P',Fee:'0.65',Width:'20',Cap:'2000',Delta:'10'}))el('lt'+k).value=v;
+  await el('ltQuote').onclick();
+  el('ltTake').value='100';el('ltTake').oninput();
+  assert.equal(el('ltTimeCap').value,'');
+  assert.equal(el('ltReview').disabled,false);
+  await el('ltReview').onclick();
+  assert.deepEqual({...reviews[0].exits.schedule},{day:'261216',minutes:20,cap:1995});
+  assert.match(el('ltSummary').textContent,/3:40 PM ET.*Auto limit.*19[.]95/);
+  el('ltTimeCap').value='1.25';el('ltTimeCap').oninput();
+  assert.equal(el('ltConfirm').hidden,true);
+  await el('ltReview').onclick();
+  assert.equal(reviews[1].exits.schedule.cap,125);
+  el('ltTimeCap').value='';el('ltTimeCap').oninput();
+  assert.equal(el('ltConfirm').hidden,true);
+  assert.equal(el('ltSend').disabled,true);
+});

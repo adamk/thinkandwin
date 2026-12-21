@@ -129,7 +129,21 @@
       const data=await invoke('schwab_snapshot');
       if(v!==version||(auto&&!field('Auto').checked))return;
       chain=data;
-      field('Stamp').textContent='Snapshot '+new Date(data.received).toLocaleTimeString();
+      const stamp='Snapshot '+new Date(data.received).toLocaleTimeString();
+      function showContext(){
+        if(chain!==data)return;
+        const now=Date.now();
+        let wait=Infinity;
+        const summary=['SPX','NDX'].map(k=>{
+          const g=data.gex?.[k];
+          if(!g||now<g.time||now-g.time>=60000)return k+' GEX unavailable';
+          wait=Math.min(wait,g.time+60000-now);
+          return k+' '+g.spot+' · Net GEX '+g.net+' '+g.unit+' · + '+(g.positive??'—')+' / − '+(g.negative??'—');
+        });
+        field('Stamp').textContent=summary.join('   |   ')+' · '+stamp;
+        if(Number.isFinite(wait))setTimeout(showContext,Math.max(wait,1));
+      }
+      if(data.gex)showContext();else field('Stamp').textContent=stamp;
       preview();
     }catch(e){if(v===version&&(!auto||field('Auto').checked)){invalidate();chain=null;field('Stamp').textContent='';note(refresh.pause(e)||quoteFailure(e));}}
   };

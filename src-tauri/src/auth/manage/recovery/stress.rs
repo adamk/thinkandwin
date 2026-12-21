@@ -240,3 +240,48 @@ fn fill_price_requires_both_balanced_execution_legs() {
     broker["orderLegCollection"][1]["legId"] = broker["orderLegCollection"][0]["legId"].clone();
     assert!(execution_price(&broker).is_none());
 }
+
+#[test]
+fn legacy_entry_without_analytics_does_not_gain_authority_on_reload() {
+    for id in [None, Some(42)] {
+        let (mut original, _) = fixture();
+        original.id = id;
+        let mut old = serde_json::to_value(Journal::Order(original.clone())).unwrap();
+        let record = old["Order"].as_object_mut().unwrap();
+        for field in ["trace", "previous_trace", "fee_reserve"] {
+            record.remove(field);
+        }
+        record.insert("exits".into(), json!({"take":60,"multiple":20}));
+        let Journal::Order(restored) = serde_json::from_value(old).unwrap() else {
+            panic!("order became an armed plan");
+        };
+        assert_eq!(restored.id, id);
+        assert_eq!(restored.payload, original.payload);
+        assert_eq!(restored.previous, original.previous);
+        assert_eq!(restored.cap, original.cap);
+        assert_eq!(restored.fee_reserve, 0);
+        assert!(restored.trace.is_empty() && restored.previous_trace.is_empty());
+        let rules = restored.exits.unwrap();
+        assert_eq!((rules.take, rules.multiple), (60, 20));
+        assert!(rules.schedule.is_none());
+    }
+}
+
+#[test]
+fn scheduled_entry_without_trace_preserves_separate_exit_authorization() {
+    let (order, _) = fixture();
+    let mut old = serde_json::to_value(Journal::Order(order)).unwrap();
+    let record = old["Order"].as_object_mut().unwrap();
+    record.remove("trace");
+    record.remove("previous_trace");
+    let plan = json!({"day":"261224","minutes":20,"cap":125});
+    record.insert("exits".into(), json!({
+        "take":100,"multiple":20,"nearest":true,"buffer":15,"schedule":plan
+    }));
+    let restored: Journal = serde_json::from_value(old).unwrap();
+    let result = serde_json::to_value(restored).unwrap();
+    let rules = &result["Order"]["exits"];
+    assert_eq!(rules["schedule"], plan);
+    assert_eq!(rules["buffer"], 15);
+    assert_eq!(rules["take"], 100);
+}

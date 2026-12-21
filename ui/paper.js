@@ -27,6 +27,27 @@ function matchDelta(snapshot,side,width,target,now,pricing) {
 (() => {
   const book=localBook('snapshots'),archive=el('archive'),msg=el('paperStatus');
   let data,contextTimer,markExpiry;
+  const fmtLevel=v=>v==null?'—':v.toLocaleString('en-US',{maximumFractionDigits:2});
+  function context() {
+    clearTimeout(contextTimer);
+    const now=Date.now();
+    let wait=Infinity;
+    for(const key of ['SPX','NDX']) {
+      const level=data?.gex?.[key];
+      const fresh=level && level.time<=now && now-level.time<120000;
+      const net=el(key+'Net');
+      net.textContent=fresh?new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2,signDisplay:'exceptZero'}).format(level.net):'—';
+      net.className=fresh?(level.net<0?'loss':level.net>0?'gain':''):'';
+      net.title=fresh?level.net+' '+level.unit:'';
+      el(key+'Pos').textContent=fresh?fmtLevel(level.positive):'—';
+      el(key+'Neg').textContent=fresh?fmtLevel(level.negative):'—';
+      el(key+'Spot').textContent=fresh?fmtLevel(level.spot):'—';
+      el(key+'Time').textContent=fresh?new Date(level.time).toLocaleTimeString('en-US',{timeZone:'America/New_York',hourCycle:'h23'})+' ET':data?'Unavailable':'—';
+      if(fresh) wait=Math.min(wait,level.time+120000-now);
+    }
+    el('paperGex').hidden=!Number.isFinite(wait);
+    if(Number.isFinite(wait)) contextTimer=setTimeout(context,Math.max(1,wait));
+  }
   function modelName(p) {
     return p.model==='Custom'?'Midpoint ± '+premium(p.slip)+' pts per fill':p.model||'Natural';
   }
@@ -86,6 +107,7 @@ function matchDelta(snapshot,side,width,target,now,pricing) {
   el('paperClose').onclick=()=>exit(()=>book.close(data,Date.now()));
   window.paperDesk={update(snapshot){
     data=snapshot;
+    if(data?.gex || contextTimer) context();
     if(book.position&&data){
       try{
         const closed=book.evaluate(data,Date.now());

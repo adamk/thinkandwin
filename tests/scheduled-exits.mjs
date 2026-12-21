@@ -20,9 +20,9 @@ test('SPXW times use the ET expiration close, including summer and winter',()=>{
   for(const day of ['261225','261226','271224'])assert.equal(api.spxwClose(day),0);
   assert.equal(api.spxwClose('280103'),null);
 });
-test('Scheduled debit is independent, mandatory and bound to the session',()=>{
+test('An optional manual ceiling is independent and bound to the session',()=>{
   const fields={Schedule:{value:'20'},TimeCap:{value:''}},field=k=>fields[k];
-  for(const v of ['','0','1.01','10','0.051','-0.05','1e0']){
+  for(const v of ['0','1.01','10','0.051','-0.05','1e0']){
     fields.TimeCap.value=v;
     assert.throws(()=>api.readSchedule(field,100,1000,'261224'));
   }
@@ -85,4 +85,64 @@ test('Live schedule visible while monitoring, past-due and pending fills raise a
   assert.match(api.monitorHealth({rules},due-1).text,/12:40 PM ET/);
   assert.ok(api.monitorHealth({rules},due).warning);
   assert.ok(api.monitorHealth({busy:true,message:'Fill unconfirmed'},due).warning);
+});
+
+test('Paper and Live translate a blank cap into the same native ceiling',()=>{
+  const fields={Schedule:{value:'20'},TimeCap:{value:''}},field=k=>fields[k];
+  const read=()=>api.readSchedule(field,100,1000,'261224');
+  assert.equal(read().cap,995);
+  assert.match(api.scheduleText(read()),/12:40 PM ET.*Auto limit/);
+  assert.equal(api.scheduledCapInput(read(),1000),'');
+  for(const width of [0,-100,5,NaN,Infinity,undefined,1000.5])
+    assert.throws(()=>api.readSchedule(field,100,width,'261224'));
+  for(const width of [100,500,1000,2000,5000]){
+    const plan=api.readSchedule(field,100,width,'261224');
+    assert.equal(plan.cap,width-5);
+    assert.match(api.scheduleText(plan),/Max/);
+  }
+  assert.throws(()=>api.readSchedule(field,100,1000,'261225'));
+  fields.TimeCap.validity={badInput:true};
+  assert.throws(read);
+  fields.TimeCap.validity.badInput=false;
+  for(const v of ['0','1.01','10','0.051','-0.05','1e0']){
+    fields.TimeCap.value=v;
+    assert.throws(read);
+  }
+  fields.TimeCap.value='1.25';
+  assert.equal(read().cap,125);
+  assert.equal(api.scheduledCapInput(read(),1000),'1.25');
+  fields.Schedule.value='0';
+  assert.equal(read().minutes,0);
+});
+
+test('automatic Paper price uses one fresh quote and stays a limit through reload',()=>{
+  const o=open();o.schedule=api.readSchedule(k=>({value:k==='Schedule'?'20':''}),100,o.width/100,'261224');
+  assert.throws(()=>tick(o,due,12100,1501));
+  assert.equal(o.phase,'Open');
+  const restored=JSON.parse(JSON.stringify(o));
+  tick(restored,due+2000,12100);
+  assert.equal(restored.maxDebit,12500);
+  assert.equal(restored.closeMarket,false);
+  assert.equal(restored.closed,1);
+  tick(restored,due+4000,12600);
+  assert.equal(restored.closed,1);
+  assert.equal(restored.maxDebit,12500);
+  tick(restored,due+6000,12500);
+  assert.equal(restored.closed,2);
+});
+
+test('Paper auto respects stop priority, fails on corrupt caps and stays below width',()=>{
+  const stop=open();stop.schedule.cap='auto';
+  tick(stop,due,20500);
+  assert.equal(stop.reason,'Stop');
+  for(const cap of [undefined,null,false,'','AUTO']){
+    const bad=open();bad.schedule.cap=cap;
+    assert.throws(()=>tick(bad,due,12500));
+    assert.equal(bad.phase,'Open');
+  }
+  const near=open();near.schedule.cap='auto';
+  near.triggerMode='Mid';near.gross=120000; // 4 points per spread, 8-point stop.
+  api.shadowTick(near,{shortId:'S',longId:'L',width:near.width,shortTime:due,longTime:due,
+     credit:10000,debit:99900},due);
+  assert.equal(near.reason,'Scheduled');assert.equal(near.maxDebit,99500);
 });

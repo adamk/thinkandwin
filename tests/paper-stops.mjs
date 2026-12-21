@@ -75,7 +75,7 @@ test('100% has no buyback target, even at one nickel, and keeps buffered stops a
 test('hold to expiry preserves intrinsic losses and zero-debit settlement',()=>{
   for(const [level,debit] of [[724900,0],[725300,30000],[726500,100000]]){
     const o={...opened('Natural'),take:100,date:'2026-12-18',short:'SPXW  261218C07250000'};
-    api.settlePaper(o,level,'2026-12-19');
+    api.settlePaper(o,level,Date.UTC(2026,11,19,6));
     assert.equal(o.paid,20*debit);assert.equal(o.phase,'Closed');
   }
 });

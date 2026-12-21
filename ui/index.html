@@ -117,7 +117,9 @@
 <label id="shDebitRow">Max debit (pts)<input id="shDebit" type="number" step=".05" placeholder="Natural rounded up"></label>
 </div><small>A manual close turns off automatic exits for this position.</small>
 <button id="shClose">Simulate close</button></div>
-<div id="shSettlement" hidden><label>Final SPX level<input type="number" id="shLevel" step=".01"></label>
+<div id="shSettlement" hidden>
+<p>Use the published final SPX closing level for <strong id="shSettlementDate"></strong> (SPXW PM settlement). Only the remaining spreads will settle. This cannot be undone.</p>
+<label>Final SPX level<input type="number" id="shLevel" step=".01" min=".01" autocomplete="off"></label>
 <button id="shSettle">Record simulated settlement</button></div>
 <button id="shReset" hidden>Archive simulation</button></div>
 <details id="shHistoryPanel"><summary>Paper history</summary>

@@ -249,7 +249,7 @@ function shadowSession(day,now){
       (event.kind==='Stop'&&paperTriggerMode(o)!=='Natural'?' · Natural debit '+pts(event.debit):'')+
       (event.atEntry?' · '+time+' ET':'');
   }
-  function positionCard(o,p,t){
+  function positionCard(o,p,t,ended){
     const box=field('Position');
     box.hidden=!o;
     field('Summary').hidden=!!o;
@@ -265,9 +265,10 @@ function shadowSession(day,now){
     box.replaceChildren();
     const heading=add(box,'div','','posHeading');
     add(heading,'strong','SPXW · '+(put?'Bull put ':'Bear call ')+strike(o.short)+' / '+strike(o.long));
-    add(heading,'span',o.phase+' · '+open+' open · '+o.closed+' closed','posState');
+    const state=ended?(open?'Expired · '+open+' awaiting settlement':'Expired · No fills remaining'):o.phase+' · '+open+' open';
+    add(heading,'span',state+' · '+o.closed+' closed','posState');
     add(heading,'small','Short '+strike(o.short)+' · Long '+strike(o.long));
-    const closing=o.phase==='Closing',working=o.phase==='Working';
+    const closing=!ended&&o.phase==='Closing',working=!ended&&o.phase==='Working';
     if((closing||working)&&o.take===100)add(box,'div',scheduleText(o.schedule),'posOrder');
     if(closing||working){
       const filled=closing?o.closed-(o.closeStart??0):o.filled;
@@ -278,11 +279,11 @@ function shadowSession(day,now){
       const bar=add(box,'progress','');
       bar.max=total;bar.value=filled;bar.setAttribute('aria-label',closing?'Exit fills':'Entry fills');
     }
-    if(today()>o.date&&(closing||working))add(box,'div','DAY expired · No further fills','posWarning');
+    if(ended&&['Working','Closing'].includes(o.phase))add(box,'div','DAY expired · No further fills','posWarning');
     if(o.reason==='Scheduled'&&closing)add(box,'div','Scheduled closing limit · '+pts(o.maxDebit)+' pts','posOrder');
     else if(o.exitEvent)add(box,'div',triggerText(o),o.exitEvent.kind==='Stop'?'posWarning':'posState');
     else if(closing&&['Stop','Target'].includes(o.reason))add(box,'div','Original trigger quote unavailable for this earlier order.');
-    if(!closing&&o.reason)add(box,'div',o.reason);
+    if(!ended&&!closing&&o.reason)add(box,'div',o.reason);
     if(working)add(box,'div','Automatic exits wait for entry completion or cancellation of the remainder.');
     if(o.filled){
       const grid=add(box,'div','','posGrid');
@@ -295,19 +296,20 @@ function shadowSession(day,now){
       metric('Trade net P&L',money(t.net),t.net);
       metric('Realized net',money(t.realizedNet),t.realizedNet);
       metric('Open after entry fees',open?money(t.unrealizedNet):'—',t.unrealizedNet);
-      metric('Premium captured',open&&p&&avg?((1-p.debit/avg)*100).toFixed(1)+'%':'—',t.unrealized);
+      const debit=open?p?.debit:o.paid/o.filled;
+      metric('Premium captured',debit!=null&&avg?((1-debit/avg)*100).toFixed(1)+'%':'—',open?t.unrealized:t.realized);
       metric('Avg entry credit',pts(avg));
       metric('Current closing debit',open&&p?pts(p.debit):'—');
-      metric('Avg exit fill',o.closed?pts(o.paid/o.closed):'—');
+      metric(o.reason?.startsWith('Cash settlement')?'Avg exit / settlement debit':'Avg exit fill',o.closed?pts(o.paid/o.closed):'—');
       metric('Fees incurred',money(t.fees));
-      if(o.phase==='Open'&&o.take){
+      if(!ended&&o.phase==='Open'&&o.take){
         const {target,stop}=shadowLevels(o);
         add(box,'div',(target===null?scheduleText(o.schedule):'Target ≤ '+pts(target)+' ('+(100*(1-target/avg)).toFixed(1)+'%)')+' · Stop ≥ '+pts(stop)+
           ' · '+(o.marketStop?'Market exit':'Stop limit '+pts(o.stopCap??(stop+(o.buffer??0)))),'posOrder');
         add(box,'small',lossPreview(o,stop,o.marketStop?null:o.stopCap??(stop+(o.buffer??0))));
         add(box,'div',p?stopDistance(o,p,stop):modeLabel(o)+' · Awaiting fresh quotes',p&&stop-paperStopMark(o,p)<=500?'posWarning':'posState');
-      }else if(o.phase==='Open'&&!o.take)add(box,'div','Manual exits only','posWarning');
-      if(open)add(box,'small',p?'Closing debit '+pts(p.shortAsk)+' − '+pts(p.shortAsk-p.debit)+' = '+pts(p.debit)+' pts · A 0.05 pt rise cuts open P&L by '+dollars(500*open)+'. Exit fees excluded.':'Waiting for fresh quotes on both legs.');
+      }else if(!ended&&o.phase==='Open'&&!o.take)add(box,'div','Manual exits only','posWarning');
+      if(open&&!ended)add(box,'small',p?'Closing debit '+pts(p.shortAsk)+' − '+pts(p.shortAsk-p.debit)+' = '+pts(p.debit)+' pts · A 0.05 pt rise cuts open P&L by '+dollars(500*open)+'. Exit fees excluded.':'Waiting for fresh quotes on both legs.');
     }
     const details=add(box,'details','');
     add(details,'summary','Contracts and execution details');
@@ -343,7 +345,7 @@ function shadowSession(day,now){
         lines.push((target===null?scheduleText(o.schedule):'Target ≤ '+pts(target)+' ('+(100*(1-target*o.filled/o.gross)).toFixed(1)+'% captured)')+' · Stop ≥ '+pts(stop)+' · Max debit '+(o.marketStop?'Market · uncapped':pts(o.stopCap??(stop+(o.buffer??0)))));
       }
     }
-    if(today()>o.date&&['Working','Closing'].includes(o.phase))
+    if(paperExpiry(o.date)&&['Working','Closing'].includes(o.phase))
       lines.push('DAY remainder expired · no further fills');
     if(o.reason)lines.push(o.reason+(o.phase==='Closing'?(o.closeMarket?' · Market':' · Limit '+pts(o.maxDebit)):''));
     if(o.take===100&&o.phase!=='Open')lines.push(scheduleText(o.schedule));
@@ -354,7 +356,7 @@ function shadowSession(day,now){
   let editing=false;
   function exitDraft(){
     const o=book?.order;
-    if(o?.phase!=='Open'||o.filled<=o.closed||today()!==o.date)throw Error('No eligible open spread.');
+    if(o?.phase!=='Open'||o.filled<=o.closed||today()!==o.date||paperExpiry(o.date))throw Error('No eligible open spread.');
     checkCapture('ExitTake');
     const take=number('ExitTake'),stop=readStop('ExitStop'),buffer=Math.round(number('ExitBuffer')*10000);
     if(!field('ExitBuffer').value||!Number.isSafeInteger(buffer)||buffer<0||buffer%500||Math.abs(number('ExitBuffer')*10000-buffer)>1e-6)
@@ -396,8 +398,9 @@ function shadowSession(day,now){
     showWing();
     field('Ticket').hidden=field('Review').hidden=!!o;
     field('Submit').hidden=!draft||!!o;
-    const expired=!!o&&today()>o.date,open=o?o.filled-o.closed:0;
-    field('Edit').hidden=field('Replace').hidden=expired||!(o?.phase==='Working'&&!o.filled&&!o.market||
+    const end=active()?paperExpiry(o.date):null,expired=end==='expired',open=o?o.filled-o.closed:0;
+    if(end)p=null;
+    field('Edit').hidden=field('Replace').hidden=!!end||!(o?.phase==='Working'&&!o.filled&&!o.market||
       o?.phase==='Closing'&&o.closed===(o.closeStart??0)&&!o.closeMarket);
     if(!field('Edit').hidden){
       const opening=o.phase==='Working';
@@ -405,8 +408,8 @@ function shadowSession(day,now){
       field('LimitContext').textContent='Working limit '+pts(opening?o.limit:o.maxDebit)+
         ' pts · Latest midpoint '+(p?pts((p.credit+p.debit)/2)+' pts':'—');
     }
-    field('Cancel').hidden=expired||!['Working','Closing'].includes(o?.phase);
-    field('ClosePanel').hidden=expired||o?.phase!=='Open';
+    field('Cancel').hidden=!!end||!['Working','Closing'].includes(o?.phase);
+    field('ClosePanel').hidden=!!end||o?.phase!=='Open';
     field('Exits').hidden=field('ClosePanel').hidden||!open;
     if(field('Exits').hidden){editing=false;field('Exits').open=false;}
     else if(!editing){
@@ -428,13 +431,18 @@ function shadowSession(day,now){
       field('Debit').value='';
     }
     field('Settlement').hidden=!(expired&&open);
+    if(expired&&open)field('SettlementDate').textContent=o.date;
+    else field('Level').value='';
     field('Reset').hidden=!o||!!open||(!expired&&!['Closed','Canceled'].includes(o.phase));
     syncBudget();
     // An older Paper default may specify a market stop. Existing orders use their stored terms.
     if(field('Execution').value!=='Buffered')field('Execution').value='Limit';
     field('TriggerRow').hidden=field('ExecutionRow').hidden=!number('Take');
     field('BufferRow').hidden=!number('Take')||field('Execution').value!=='Buffered';
-    const t=o?paperTotals(o,p?.debit):null;
+    // An expired entry remainder no longer reserves buying power. Keep
+    // the reserve on filled spreads until the actual settlement is recorded.
+    const totalsOrder=expired&&o.phase==='Working'?{...o,qty:o.filled}:o;
+    const t=o?paperTotals(totalsOrder,p?.debit):null;
     let cash;
     try{cash=funds()+(book.net??0);}catch{}
     field('Equity').textContent=cash==null||t?.net===null?'—':dollars(cash+(t?.net??0));
@@ -448,9 +456,9 @@ function shadowSession(day,now){
     counter.className=configured&&used>=limit?'loss':'';
     field('Net').textContent=dollars((book.net??0)+(t?.realizedNet??0));
     if(o||!chain)window.strikePicker?.(field,null);
-    positionCard(o,p,t);
+    positionCard(o,p,t,end);
     const pending=o?.phase==='Working'&&!o.filled;
-    window.positionPayoff?.(field('Payoff'),o&&(pending||o.filled>o.closed)?{
+    window.positionPayoff?.(field('Payoff'),o&&!end&&(pending||o.filled>o.closed)?{
       short:o.short,long:o.long,pending,qty:pending?o.qty:o.filled-o.closed,
       credit:pending?o.limit:o.gross/o.filled
     }:null);
@@ -465,12 +473,20 @@ function shadowSession(day,now){
     if(!visible||!book)return;
     try{action();}catch(e){draft=null;if(book)render();if(!book?.order)field('Violation').textContent=e.message;status(book&&!book.order?'':e.message||'Paper unavailable.');}
   }
+  function endSession(){
+    const o=book.order,end=active()?paperExpiry(o.date):null;
+    if(!end)return false;
+    version++;clearTimeout(poll);chain=null;
+    render();
+    const open=o.filled-o.closed;
+    alarm('Session ended · Checks stopped.');
+    status(end==='unconfirmed'?'Session calendar unavailable. Check again on the next ET date.':
+      open?'DAY expired. Awaiting official SPX settlement. Equity and final P&L are pending.':'DAY expired. Archive the simulation.');
+    return true;
+  }
   async function fetchQuotes(background=false,auto=false){
     if(!book||(!visible&&!(background===true&&active())))return;
-    const clock=exchangeClock();
-    if(book.order&&(today()>book.order.date||today()===book.order.date&&clock.minute>=(spxwClose(clock.day)??960))){
-      render();if(active())alarm('Session ended · Checks stopped. Verify unfilled orders and remaining spreads.');status('DAY expired. Settle remaining spreads or archive flat orders.');return;
-    }
+    if(endSession())return;
     if(book.order&&!active()){
       status('Archive the completed simulation to fetch a new chain.');return;
     }
@@ -486,6 +502,7 @@ function shadowSession(day,now){
       const data=book.order?await window.__TAURI__.core.invoke('monitor_pair',{short:book.order.short,long:book.order.long}):
         await window.__TAURI__.core.invoke('schwab_snapshot');
       if(token!==version||(!visible&&!active())||(auto&&!field('Auto').checked))return;
+      if(endSession())return;
       received=true;chain=data;refresh.mark();
       status('Received '+new Date().toLocaleTimeString());
       if(book.order){
@@ -501,6 +518,7 @@ function shadowSession(day,now){
         else alarm();
       }else review();
     }catch(e){if(token===version&&(!auto||field('Auto').checked)){
+      if(endSession())return;
       if(active()){chain=null;delete book.order.pendingStop;}
       if(auto&&!received){chain=draft=null;refresh.mark();window.spreadVisual?.(field);riskView(field,null);}
       render();
@@ -651,7 +669,7 @@ function shadowSession(day,now){
   });
   field('Cancel').onclick=()=>run(()=>{
     const o={...book.order};
-    if(!['Working','Closing'].includes(o.phase))return;
+    if(!['Working','Closing'].includes(o.phase)||endSession())return;
     if(o.phase==='Closing'){o.take=0;delete o.schedule;}
     o.phase=o.filled?'Open':'Canceled';
     o.reason=o.closed||o.maxDebit||o.closeMarket?'Close canceled · manual only':'Entry remainder canceled';
@@ -665,12 +683,12 @@ function shadowSession(day,now){
   });
   field('Settle').onclick=()=>run(()=>{
     const o={...book.order};
-    settlePaper(o,rate('Level',100,9999999),today());
+    settlePaper(o,rate('Level',100,9999999),Date.now());
     save(o);version++;clearTimeout(poll);render();status('Cash settlement recorded.');
   });
   field('Reset').onclick=()=>run(()=>{
     const o=book.order;
-    if(!o||o.closed!==o.filled||(!['Closed','Canceled'].includes(o.phase)&&today()<=o.date))return;
+    if(!o||o.closed!==o.filled||(!['Closed','Canceled'].includes(o.phase)&&paperExpiry(o.date)!=='expired'))return;
     save(null,[describe(o),...book.history],(book.net??0)+paperTotals(o).realizedNet,paperDay(book.day,o));
     version++;clearTimeout(poll);chain=null;restoreDefaults();render();status('Simulation archived.');locked=false;refresh.reset();
   });
@@ -709,8 +727,7 @@ function shadowSession(day,now){
       showArchives();
       field('Fetch').disabled=false;refresh.schedule();
       render();status('Fetch real quotes to review a simulation.');
-      if(book.order&&today()>book.order.date)status('DAY expired. Settle remaining spreads or archive flat orders.');
-      else if(active()){
+      if(active()){
         status('Paper position or order restored. Waiting for fresh quotes on both legs.');
         alarm('Resuming checks · Waiting for fresh quotes.');
         fetchQuotes();

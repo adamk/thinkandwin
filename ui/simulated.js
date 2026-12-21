@@ -207,9 +207,22 @@ function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
   }
 }
 
-function settlePaper(o,level,today){
-  if(!(today>o.date)||!Number.isSafeInteger(level)||level<=0||level>9999999||o.closed>=o.filled)
-    throw Error('Enter the official closing level after expiration day.');
+// Ending quote checks never supplies a settlement price. Unknown calendars
+// keep the prior next-day rule even after monitoring stops at the usual close.
+function paperExpiry(date,now=Date.now()){
+  if(!/^20\d{2}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(now))return null;
+  const {day,minute}=exchangeClock(now);
+  const today='20'+day.slice(0,2)+'-'+day.slice(2,4)+'-'+day.slice(4);
+  if(date<today)return 'expired';
+  if(date!==today)return null;
+  const end=spxwClose(day);
+  if(minute<(end??960))return null;
+  return end?'expired':'unconfirmed';
+}
+
+function settlePaper(o,level,now){
+  if(paperExpiry(o.date,now)!=='expired'||!Number.isSafeInteger(level)||level<=0||level>9999999||o.closed>=o.filled)
+    throw Error('Enter the official SPX closing level once published for this expiration.');
   const strike=Number(o.short.slice(13))/10;
   const intrinsic=(level-strike)*(o.short[12]==='C'?100:-100);
   const debit=Math.min(o.width,Math.max(0,intrinsic));

@@ -75,10 +75,10 @@ test('expiration uses official level, 100 multiplier and remaining contracts onl
  for(const side of ['P','C']){
  const o={...order(),short:'SPXW  261216'+side+'06890000',date:'2026-12-16',phase:'Open',
  filled:3,closed:1,gross:21000,paid:4000};
- assert.throws(()=>settle(o,689000,o.date));
- settle(o,side==='P'?688950:689050,'2026-12-17');
+ assert.throws(()=>settle(o,689000,Date.parse(o.date+'T20:59:59Z')));
+ settle(o,side==='P'?688950:689050,Date.UTC(2026,11,17,6));
  assert.equal(o.paid,14000);assert.equal(totals(o).net,6480);
- assert.throws(()=>settle(o,689000,'2026-12-18'));
+ assert.throws(()=>settle(o,689000,Date.UTC(2026,11,18,6)));
  }
 });
 

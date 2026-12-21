@@ -8,6 +8,20 @@ thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates eve
 
 > **Real money at risk.** Live options trading can cause substantial losses. Software failures, outages and stale quotes can prevent exits. Stops and loss budgets cannot guarantee a maximum loss. Verify orders and positions directly with Schwab. This experimental software is provided as is, without warranty or investment advice. thinkandwin is independent of Charles Schwab and has no Schwab endorsement. [Read the full risk disclosure and limitation of liability](DISCLAIMER.md).
 
+## Which Schwab API app do I need?
+
+**For real-time quotes and Paper trading, you only need Market Data Production.** In thinkandwin, go to **Paper → Connection details → Connect to Schwab**. You can leave Live disconnected.
+
+| Feature | Market Data Production | Accounts and Trading Production |
+| --- | --- | --- |
+| Real-time quotes | ✅ Required | — |
+| Paper trading | ✅ Required | — |
+| Live trading | ✅ Required | ✅ Required |
+
+Use `https://127.0.0.1:8182` as the callback URL for each app you create. Include the port. See [Schwab API setup](#schwab-api-setup) for step-by-step instructions.
+
+---
+
 **Beta 5.24 source** adds local [Schwab execution analytics](docs/execution-audit.md) to the Live desk.
 
 **Beta 5.23 source (0.1.1-beta.5.23)** adds a stop-only mode to the Paper ticket and open Paper spreads. Live exits are unchanged. The downloads below are for the earlier release.

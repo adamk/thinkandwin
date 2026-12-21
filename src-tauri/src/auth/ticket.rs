@@ -25,7 +25,7 @@ fn blocked(a: &Value, risk: u64) -> Option<&'static str> {
             .as_f64()
             .is_some_and(|n| n >= risk as f64 / 100.)
     {
-        return Some("Insufficient or unavailable buying power or equity.");
+        return Some("Insufficient or unavailable options buying power or equity. Verify at Schwab.");
     }
     if a["complete"] != true
         || !a["orders"].as_array().is_some_and(|rows| {

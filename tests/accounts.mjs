@@ -70,3 +70,9 @@ test('Live isolates account snapshots and ignores replies after leaving',async()
   assert.equal(el('shadow').hidden,false);
   assert.equal(window.liveRestartBlocked,true);
 });
+
+test('Live balance label identifies options buying power, not stock buying power',()=>{
+  const html=readFileSync('ui/index.html','utf8');
+  assert.match(html,/>Options buying power<strong id="brokerPower"/);
+  assert.doesNotMatch(html,/>Buying power<strong id="brokerPower"/);
+});

@@ -72,6 +72,14 @@ fn project_orders(result: Result<V, String>) -> (Vec<V>, Option<String>) {
     (list, issue)
 }
 
+// Stock buyingPower can include margin leverage and must never be used as
+// the funds gate for SPXW options. This field may be absent; don't guess from
+// cash balances, stockBuyingPower, availableFunds or prior-day balances.
+fn option_buying_power(current: &V) -> Option<f64> {
+    current["optionBuyingPower"].as_f64()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+}
+
 #[tauri::command]
 pub async fn account_dashboard() -> Result<V, String> {
     let _guard = ACCOUNT_SESSION.lock().await;
@@ -136,7 +144,7 @@ pub(super) async fn snapshot(token: &str) -> Result<(V, String), String> {
     let (list, issue) = project_orders(raw);
     Ok((
         json!({"daily":daily,"suffix":&number[number.len()-4..],"equity":b["liquidationValue"].as_f64(),
-        "cash":b["cashBalance"].as_f64(),"power":b["buyingPower"].as_f64(),
+        "cash":b["cashBalance"].as_f64(),"power":option_buying_power(b),
         "positions":positions,"management":management,"orders":list,"complete":issue.is_none(),"orderIssue":issue,"asOf":to}),
         base,
     ))
@@ -158,6 +166,22 @@ fn projections() {
     );
     assert_eq!(out[0]["legs"], "BUY 1 XYZ");
     assert!(!json!(out).to_string().contains("private"));
+}
+
+#[test]
+fn option_funds_never_inherit_stock_margin_buying_power() {
+    let margin = json!({
+        "buyingPower": 8000.0,
+        "stockBuyingPower": 8000.0,
+        "cashBalance": 4000.0,
+        "optionBuyingPower": 3500.0
+    });
+    assert_eq!(option_buying_power(&margin), Some(3500.0));
+    let missing = json!({"buyingPower":8000.0,"stockBuyingPower":8000.0,"cashBalance":4000.0});
+    assert_eq!(option_buying_power(&missing), None);
+    assert_eq!(option_buying_power(&json!({"optionBuyingPower":0.0})), Some(0.0));
+    assert_eq!(option_buying_power(&json!({"optionBuyingPower":-1.0})), None);
+    assert_eq!(option_buying_power(&json!({"optionBuyingPower":"4000"})), None);
 }
 
 #[test]

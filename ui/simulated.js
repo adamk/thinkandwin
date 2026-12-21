@@ -179,10 +179,12 @@ function shadowTick(o,p,now=Math.max(p.shortTime,p.longTime)){
     const profit=target!==null&&p.debit<=target,mark=paperStopMark(o,p);
     // A due schedule competes with the stop for one transition to Closing.
     const due=o.take===100&&scheduleDue(o.schedule,now);
-    if(due&&(!Number.isSafeInteger(o.schedule.cap)||o.marketStop))throw Error('Check the scheduled plan.');
+    const auto=due&&o.schedule.cap==='auto';
+    if(due&&((!auto&&!Number.isSafeInteger(o.schedule.cap))||o.marketStop))throw Error('Check the scheduled plan.');
     const confirmedStop=paperTriggerMode(o)!=='Confirmed'||(first&&now-first.time<5000&&now>=first.time);
     if(due&&(mark<stop||!confirmedStop)){
-      const authorized=o.schedule.cap*100;
+      // Also accept the earlier Paper-only preview's explicit auto marker.
+      const authorized=(auto?scheduledCeiling(o.width/100):o.schedule.cap)*100;
       if(o.schedule.day!==o.date.replaceAll('-','').slice(2)||!Number.isSafeInteger(authorized)||
         authorized<500||authorized%500||authorized>=o.width||now-Math.min(p.shortTime,p.longTime)>=5000||
         Math.abs(p.shortTime-p.longTime)>1500)throw Error('Scheduled exit unconfirmed. Check the cap and quotes.');

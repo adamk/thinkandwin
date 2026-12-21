@@ -169,8 +169,8 @@ function monitorHealth(status,now){
     cap.type='number';cap.step='0.05';cap.min='0.05';label.append(cap);grid.append(label);
     const time=select(grid,'Scheduled exit',[[30,'3:30 PM ET'],[20,'3:40 PM ET'],[15,'3:45 PM ET'],[10,'3:50 PM ET'],[0,'Hold through expiration']]);
     time.value='20';
-    const debitLabel=node('label','Scheduled max debit (pts)'),timeCap=node('input');
-    timeCap.type='number';timeCap.step='0.05';timeCap.min='0.05';timeCap.placeholder='Required';
+    const debitLabel=node('label','Scheduled max debit (pts, optional)'),timeCap=node('input');
+    timeCap.type='number';timeCap.step='0.05';timeCap.min='0.05';timeCap.placeholder='Auto';timeCap.autocomplete='off';
     debitLabel.append(timeCap);grid.append(debitLabel);
     const scheduleField=k=>({Schedule:time,ScheduleRow:time.parentElement,TimeCap:timeCap,TimeCapRow:debitLabel})[k];
     const thresholds=()=>[captureDebit(basis*100,opened,Number(take.value))/100,Math.ceil(basis*Number(mult.value)/(50*opened))*5];
@@ -185,7 +185,7 @@ function monitorHealth(status,now){
         summary.textContent='Choose a valid target and maximum debit at or above the stop, below width, in 0.05 steps.';
         return null;
       }
-      summary.textContent='Buy back short / sell long · '+qty+' spread(s)\n'+(pct===100?scheduleText(schedule)+(schedule.minutes?' · Natural debit rounded up to a nickel, capped separately. Stop has priority.':''):'Target ≤ '+pts(target)+' ('+(100*(1-target*opened/basis)).toFixed(1)+'% captured)')+' · Stop ≥ '+pts(trigger)+' · Loss at trigger '+dollars((trigger*qty-gross)*100)+' gross · Stop limit '+pts(n)+
+      summary.textContent='Buy back short / sell long · '+qty+' spread(s)\n'+(pct===100?scheduleText(schedule)+(schedule.minutes?' · Short ask minus long bid, rounded up to a nickel. Stop has priority.':''):'Target ≤ '+pts(target)+' ('+(100*(1-target*opened/basis)).toFixed(1)+'% captured)')+' · Stop ≥ '+pts(trigger)+' · Loss at trigger '+dollars((trigger*qty-gross)*100)+' gross · Stop limit '+pts(n)+
         '\nAt limits before fees · '+(pct===100?'':'Profit '+dollars((gross-target*qty)*100)+' · ')+'Loss '+dollars((n*qty-gross)*100)+' if filled';
       return {suffix,fill,schedule,key:monitor.key??null,take:Number(take.value),multiple:Number(mult.value),cap:n};
     }
@@ -199,7 +199,7 @@ function monitorHealth(status,now){
       take.value=String(monitor.rules.take);
       if(monitor.rules.take===100){
         time.value=String(monitor.rules.schedule?.minutes??0);
-        if(monitor.rules.schedule?.minutes)timeCap.value=pts(monitor.rules.schedule.cap);
+        timeCap.value=scheduledCapInput(monitor.rules.schedule,fill.width);
       }
       mult.value=String(monitor.rules.multiple);
       kind.value=monitor.rules.cap===thresholds()[1]?'0':'1';

@@ -8,6 +8,7 @@
   const cells=new Map();
   let epoch=0,next,expiry,busy=false;
   const active=()=>panel.open&&enable.checked&&!document.hidden;
+  const live=()=>!el('portfolio').hidden;
   function cell(row,text,style=''){
     const item=document.createElement('td');
     item.textContent=text;item.className=style;row.append(item);
@@ -19,17 +20,17 @@
     rows.replaceChildren();
     button.hidden=el('gexResults').hidden=!active();
     button.disabled=busy;
-    el('gexState').textContent=!enable.checked?'Off':!active()?'Paused':busy?'Refreshing…':'Local · 30s';
+    el('gexState').textContent=!enable.checked?'Off':!active()?'Paused':live()?'Unverified · Hidden in Live':busy?'Unverified · Refreshing…':'Unverified local · 30s';
     if(!active())return;
     let wait=Infinity;
     for(const index of symbols){
       const row=document.createElement('tr'),frame=cells.get(index);
       rows.append(row);
       const demo=frame?.synthetic;
-      cell(row,index+(demo?' · Demo':''),demo?'demo':'');
+      cell(row,index+(demo?' · Demo':'')+' · Unverified local',demo?'demo':'');
       const age=Date.now()-frame?.time;
-      const problem=!frame?'Connecting…':frame.error?frame.error:
-        demo&&!el('portfolio').hidden?'Demo hidden in Live':
+      const problem=live()?'Unverified local data hidden in Live':
+        !frame?'Connecting…':frame.error?frame.error:
         !(age>=0&&age<90000)||day.format(Date.now())!==day.format(frame.time)?'Stale · Waiting for fresh data':'';
       if(problem){cell(row,problem).colSpan=5;continue;}
       wait=Math.min(wait,90000-age);

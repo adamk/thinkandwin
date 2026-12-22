@@ -33,11 +33,11 @@
 <label><input type="checkbox" id="gexEnable"> Connect to local foxchase-gex</label>
 <button id="gexRefresh" type="button" hidden>Refresh GEX</button>
 </div>
-<small id="gexHint">Run foxchase-gex on this computer at 127.0.0.1:8765. Enabling this requests SPX and NDX every 30 seconds while expanded.</small>
+<small id="gexHint">Run foxchase-gex on this computer at 127.0.0.1:8765. This fixed local endpoint is not authenticated; values are unverified and hidden in Live. Enabling this requests SPX and NDX every 30 seconds while expanded.</small>
 <div id="gexResults" hidden>
 <table aria-label="0DTE gamma exposure"><thead><tr><th>Index</th><th>Spot</th><th>Net GEX</th><th>Top +GEX</th><th>Top −GEX</th><th>Computed ET</th></tr></thead>
 <tbody id="gexRows"></tbody></table>
-<small>Scaled shares per $ move · Calculation time only. Underlying quote freshness is unverified. Display only.</small>
+<small>Unverified local source · Scaled shares per $ move · Calculation time only. Underlying quote freshness is unverified. Display only in Paper; hidden in Live.</small>
 </div>
 </details>
 <main id="shadow" hidden>

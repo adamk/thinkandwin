@@ -94,7 +94,7 @@
         clearTimeout(expiry);
         expiry=setTimeout(stale,Math.max(0,until-Date.now()));
         validate();
-      }catch{if(request===generation)stale();}
+      }catch(error){notePairLimit(error);if(request===generation)stale();}
       if(request===generation)poll=setTimeout(mark,4000);
     }
     count.oninput=price.oninput=()=>{code.value='';validate();};

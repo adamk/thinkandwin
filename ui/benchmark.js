@@ -8,6 +8,10 @@
   const ms = n => Number.isFinite(n) ? Math.round(n) + ' ms' : '—';
   button.onclick = async () => {
     if (running) return;
+    if (entryWait()) {
+      output.textContent = 'Quote refresh paused. Retry in ' + Math.ceil(entryWait()/1000) + 's.';
+      return;
+    }
     running = true;
     button.disabled = true;
     output.textContent = 'Measuring read-only SPXW chain retrieval…';
@@ -15,6 +19,7 @@
       if (!window.__TAURI__?.core?.invoke) throw Error('Open the desktop app.');
       const report = await window.__TAURI__.core.invoke('benchmark_market');
       if (report?.kind !== 'read-only-schwab-spxw-chain-v1') throw Error('Unexpected diagnostic reply.');
+      if (Array.isArray(report.errors)) report.errors.forEach(entryPause);
       const lines = [
         'Schwab SPXW chain (read-only)',
         'Successful: ' + report.successes + '/' + report.attempted,

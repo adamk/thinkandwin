@@ -128,8 +128,9 @@ fn decode(data: &Value, contracts: &[Contract; 2]) -> Result<Vec<Quote>, String>
 
 async fn direct(contracts: &[Contract; 2]) -> Result<reqwest::Response, String> {
     static RETRY: Mutex<Option<Instant>> = Mutex::new(None);
-    if RETRY.lock().unwrap().is_some_and(|at| Instant::now() < at) {
-        return Err("Quote rate limited. Waiting before retry.".into());
+    if let Some(wait) = RETRY.lock().unwrap().and_then(|at| at.checked_duration_since(Instant::now())) {
+        let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+        return Err(format!("Rate limited. Local cooldown. Retry in {} seconds.", seconds.max(1)));
     }
     static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
     if HTTP.get().is_none() {
@@ -179,7 +180,7 @@ async fn request(contracts: &[Contract; 2]) -> Result<Vec<Quote>, String> {
     match response.status().as_u16() {
         200 => (),
         401 | 403 => return Err("Check market-data authorization.".into()),
-        429 => return Err("Quote rate limited.".into()),
+        429 => return Err(super::limit_message(response.headers(), crate::MANAGED)),
         409 if crate::MANAGED => return Err("Quote provider version mismatch.".into()),
         503 if crate::MANAGED => (),
         _ => return Err(NETWORK.into()),

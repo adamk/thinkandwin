@@ -543,7 +543,7 @@ function shadowSession(day,now){
     if(!auto&&!active()){refresh.mark();window.spreadVisual?.(field);chain=draft=null;render();status('Fetching quotes…');}
     try{
       const data=book.order?await window.__TAURI__.core.invoke('monitor_pair',{short:book.order.short,long:book.order.long}):
-        await window.__TAURI__.core.invoke('schwab_snapshot');
+        await requestEntryChain();
       if(token!==version||(!visible&&!active())||(auto&&!field('Auto').checked))return;
       if(endSession())return;
       received=true;chain=data;refresh.mark();
@@ -562,7 +562,7 @@ function shadowSession(day,now){
       }else review();
     }catch(e){if(token===version&&(!auto||field('Auto').checked)){
       if(endSession())return;
-      if(active()){chain=null;delete book.order.pendingStop;}
+      if(active()){if(!received)notePairLimit(e);chain=null;delete book.order.pendingStop;}
       if(auto&&!received){chain=draft=null;refresh.mark();window.spreadVisual?.(field);riskView(field,null);}
       render();
       if(active()){

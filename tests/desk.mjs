@@ -30,7 +30,7 @@ for(const side of ['P','C']) test(side+' ticket pairs exact wing, previews and m
     localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},
     setInterval:(fn,ms)=>{assert.equal(ms,10000);poll=fn;return 1;},
     clearInterval:()=>{poll=null;},setTimeout(fn,ms){if(ms===15000)expire=fn;},clearTimeout(){}};
-  runInNewContext(['book.js','dashboard.js','market.js','paper.js'].map(name=>name==='paper.js'?read(name).split('(() => {')[0]:read(name)).concat(readFileSync('tests/fixtures/legacy-desk.js','utf8'),readFileSync('tests/fixtures/legacy-tabs.js','utf8')).join('\n'),ctx);
+  runInNewContext(['book.js','dashboard.js','costs.js','market.js','paper.js'].map(name=>name==='paper.js'?read(name).split('(() => {')[0]:read(name)).concat(readFileSync('tests/fixtures/legacy-desk.js','utf8'),readFileSync('tests/fixtures/legacy-tabs.js','utf8')).join('\n'),ctx);
   assert.equal(requests,0);
   fields.practiceTab.onclick();
   assert.equal(fields.market.hidden,true);

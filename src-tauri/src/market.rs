@@ -105,6 +105,27 @@ fn parse(data: &Value, date: NaiveDate, now: i64) -> Result<Snapshot, String> {
     Ok(Snapshot { date: date.to_string(), received: now, quotes, spot, gex: crate::MANAGED.then_some(gex) })
 }
 
+// Only normalized labels and numeric delays may cross IPC. An older managed
+// adapter may return 429 for both upstream refusals and local cooldowns.
+fn limit_message(headers: &reqwest::header::HeaderMap, managed: bool) -> String {
+    let source = if managed {
+        match headers.get("x-quote-limit-source").and_then(|v| v.to_str().ok()) {
+            Some("cooldown") => "Local cooldown",
+            Some("upstream") => "Schwab",
+            _ => "Quote provider",
+        }
+    } else {
+        "Schwab"
+    };
+    let retry = headers.get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(60);
+    format!("Rate limited. {source}. Retry in {retry} seconds.")
+}
+
 #[tauri::command]
 pub async fn schwab_snapshot() -> Result<Snapshot, String> {
     snapshot(if crate::MANAGED { 24 } else { 12 }, true).await
@@ -137,7 +158,7 @@ async fn snapshot(timeout: u64, remember_for_trading: bool) -> Result<Snapshot, 
         409 if crate::MANAGED => return Err("Quote provider version mismatch.".into()),
         503 if crate::MANAGED => return Err("Quote provider temporarily unavailable. Retry in 30 seconds.".into()),
         502 if crate::MANAGED => return Err("Market feed disconnected or timed out.".into()),
-        429 => return Err("Rate limited. Wait before refreshing.".into()),
+        429 => return Err(limit_message(response.headers(), crate::MANAGED)),
         _ => return Err("Market data unavailable.".into()),
     }
     let mut bytes = Vec::new();
@@ -245,6 +266,24 @@ mod benchmark_tests {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn limit_metadata_is_numeric_and_source_is_trusted_only_for_managed_requests() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        assert_eq!(limit_message(&headers, true), "Rate limited. Quote provider. Retry in 60 seconds.");
+        headers.insert("retry-after", "17".parse().unwrap());
+        headers.insert("x-quote-limit-source", "cooldown".parse().unwrap());
+        assert_eq!(limit_message(&headers, true), "Rate limited. Local cooldown. Retry in 17 seconds.");
+        assert_eq!(limit_message(&headers, false), "Rate limited. Schwab. Retry in 17 seconds.");
+        headers.insert("x-quote-limit-source", "upstream".parse().unwrap());
+        headers.insert("retry-after", "123".parse().unwrap());
+        assert_eq!(limit_message(&headers, true), "Rate limited. Schwab. Retry in 123 seconds.");
+        headers.insert("x-quote-limit-source", "secret".parse().unwrap());
+        for invalid in ["0", "-1", "1.5", "4294967296", "secret"] {
+            headers.insert("retry-after", invalid.parse().unwrap());
+            assert_eq!(limit_message(&headers, true), "Rate limited. Quote provider. Retry in 60 seconds.");
+        }
+    }
 
     #[test]
     fn filters_series_and_rejects_ambiguity() {

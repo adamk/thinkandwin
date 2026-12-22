@@ -126,7 +126,7 @@
     }
     const v=version;
     try{
-      const data=await invoke('schwab_snapshot');
+      const data=await requestEntryChain();
       if(v!==version||(auto&&!field('Auto').checked))return;
       chain=data;
       const stamp='Snapshot '+new Date(data.received).toLocaleTimeString();

@@ -68,3 +68,78 @@ for(const [reason,seconds] of [['Rate limited. Wait before refreshing.',60],['Qu
     assert.equal(fields.Age.textContent,'Manual refresh');
   });
 }
+
+function throttleHarness(){
+  let now=100000;
+  const requests=[],timers=new Map();
+  const ctx={Date:{now:()=>now},setTimeout(fn,ms){timers.set(fn,ms);return fn;},
+    clearTimeout(fn){timers.delete(fn);},window:{__TAURI__:{core:{invoke(cmd){
+      assert.equal(cmd,'schwab_snapshot');
+      return new Promise((resolve,reject)=>requests.push({resolve,reject}));
+    }}}}};
+  runInNewContext(read('costs'),ctx);
+  return {ctx,requests,timers,advance:ms=>{now+=ms;}};
+}
+
+test('discretionary chain callers share only an outstanding request',async()=>{
+  const {ctx,requests}=throttleHarness();
+  const first=ctx.requestEntryChain(),second=ctx.requestEntryChain();
+  assert.equal(requests.length,1);
+  requests[0].resolve({received:10});
+  for(const pending of [first,second])assert.equal((await pending).received,10);
+  const next=ctx.requestEntryChain();
+  assert.equal(requests.length,2);
+  ctx.clearEntryFlight();
+  const current=ctx.requestEntryChain();
+  assert.equal(requests.length,3);
+  requests[1].resolve({received:20});
+  await assert.rejects(next,/discarded/);
+  assert.equal(current,ctx.requestEntryChain());
+  requests[2].resolve({received:30});
+  assert.equal((await current).received,30);
+});
+
+for(const [source,seconds,wait] of [['Schwab',5,60],['Schwab',98,98],['Local cooldown',7,7],['Quote provider',9,60]]){
+  test('chain rejection from '+source+' with '+seconds+'s survives a tab change and recovers',async()=>{
+    const {ctx,requests,advance,timers}=throttleHarness();
+    const fields={Age:{dataset:{}},Auto:{checked:true},Cadence:{}};
+    const ticket=ctx.entryRefresh(k=>fields[k],()=>true,()=>ctx.requestEntryChain());
+    const request=ctx.requestEntryChain();
+    ctx.clearEntryFlight();
+    const msg='Rate limited. '+source+'. Retry in '+seconds+' seconds.';
+    requests[0].reject(msg);
+    await assert.rejects(request,/Rate limited/);
+    assert.equal(ctx.entryWait(),wait*1000);
+    advance(1000);
+    ticket.pause(msg);
+    await ticket.run();
+    await assert.rejects(ctx.requestEntryChain(),/cooldown/);
+    assert.equal(ctx.entryWait(),(wait-1)*1000);
+    assert.equal(requests.length,1);
+    advance((wait-1)*1000);
+    const success=ticket.run();
+    requests[1].resolve({});
+    await success;
+    assert.equal(fields.Cadence.textContent,'10s');
+    assert.ok([...timers.values()].includes(10000));
+    advance(300000);
+    ticket.schedule();
+    assert.equal(fields.Cadence.textContent,'5s');
+    assert.ok([...timers.values()].includes(5000));
+  });
+}
+
+test('pair warnings can pause browsing without extending the clock on each poll',()=>{
+  const {ctx,advance}=throttleHarness();
+  ctx.notePairLimit('Rate limited. Quote provider. Retry in 60 seconds.');
+  assert.equal(ctx.entryWait(),0);
+  ctx.notePairLimit('Rate limited. Schwab. Retry in 90 seconds.');
+  advance(12000);
+  ctx.notePairLimit('Rate limited. Local cooldown. Retry in 78 seconds.');
+  assert.equal(ctx.entryWait(),78000);
+  assert.match(ctx.quoteFailure('Rate limited. Local cooldown. Retry in 78 seconds.'),/Local quote cooldown.*78s/);
+  for(const bad of ['secret','Rate limited. secret. Retry in 10 seconds.','Rate limited. Schwab. Retry in 4294967296 seconds.']){
+    assert.equal(ctx.quoteLimit(bad),null);
+    assert.doesNotMatch(ctx.quoteFailure(bad),/secret|4294967296/);
+  }
+});

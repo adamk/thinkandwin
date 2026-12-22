@@ -58,7 +58,7 @@ The app stores the disclosure text, version and timestamp in local secure storag
 
 ## Optional Foxchase GEX panel
 
-The [free self-hosted foxchase-gex dashboard](https://github.com/adamk/foxchase-gex) can supply SPX and NDX context on both tabs. The panel is off by default. It does not provide spread quotes or change strike selection, risk checks, fills, or exits.
+The [free self-hosted foxchase-gex dashboard](https://github.com/adamk/foxchase-gex) can supply SPX and NDX context in Paper. The panel is off by default. The fixed local HTTP endpoint does not authenticate which process answered, so the app labels its values unverified and hides them in Live. The panel does not provide spread quotes or change strike selection, risk checks, fills, or exits.
 
 ![Optional local panel with synthetic SPX and NDX spot, net GEX and positive and negative strikes](docs/local-gex.png)
 
@@ -70,7 +70,7 @@ The [free self-hosted foxchase-gex dashboard](https://github.com/adamk/foxchase-
 
 While expanded and visible, the panel requests `/api/gex/SPX` and `/api/gex/NDX` sequentially, then waits 30 seconds. **Refresh GEX** requests another check. The dashboard may fetch new option chains or return cached calculations. Only a random session ID and the requested index are supplied by the app. No account information, credentials or trades are shared.
 
-**Top +GEX** and **Top −GEX** show the strikes with the largest positive and most negative exposure. Net GEX uses the dashboard’s scaled units. Computation time is Eastern and does not verify provider quote age. Calculations expire after 90 seconds or at the Eastern date change. If a row is unavailable, check that index in the local dashboard. Paper and Live can continue independently.
+**Top +GEX** and **Top −GEX** show the strikes with the largest positive and most negative exposure in Paper. Net GEX uses the dashboard’s scaled units. Computation time is Eastern and does not verify provider quote age. Calculations expire after 90 seconds or at the Eastern date change. If a row is unavailable, check that index in the local dashboard. Live remains usable while the unverified local values are hidden.
 
 ## Checking for updates
 

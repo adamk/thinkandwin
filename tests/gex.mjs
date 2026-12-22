@@ -22,11 +22,14 @@ function harness(){
     toggle(value){el('gexEnable').checked=value;el('gexEnable').onchange();},
     text:()=>el('gexRows').children.flatMap(row=>row.children.map(x=>x.textContent)).join(' ')};
 }
-test('GEX is opt-in, expires and pauses without trading calls',async()=>{
+test('GEX is opt-in, labeled, hidden in Live, expires and pauses without trading calls',async()=>{
   const h=harness();h.open();assert.deepEqual(h.calls,[]);
   h.toggle(true);await settle();
   assert.deepEqual(h.calls,['SPX','NDX']);
-  assert.match(h.text(),/SPX 7,181 -12.25 7,200 —/);
+  assert.match(h.text(),/SPX · Unverified local 7,181 -12.25 7,200 —/);
+  h.el('portfolio').hidden=false;h.window.renderGex();
+  assert.match(h.text(),/Unverified local data hidden in Live/);assert.doesNotMatch(h.text(),/7,181|-12\.25|7,200/);
+  h.el('portfolio').hidden=true;h.window.renderGex();assert.match(h.text(),/7,181/);
   assert.ok([...h.timers.values()].includes(30000));
   h.advance(90000);h.window.renderGex();assert.doesNotMatch(h.text(),/7,181/);assert.match(h.text(),/Stale/);
   h.el('gexPanel').open=false;h.el('gexPanel').ontoggle();
@@ -40,10 +43,15 @@ test('failed rows are isolated, demo numbers never shown on Live',async()=>{
     return {spot:6000,net:32,positive:null,negative:5980,synthetic:true,time:Date.UTC(2026,11,17,18)};
   });
   h.open();h.toggle(true);await settle();
-  assert.match(h.text(),/Demo 6,000/);assert.match(h.text(),/Unavailable/);assert.doesNotMatch(h.text(),/private/);
+  assert.match(h.text(),/Demo · Unverified local 6,000/);assert.match(h.text(),/Unavailable/);assert.doesNotMatch(h.text(),/private/);
   h.el('portfolio').hidden=false;h.window.renderGex();
-  assert.match(h.text(),/Demo hidden/);assert.doesNotMatch(h.text(),/6,000/);
+  assert.match(h.text(),/Unverified local data hidden in Live/);assert.doesNotMatch(h.text(),/6,000|\+32|5,980/);
   h.document.hidden=true;h.document.change();assert.equal(h.timers.size,0);
+});
+test('GEX disclosure identifies the unauthenticated local boundary',()=>{
+  const html=readFileSync('ui/index.html','utf8');
+  assert.match(html,/fixed local endpoint is not authenticated; values are unverified and hidden in Live/);
+  assert.match(html,/Display only in Paper; hidden in Live/);
 });
 test('disable discards late replies and skips the second request',async()=>{
   const h=harness();let finish;

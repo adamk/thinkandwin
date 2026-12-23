@@ -97,7 +97,8 @@ const condorView=(()=>{
     return o.qty+' × SPXW '+name(o)+' · '+legs(o).join(' / ')+
       '\nLimit '+entry(o)+' '+pts(o.limit)+' · Total '+entry(o)+' '+dollars(o.limit*o.qty)+' · Natural '+pts(p.entry)+' · Mid '+pts(p.mid)+
       ' · Closing '+exit(o)+' '+pts(p.exit)+(o.em?' · '+o.atm+' ATM straddle '+o.em.toFixed(2):'')+
-      (gap>condor.strictGap?'\nPaper only · Quote gap '+gap+' ms exceeds the Live limit of '+condor.strictGap+' ms.':'')+
+      (gap>condor.strictGap?'\nPaper only · Quote gap '+gap+' ms exceeds the Live limit of '+condor.strictGap+' ms.':
+        p.ageAtCheck>=condor.strictAge?'\nPaper only · Oldest quote '+p.ageAtCheck+' ms at review. Live requires under '+condor.strictAge+' ms.':'')+
       (o.plan?'\n'+rules(o):'');
   }
   function history(o){

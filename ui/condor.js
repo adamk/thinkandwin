@@ -19,8 +19,9 @@ const condor = (() => {
     if(!valid(o))throw Error('Choose four increasing SPXW strikes with a common trading date.');
     return o;
   }
-  const strictGap=1500, paperICGap=3000;
-  function fresh(rows,now,maxGap=strictGap){
+  const strictGap=1500, strictAge=5000;
+  const paperAge=kind=>kind==='IC'?8000:strictAge;
+  function fresh(rows,now,maxGap=strictGap,maxAge=strictAge){
     const times=rows.map(q=>q.time);
     const leg=i=>rows[i].strike+rows[i].side;
     const invalid=times.findIndex(t=>!Number.isSafeInteger(t));
@@ -28,7 +29,7 @@ const condor = (() => {
     const oldest=Math.min(...times),newest=Math.max(...times);
     if(newest>now)throw Error(leg(times.indexOf(newest))+' quote is ahead of the local clock.');
     const first=leg(times.indexOf(oldest));
-    if(now-oldest>=5000)throw Error(first+' quote is '+(now-oldest)+' ms old. Need under 5000 ms.');
+    if(now-oldest>=maxAge)throw Error(first+' quote is '+(now-oldest)+' ms old. Need under '+maxAge+' ms.');
     if(newest-oldest>maxGap)throw Error(first+' trails '+leg(times.indexOf(newest))+' by '+(newest-oldest)+' ms. Maximum gap is '+maxGap+' ms.');
     for(const q of rows){
       if(![q.bid,q.ask].every(x=>Number.isFinite(x)&&x>0&&x<=99999&&Math.abs(x*100-Math.round(x*100))<1e-6)||
@@ -79,17 +80,17 @@ const condor = (() => {
   // Only the Paper desk can opt into the wider IC gap. Never infer the
   // policy from the visible tab, shared snapshot, or a saved ticket flag.
   function quote(o,chain,now){
-    return pricePackage(o,chain,now,strictGap);
+    return pricePackage(o,chain,now,strictGap,strictAge);
   }
   function paperQuote(o,chain,now){
-    return pricePackage(o,chain,now,o.kind==='IC'?paperICGap:strictGap);
+    return pricePackage(o,chain,now,o.kind==='IC'?5000:strictGap,paperAge(o.kind));
   }
-  function pricePackage(o,chain,now,maxGap){
+  function pricePackage(o,chain,now,maxGap,maxAge){
     const clock=exchangeClock(now);
     if(!valid(o)||chain?.date!==o.date||clock.day!==day(o.date)||clock.minute<570||clock.minute>=spxwClose(clock.day)||
-       !inRange(chain.received,now-4999,now))throw Error('Use fresh same-day SPXW quotes during the regular session.');
+       !inRange(chain.received,now-maxAge+1,now))throw Error('Use fresh same-day SPXW quotes during the regular session.');
     const rows=o.strikes.map((k,i)=>find(chain,k,i));
-    const times=fresh(rows,now,maxGap);
+    const times=fresh(rows,now,maxGap,maxAge);
     const px=(i,key)=>Math.round(rows[i][key]*100)*100;
     const side=(a,b)=>({bid:px(a,'bid')-px(b,'ask'),ask:px(a,'ask')-px(b,'bid')});
     const put=side(1,0),call=side(2,3);
@@ -99,7 +100,7 @@ const condor = (() => {
       const sizes=rows.map((q,i)=>q[buys(o,i)===opening?'askSize':'bidSize']).filter(v=>v!=null);
       return sizes.length?Math.min(...sizes):null;
     };
-    return {times,rows,put,call,mid:(bid+ask)/2,entry:sign(o)>0?bid:ask,exit:sign(o)>0?ask:bid,
+    return {times,rows,put,call,ageAtCheck:now-Math.min(...times),mid:(bid+ask)/2,entry:sign(o)>0?bid:ask,exit:sign(o)>0?ask:bid,
       entrySize:size(true),closeSize:size(false),shortTime:Math.min(...times),longTime:Math.max(...times)};
   }
   function limit(o,v){
@@ -203,5 +204,5 @@ const condor = (() => {
       if(!inRange(o.closeTo,o.closed+1,o.filled))throw Error('Invalid closing quantity.');
     }
   }
-  return {sign,buys,valid,select,quote,paperQuote,strictGap,limit,natural,plan,fees,risk,close,tick,payoff,settle,restore};
+  return {sign,buys,valid,select,quote,paperQuote,paperAge,strictGap,strictAge,limit,natural,plan,fees,risk,close,tick,payoff,settle,restore};
 })();

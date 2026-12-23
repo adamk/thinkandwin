@@ -22,7 +22,9 @@
   function paperState(){
     try{
       const raw=localStorage.getItem('thinkandwin.shadow.v1');
-      const o=raw===null?null:JSON.parse(raw).order;
+      const saved=raw===null?null:JSON.parse(raw);
+      if(saved?.others?.length)return 'multiple';
+      const o=raw===null?null:saved.order;
       if(['Working','Closing'].includes(o?.phase))return 'working';
       if(window.paperJournalMatches?.(raw)===false)return 'unavailable';
       if(o===null||(['Closed','Canceled'].includes(o.phase)&&Number.isSafeInteger(o.filled)&&o.closed===o.filled))return 'idle';
@@ -42,6 +44,7 @@
       return;
     }
     const state=paperState();
+    if(state==='multiple'){status.textContent='Archive remaining Paper positions before restarting.';return;}
     if(state==='working'||state==='unavailable'){
       status.textContent=state==='working'?'Finish or cancel the working Paper order before restarting.':'Cannot verify the saved Paper position. Check the Paper journal before restarting.';
       return;

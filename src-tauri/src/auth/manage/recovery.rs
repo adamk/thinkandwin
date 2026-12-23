@@ -253,6 +253,7 @@ fn pending(o: &Order) {
     s.busy = o.fill.is_some();
     s.attempted = s.busy;
     s.waiting = !s.busy && o.exits.is_some();
+    s.claim=s.waiting.then(||uuid::Uuid::new_v4().to_string());
     s.message = "Reconciling latest order. No new submissions.".into();
 }
 pub(super) fn running() -> bool {
@@ -399,6 +400,7 @@ fn resume(mut p: Plan) -> Result<(), String> {
     p.key = uuid::Uuid::new_v4().to_string();
     write(Journal::Armed(p.clone()))?;
     let mut s = state().lock().unwrap();
+    s.claim=None;
     s.waiting = false;
     s.busy = false;
     s.attempted = false;
@@ -634,6 +636,7 @@ async fn reconcile() -> Result<bool, String> {
 fn finish(text: String) {
     let mut s = state().lock().unwrap();
     s.message = text;
+    s.claim=None;
     s.waiting = false;
     s.busy = false;
     s.attempted = false;
@@ -862,7 +865,7 @@ pub(in crate::auth) fn entry_slot(a:&V,base:&str,prior:Option<&V>)->Result<usize
                 if p.base!=base || !eligible(a,&p.fill) || SLOT.sync_scope(i,slot_status)["key"]!=p.key {
                     return Err(CHANGED.into())
                 }
-                if prior==Some(&p.fill){return Err("This position has armed exits. Adding requires a new authorization for the combined size. Review the existing plan first.".into())}
+                if prior==Some(&p.fill){return Err("Scale-in blocked while this position has armed exits. Existing exits remain active.".into())}
             }
             Some(Journal::Order(_))=>return Err(PENDING.into())
         }

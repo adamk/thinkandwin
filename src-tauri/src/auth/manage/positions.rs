@@ -84,13 +84,13 @@ pub(super) fn disjoint(a:&V, payload:&V)->bool {
             s.as_str().is_some_and(|v|!ids.contains(&v))))))
 }
 
-pub(super) fn terminal(o:&V)->bool {
+pub(in crate::auth) fn terminal(o:&V)->bool {
     matches!(o["status"].as_str(),Some("FILLED"|"CANCELED"|"REPLACED"|"REJECTED"|"EXPIRED"))
 }
 
 // Compute realized cash separately from the basis of the remaining contracts.
 // Positive P&L never increases the loss allowance. Round exposure up to cents.
-pub(super) fn reserve(f:&V)->Option<(i64,i64)> {
+pub(in crate::auth) fn reserve(f:&V)->Option<(i64,i64)> {
     let n=size(f);
     let total=gross(f).checked_mul(100)?.checked_mul(n)?;
     let basis=total.checked_div(opened(f))?;

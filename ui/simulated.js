@@ -73,7 +73,7 @@ function paperLossBudget(total,pnl){
 function paperEntriesUsed(day,order,date){
   const archived=day?.date===date?day.trades:0;
   if(!Number.isSafeInteger(archived)||archived<0)return null;
-  return archived+(order?.date===date&&order.filled>0?1:0);
+  return archived+(order?.date===date&&order.filled>0?(order.entries??1):0);
 }
 function paperEntryMessage(used,limit){
   return 'Daily entry limit reached · '+used+' of '+limit+' used today. Increase “Paper entries per day” in Risk Settings or wait until the next trading day.';
@@ -95,13 +95,12 @@ function paperEntryGuard(o,day){
     throw Error('Maximum loss exceeds your remaining Paper budget.');
 }
 
-// The only active ticket blocks new entries until archived. Commit its daily
-// effect with the archive, never on quote refresh or on restored partial fills.
+// Archive completed positions once. Active entries remain in the portfolio ledger.
 function paperDay(day,o){
   if(!o.filled)return day;
   if(o.closed!==o.filled)throw Error('Close the remaining spreads first.');
   const prior=day?.date===o.date?day:{date:o.date,trades:0,pnl:0};
-  return {date:o.date,trades:prior.trades+1,pnl:prior.pnl+o.gross-o.paid};
+  return {date:o.date,trades:prior.trades+(o.entries??1),pnl:prior.pnl+o.gross-o.paid};
 }
 
 function paperClose(o,qty,limit,p,now,reason='Manual'){

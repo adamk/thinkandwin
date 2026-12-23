@@ -63,7 +63,7 @@
     count.type='number';count.min='1';count.max=String(quantity);count.step='1';count.value=String(quantity);
     countLabel.append(count);
     form.append(node('summary',four?'Close condor':'Close spread'),node('small','Schwab •••• '+data.suffix+' · '+quantity+' open · DAY '+unit+' limit.'+
-      (four?' All four legs together. A manual submission turns off local exits for the remainder. Verify execution at Schwab.':' Submitting stops all local exits, including for spreads left open.')));
+      (four?' All four legs together. A manual submission turns off local exits for the remainder. Verify execution at Schwab.':' Submitting stops local exits for this position, including its remaining spreads.')));
     if(quantity>1)form.append(countLabel);
     form.append(label,use,summary,prompt,code,send);
     if(!locked)panel.append(form);

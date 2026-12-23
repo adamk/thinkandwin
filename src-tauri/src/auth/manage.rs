@@ -214,6 +214,7 @@ struct Plan {
     key: String,
 }
 struct State {
+    claim:Option<String>,
     health: V,
     waiting: bool,
     plan: Option<Plan>,
@@ -229,6 +230,7 @@ tokio::task_local! { pub(super) static SLOT: usize; }
 fn slot()->usize { SLOT.with(|i|*i) }
 fn state()->&'static Mutex<State>{ &STATES[slot()] }
 static STATES: [Mutex<State>; SLOTS] = [const { Mutex::new(State {
+    claim:None,
     health: V::Null,
     waiting: false,
     plan: None,
@@ -701,14 +703,15 @@ pub fn monitor_status() -> V {
 fn slot_status()->V {
     let s = state().lock().unwrap();
     let health = s.plan.as_ref().filter(|p| s.health["key"] == p.key).map(|_| &s.health);
-    json!({"slot":slot(),"health":health,"tracking":recovery::running(),"rules":s.plan.as_ref().map(|p|json!({"package":p.package.as_ref().map(|a|&a.levels),"day":p.fill["day"],"id":p.fill["id"],"take":p.take,"multiple":p.multiple,"cap":p.cap,"schedule":p.schedule})),"key":s.plan.as_ref().map(|p|&p.key),"attempted":s.attempted,"armed":s.waiting||s.plan.is_some(),"waiting":s.waiting,"busy":s.busy,"message":s.message})
+    json!({"slot":slot(),"claim":s.claim,"health":health,"tracking":recovery::running(),"rules":s.plan.as_ref().map(|p|json!({"package":p.package.as_ref().map(|a|&a.levels),"day":p.fill["day"],"id":p.fill["id"],"take":p.take,"multiple":p.multiple,"cap":p.cap,"schedule":p.schedule})),"key":s.plan.as_ref().map(|p|&p.key),"attempted":s.attempted,"armed":s.waiting||s.plan.is_some(),"waiting":s.waiting,"busy":s.busy,"message":s.message})
 }
 #[tauri::command]
-pub async fn disarm_live(index:usize, key:Option<String>) -> Result<(), String> {
+pub async fn disarm_live(index:usize, key:Option<String>, claim:Option<String>) -> Result<(), String> {
     let _guard = ACCOUNT_SESSION.lock().await;
     if index>=SLOTS{return Err(CHANGED.into())}
     SLOT.sync_scope(index,||{
-        if slot_status()["key"]!=json!(key) {return Err(CHANGED.into())}
+        let status=slot_status();
+        if status["key"]!=json!(key) || status["claim"]!=json!(claim) || (key.is_none()&&claim.is_none()) {return Err(CHANGED.into())}
         disarm_one()
     })
 }
@@ -728,6 +731,7 @@ fn disarm_one() -> Result<(), String> {
     }
     recovery::disarm()?;
     s.plan = None;
+    s.claim=None;
     s.waiting = false;
     s.message = "Disarmed. No pending order was canceled.".into();
     Ok(())
@@ -1117,6 +1121,7 @@ mod close_tests {
             key: "current".into(),
         };
         let mut s = State {
+            claim:None,
             health: V::Null,
             waiting: false,
             busy: false,

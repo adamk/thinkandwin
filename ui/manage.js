@@ -23,7 +23,37 @@ function monitorHealth(status,now){
   const receipt=el('liveReceipt'), bar=el('exitBar'), state=el('exitState'), stop=el('disarmLive');
   const pts=n=>(n/100).toFixed(2);
   const node=(tag,text='')=>{const n=document.createElement(tag);n.textContent=text;return n;};
-  let snapshot,monitor={};
+  let snapshot,monitor={},all={},selected;
+  function selectedStatus(data){
+    if(!all.slots)return all;
+    const f=data?.management?.fill;
+    const pending=data?.management?.pending?.find(p=>p.id===data.management.tracked);
+    return all.slots.find(s=>s.slot===pending?.slot||(f&&s.rules?.id===f.id))??{};
+  }
+  async function disarm(s){
+    try{await call('disarm_live',{index:s.slot,key:s.key??null,claim:s.claim??null});}
+    catch{receipt.textContent='Disarm unconfirmed. Check Schwab.';}
+    await sync();
+  }
+  function healthBar(status){
+    if(!status.slots)return monitorHealth(status,Date.now());
+    state.replaceChildren();
+    let warning=false,shown=false;
+    for(const s of status.slots){
+      const h=monitorHealth(s,Date.now());
+      if(!h.text&&!s.armed)continue;
+      warning||=h.warning;shown=true;
+      const title=s.rules?'#'+s.rules.id:'Monitor '+(s.slot+1);
+      const row=node('div',title+' · '+h.text+' ');
+      if(s.armed){
+        const button=node('button',s.waiting?'Remove pending exits · Keep order':'Disarm #'+s.rules.id);
+        button.onclick=()=>{button.disabled=true;disarm(s);};
+        row.append(button);
+      }
+      state.append(row);
+    }
+    return {warning,text:shown};
+  }
   let poll,busy=false,epoch=0,active=false;
   async function sync(){
     const request=++epoch;
@@ -36,17 +66,22 @@ function monitorHealth(status,now){
     try{
       const status=await call('monitor_status');
       if(request!==epoch){clearTimeout(slow);return;}
-      const reload=(status.tracking&&status.message?.includes('of ')&&monitor.message!==status.message)||(monitor.tracking&&!status.tracking)||(monitor.waiting&&!status.waiting)||(monitor.busy&&!status.busy)||(!monitor.attempted&&status.attempted);
-      const changed=monitor.key!==status.key;
-      monitor=status;
+      const reload=status.slots?status.slots.some((s,i)=>{
+        const prev=all.slots?.[i];
+        return prev&&(s.tracking!==prev.tracking||s.busy!==prev.busy||s.waiting!==prev.waiting||
+          (s.tracking&&s.message?.includes('of ')&&prev.message!==s.message));
+      }):(status.tracking&&status.message?.includes('of ')&&monitor.message!==status.message)||(monitor.tracking&&!status.tracking)||(monitor.waiting&&!status.waiting)||(monitor.busy&&!status.busy)||(!monitor.attempted&&status.attempted);
+      const before=monitor;
+      all=status;monitor=selectedStatus(snapshot);
+      const changed=before.key!==monitor.key;
       active=status.armed||status.busy||status.tracking;
-      const health=monitorHealth(status,Date.now());
+      const health=healthBar(status);
       bar.hidden=!health.text;
       bar.className=health.warning?'monitorAlarm':'';
-      state.textContent=health.text;
-      stop.hidden=!status.armed;
+      if(!status.slots)state.textContent=health.text;
+      stop.hidden=!!status.slots||!status.armed;
       stop.textContent=status.waiting?'Remove automatic exits · Keep order':'Disarm exits';
-      el('exitPanel').hidden=!!(status.waiting||status.busy||status.attempted);
+      el('exitPanel').hidden=!!(monitor.waiting||monitor.busy||monitor.attempted);
       if(reload&&!el('portfolio').hidden)window.loadPortfolio();
       else if(changed&&snapshot)window.manageOrders(snapshot);
     }catch{
@@ -122,7 +157,7 @@ function monitorHealth(status,now){
         const levels=condorView.livePlan(k=>controls[k],kind,day,fill.width,basis);
         summary.textContent=condorView.liveSummary(kind,day,levels)+'\n'+fill.legs.map((id,i)=>
           (condor.buys(fill,i)?'Sell':'Buy')+' to close '+quantity+' '+id).join('\n')+
-          '\nChanges apply only after confirmation. A manual close stops all local exits.';
+          '\nChanges apply only after confirmation. A manual close stops local exits for this position.';
         return {fill,suffix,key,exits:levels};
       }catch(e){summary.textContent=e.message;return null;}
     }
@@ -133,7 +168,32 @@ function monitorHealth(status,now){
   }
   window.manageOrders=data=>{
     const cancels=el('cancelPanel'),exits=el('exitPanel');
+    const panel=el('livePositions');
+    panel.replaceChildren();panel.hidden=true;
+    const fs=data?.management?.fills;
+    if(fs?.length){
+      const fill=fs.find(f=>f.id===selected)??fs[0];
+      selected=fill.id;
+      const ids=fill.legs??[fill.short,fill.long];
+      const tracked=data.management.pending?.find(p=>p.symbols?.some(id=>ids.includes(id)))?.id;
+      data={...data,management:{...data.management,fill,tracked}};
+      panel.hidden=false;
+      const total=data.positions.every(p=>Number.isFinite(p.pnl))?
+        dollars(Math.round(100*data.positions.reduce((s,p)=>s+p.pnl,0))):'—';
+      panel.append(node('p',fs.length+' open · Schwab open P&L '+total+' · Select a position to manage its exits.'));
+      for(const f of fs){
+        const legs=f.legs??[f.short,f.long];
+        const button=node('button','#'+f.id+' · '+(f.kind??(f.short[12]==='P'?'Bull put':'Bear call'))+' '+
+          legs.map(v=>Number(v.slice(13))/1000).join('/')+' × '+(f.quantity??1)+(f.entries?' · '+f.entries+' entries':''));
+        button.disabled=f===fill;
+        button.onclick=()=>{selected=f.id;window.manageOrders(data);};
+        panel.append(button);
+      }
+      panel.append(node('p','Enter different legs for a separate position. To add, review the identical strategy with the additional quantity. Live adds require manual exits. Review and rearm after fills.'));
+    }
     snapshot=data;
+    monitor=selectedStatus(data);
+    exits.hidden=!!(monitor.waiting||monitor.busy||monitor.attempted);
     window.renderPosition?.(data,monitor);
     window.riskActions?.(data,monitor);
     cancels.replaceChildren();exits.replaceChildren();
@@ -147,7 +207,7 @@ function monitorHealth(status,now){
         ' · Remaining '+(order.remaining??'—')+'. A fill can occur before cancellation.'));
       authorize(box,'CANCEL '+order.id,'Request cancellation','cancel_live',()=>({order,suffix}));
       cancels.append(box);
-      if(data.management.tracked===order.id&&order.editable&&order.status==='WORKING'&&data.complete){
+      if((data.management.tracked===order.id||data.management.pending?.some(p=>p.id===order.id))&&order.editable&&order.status==='WORKING'&&data.complete){
         const edit=node('details'),label=node('label',order.kind==='NET_CREDIT'?'New minimum credit (pts)':'New maximum debit (pts)');
         const amount=node('input'),prompt=node('label'),code=node('input'),send=node('button','Replace real order');
         amount.type='number';amount.min='0.05';amount.step='0.05';

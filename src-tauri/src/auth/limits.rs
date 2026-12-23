@@ -321,6 +321,18 @@ mod tests {
         assert!(summarize(&[x], "261216").is_none());
     }
     #[test]
+    fn open_exposure_consumes_budget_even_after_a_profit(){
+        let s=Settings{loss:100000,trades:3,paused:false};
+        let mut a=json!({"complete":true,"daily":{"flat":false,"reconciled":true,"reserved":60000,
+            "day":"261216","trades":1,"pnl":5000}});
+        assert!(check(&s,&a,40000,"261216").is_ok());
+        assert!(check(&s,&a,40001,"261216").is_err());
+        a["daily"]["pnl"]=json!(-20000);
+        assert!(check(&s,&a,20001,"261216").is_err());
+        a["daily"]["reconciled"]=json!(false);
+        assert!(check(&s,&a,1,"261216").is_err());
+    }
+    #[test]
     fn gross_profit_does_not_expand_budget() {
         let s = Settings {
             loss: 10000,

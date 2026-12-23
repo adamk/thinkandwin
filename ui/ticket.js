@@ -7,7 +7,7 @@
   let suffix,chain,version=0,timer,approved,sending=false;
   let locked=false;
   const four=()=>['IC','RIC'].includes(field('Side').value);
-  const phrase=()=>approved?.kind?'SEND '+approved.kind+(approved.exits?' AUTO ':' ')+suffix:'SEND '+suffix;
+  const phrase=()=>(approved?.scale?'ADD ':'')+(approved?.kind?'SEND '+approved.kind+(approved.exits?' AUTO ':' ')+suffix:'SEND '+suffix);
   function packagePreview(){
     if(!chain)throw Error('Fetch same-day SPXW quotes.');
     const qty=count(),fee=contractCost(field('Fee').value);
@@ -239,7 +239,8 @@
         '\nAutomatic exits after confirmed entry · '+condorView.liveSummary(args.kind,args.legs[0].slice(6,12),args.exits)+
         '\nOne DAY limit for all remaining packages. Priority is stop, '+(args.exits.sideStop?'side stop, ':'')+'target, then timer. Stop and target use their stated limits. Other triggers use the fresh closing '+(args.kind==='RIC'?'credit rounded down':'debit rounded up')+' to a nickel within the wing width. Keep the app awake. Limits may remain unfilled.':
         args.exits?'\nLocal after fill · Capture '+args.exits.take+'% · Stop '+args.exits.multiple/10+'× actual credit (rounded up to nickel) + '+(args.exits.buffer/100).toFixed(2)+' pts to the limit. '+(args.exits.take===100?scheduleText(args.exits.schedule)+' · No profit target. Stop remains active and has priority.':'Target uses nearest valid 0.05 based on fill. At limit '+(captureDebit(args.limit*100,1,args.exits.take)/10000).toFixed(2)+' pts ('+(100-captureDebit(args.limit*100,1,args.exits.take)/args.limit).toFixed(1)+'% captured).')+' Requires the app awake and fresh quotes. Limit may not fill.':'\nManual exits';
-      note(summary+'\n'+snapshot+(!args.kind&&costs?'\n'+costs:'')+plan+(args.quantity>1?'\nPartial entry · Cancel the remainder and verify fills before managing the position.':'')+'\nReview expires at '+new Date(r.expires).toLocaleTimeString()+(r.reason?'\nBlocked · '+r.reason:''));
+      const addition=r.scale?'Add to #'+r.scale.id+' · '+r.scale.quantity+' open + '+args.quantity+' new = '+(r.scale.quantity+args.quantity)+' if filled. Manual exits until rearmed for the combined position.\n':'';
+      note(addition+summary+'\n'+snapshot+(!args.kind&&costs?'\n'+costs:'')+plan+(args.quantity>1?'\nPartial entry · Cancel the remainder and verify fills before managing the position.':'')+'\nReview expires at '+new Date(r.expires).toLocaleTimeString()+(r.reason?'\nBlocked · '+r.reason:''));
       if(r.reason){field('Violation').textContent=r.reason;field('Quote').disabled=false;refresh.freeze(false);return;}
       approved=r;
       confirm.hidden=false;

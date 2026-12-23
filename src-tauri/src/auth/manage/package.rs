@@ -312,7 +312,7 @@ mod tests {
             let mut p:Plan=serde_json::from_str(&serde_json::to_string(&plan).unwrap()).unwrap();
             assert!(verify(&p).is_ok());
             assert_eq!(close_payload(&p.fill,150),condor::payload(&f["legs"],rev,false,2,150));
-            let state=State{health:V::Null,waiting:false,plan:Some(p.clone()),message:String::new(),busy:false,attempted:false};
+            let state=State{claim:None,health:V::Null,waiting:false,plan:Some(p.clone()),message:String::new(),busy:false,attempted:false};
             assert!(can_manage(&state,"demo",&f,Some(&p.key)));
             assert!(!can_manage(&state,"demo",&f,None));
             assert!(!can_manage(&state,"demo",&f,Some("obsolete")));

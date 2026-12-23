@@ -17,6 +17,7 @@
     field.value = '';
     field.disabled = el('login').disabled = el('forget').disabled = el('finish').disabled = true;
     window.clearMarket();
+    window.premiumFeed?.reset();
     status.textContent = 'Working…';
     try {
       await window.__TAURI__.core.invoke(command, args);

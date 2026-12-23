@@ -10,27 +10,39 @@
     if(cls)item.className=cls;
     return item;
   };
-  let frame=null,history=[],failure=false,timer;
-  function draw(){
-    const now=Date.now(),d=choice.value;
+  let frame=null,history=[],failure=false,prefix='',timer;
+  const enabled=()=>!document.hidden&&el(el('shadow').hidden?'ltAuto':'shAuto').checked;
+  const feed=window.premiumFeed=premiumRefresh(enabled);
+  function age(){
+    const now=Date.now();
+    if(frame&&(now>=frame.end||now<frame.received)){
+      frame=null;history=[];failure=false;draw();return;
+    }
+    const seconds=frame?Math.floor((now-frame.received)/1000):0;
+    const stale=seconds>=120;
+    panel.toggleAttribute('data-expired',stale);
+    const elapsed=seconds<180?seconds+'s':Math.floor(seconds/60)+'m';
+    el('premiumBrief').textContent=frame?prefix+(stale?'Stale · ':'')+'Updated '+elapsed+' ago':
+      'Waiting for a valid full chain';
+    const paused=entryWait()||now<entrySlowUntil;
+    const refresh=!enabled()?'Meter auto-refresh off.':paused?'Meter refresh paused during quote recovery.':
+      'Uses full chains from the desk or refreshes every 60s.';
+    el('premiumInfo').textContent=(stale?'Stale · Last valid reading for reference only. ':'')+refresh+' '+
+      (!frame?'Fetch quotes to start.':frame.close!==960?'Shortened session · Historical ranks paused.':
+       failure?'Local history unavailable · Current observations only.':
+       'P75 = 75th percentile. Same five-minute ET window over the last 60 regular sessions, with at least 20 matches.');
+  }
+  function tick(){
     clearTimeout(timer);
-    if(frame&&(now>=frame.end||now<frame.received))frame=null;
-    const rows=frame?.rows||{},values=Object.values(rows).filter(Boolean);
-    const first=values.length?Math.min(...values.map(v=>v.first)):0;
-    const fresh=first&&now<first+5000;
-    const stamp=frame?clock.format(frame.received)+' ET':'';
-    if(frame)timer=setTimeout(draw,Math.max(1,(fresh?Math.min(first+5000,frame.end):frame.end)-now));
-    panel.toggleAttribute('data-expired',Boolean(first&&!fresh));
-    const brief=el('premiumBrief');
-    brief.textContent=frame?(fresh?'':first?'Last full chain · ':'No matches · ')+stamp:'Waiting for a current full chain';
-    el('premiumStamp').textContent=' · 20-point wings'+(frame?' · SPX '+frame.spot.toFixed(2):'');
-    const info=el('premiumInfo');
-    info.textContent=!frame?'Uses existing full-chain snapshots only. Targeted quotes do not refresh this panel.':
-      frame.close!==960?'Shortened session · Historical ranks paused.':
-      failure?'Local history unavailable · Current observations only.':
-      'P75 = 75th percentile. Same five-minute ET window over the last 60 regular sessions, with at least 20 matches.';
-    if(frame&&!first)info.textContent='No fresh matching spreads. '+info.textContent;
-    if(first&&!fresh)info.textContent='Full chain expired · Reference only. Four-contract updates refresh the ticket separately. '+info.textContent;
+    age();
+    if(document.hidden)return;
+    feed.tick();
+    // Update only the age label between snapshots, without rebuilding the meters.
+    timer=setTimeout(tick,frame?1000-(Date.now()-frame.received)%1000:1000);
+  }
+  function draw(){
+    const d=choice.value,rows=frame?.rows||{};
+    el('premiumStamp').textContent=' · 20-point wings'+(frame?' · SPX '+frame.spot.toFixed(2)+' · '+clock.format(frame.received)+' ET':'');
     const short=[];
     cards.replaceChildren();
     for(const [side,title] of Object.entries(names)){
@@ -56,7 +68,8 @@
       }
       card.append(label,meter,foot);cards.append(card);
     }
-    if(short.length)brief.textContent=d+'Δ · '+short.join('  /  ')+' · '+brief.textContent;
+    prefix=short.length?d+'Δ · '+short.join('  /  ')+' · ':'';
+    age();
     body.replaceChildren();
     for(const delta of premiumBench.deltas){
       const row=node('tr'),p=rows['P'+delta],c=rows['C'+delta],ic=rows['I'+delta];
@@ -73,10 +86,10 @@
   window.observePremium=async data=>{
     if(!data||data.targeted||frame&&data.received<frame.received)return;
     const next=premiumBench.measure(data,Date.now());
-    frame=next;history=[];failure=false;
-    if(!next){draw();return;}
-    // Current credits are independent of history availability.
-    draw();
+    if(!next||next.end<=Date.now()||!Object.values(next.rows).some(Boolean)){age();return;}
+    if(frame?.day!==next.day||frame.slot!==next.slot)history=[];
+    frame=next;failure=false;
+    draw();tick();
     try{
       const result=await store(next);
       if(next!==frame)return;
@@ -89,6 +102,6 @@
   };
   choice.onchange=draw;
   panel.ontoggle=draw;
-  document.addEventListener('visibilitychange',draw);
-  draw();
+  document.addEventListener('visibilitychange',tick);
+  draw();tick();
 })();

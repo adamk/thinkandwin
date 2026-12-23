@@ -245,14 +245,37 @@ function manualStrikes(field){
      pw>9999||cw>9999)throw invalidCondorStrikes;
   return strikes;
 }
-function requestEntryChain(strikes=null){
+// Only fetch a missing benchmark chain after the desk has a working quote feed.
+// Yield to ticket traffic and the entire rate-limit recovery period.
+function premiumRefresh(enabled){
+  let session='',due=0;
+  function seen(data){
+    if(!data?.date)return;
+    if(session!==data.date){session=data.date;due=Date.now()+1000;}
+    if(!data.targeted)due=Date.now()+60000;
+  }
+  async function tick(){
+    const now=Date.now();
+    if(!session||now<due||!enabled()||entryWait()||now<entrySlowUntil||entryFlights.size)return;
+    const {day,minute}=exchangeClock(now);
+    if(session!=='20'+day.slice(0,2)+'-'+day.slice(2,4)+'-'+day.slice(4)||
+       minute<570||minute>=spxwClose(day))return;
+    due=now+60000;
+    try{await requestEntryChain(null,true);}
+    catch{/* Shared backoff is recorded by requestEntryChain. Keep the last reading. */}
+  }
+  return {seen,tick,reset(){session='';due=0;}};
+}
+function requestEntryChain(strikes=null,benchmark=false){
   if(entryWait())return Promise.reject('Local quote cooldown. Retry in '+Math.ceil(entryWait()/1000)+'s.');
-  const key=strikes?strikes.join(','):'chain';
+  // A slow meter fetch must never become the ticket or monitor's quote source.
+  const key=benchmark?'premium':strikes?strikes.join(','):'chain';
   // A pending full chain can satisfy a narrower request, never the reverse.
   const pending=entryFlights.get(key)||entryFlights.get('chain');
   if(pending)return pending;
   const flight=window.__TAURI__.core.invoke('schwab_snapshot',{strikes}).then(data=>{
     if(entryFlights.get(key)!==flight)throw 'Snapshot discarded after disconnect.';
+    window.premiumFeed?.seen(data);
     // Defer optional analytics until after the ticket receives its snapshot.
     if(!data?.targeted&&window.observePremium)setTimeout(()=>window.observePremium(data),0);
     return data;

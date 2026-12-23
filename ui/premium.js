@@ -58,7 +58,7 @@ const premiumBench = (() => {
     }
     const slot=minute-minute%5;
     return {day,slot,close,rows,received:data.received,spot:data.spot,
-      end:data.received-data.received%300000+300000};
+      end:data.received-data.received%60000+(close-minute)*60000};
   }
   const valid=x=>Number.isInteger(x)&&x>0&&x<width*100;
   function compare(value,prior){

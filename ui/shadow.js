@@ -920,10 +920,11 @@ function portfolioTick(o,p,now){
     if(!prior)return '';
     const title='Add to '+name(prior)+' · '+prior.filled+' open + '+o.qty+' new = '+(o.qty+prior.filled)+' if filled.';
     if(!paperArmed(prior))return title+' Manual exits.\n';
+    field('EstimateNote').textContent='Additional contracts only · Combined exits shown in review.';
     const next=projectAddition(o,prior,o.qty);
     const {target,stop}=o.kind?{}:shadowLevels(next);
     const terms=o.kind?condorView.rules(next):(target==null?scheduleText(next.schedule):'Target ≤ '+pts(target))+
-      ' · Stop ≥ '+pts(stop)+' · Limit '+pts(next.stopCap??stop+(next.buffer??0));
+      ' · Stop ≥ '+pts(stop)+(next.marketStop?' · Market exit':' · Limit '+pts(next.stopCap??stop+(next.buffer??0)));
     return title+' Projected average '+pts(Math.abs(next.gross)/next.filled)+' at limit · '+terms+
       '\nExisting exits follow actual fills. A trigger cancels the unfilled add.\n';
   }

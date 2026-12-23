@@ -161,7 +161,7 @@
   function showPairs(){
     window.strikePicker?.(field,chain,false,strike=>{
       if(sending||approved||!chain||!el('liveTicket').open)return;
-      field('Delta').value='';field('Strike').value=String(strike);locked=false;
+      additionId=null;field('Delta').value='';field('Strike').value=String(strike);locked=false;
       preview();
     });
   }
@@ -198,6 +198,7 @@
       riskView(field,ticketRisk({...window.ticketBudget,...exit,qty,width:pair.width,limit,
         fees:4*contractCost(field('Fee').value),cap:Math.round(Number(field('Cap').value)*100),
         trigger:pct?Math.ceil(limit*Number(field('Stop').value)/5000)*500:0}));
+      if(additionId&&!pct)field('EstimateNote').textContent='Additional spreads only · Existing exit rules carry over.';
       review.disabled=sending||Boolean(pct&&pct!==100&&target<5);
       timer=setTimeout(()=>{invalidate();note('Quotes expired. Fetch again.');},Math.max(0,Math.min(pair.shortTime,pair.longTime)+15000-Date.now()));
     }catch(e){if(chain)field('Violation').textContent=e.message;note(e.message.replace('Paper fills require','Use'));}
@@ -287,7 +288,9 @@
         '\nOne DAY limit for all remaining packages. Priority is stop, '+(args.exits.sideStop?'side stop, ':'')+'target, then timer. Stop and target use their stated limits. Other triggers use the fresh closing '+(args.kind==='RIC'?'credit rounded down':'debit rounded up')+' to a nickel within the wing width. Keep the app awake. Limits may remain unfilled.':
         args.exits?'\nLocal after fill · Capture '+args.exits.take+'% · Stop '+args.exits.multiple/10+'× actual credit (rounded up to nickel) + '+(args.exits.buffer/100).toFixed(2)+' pts to the limit. '+(args.exits.take===100?scheduleText(args.exits.schedule)+' · No profit target. Stop remains active and has priority.':'Target uses nearest valid 0.05 based on fill. At limit '+(captureDebit(args.limit*100,1,args.exits.take)/10000).toFixed(2)+' pts ('+(100-captureDebit(args.limit*100,1,args.exits.take)/args.limit).toFixed(1)+'% captured).')+' Requires the app awake and fresh quotes. Limit may not fill.':'\nManual exits';
       const addition=r.scale?'Add to #'+r.scale.id+' · '+r.scale.quantity+' open + '+args.quantity+' new = '+(r.scale.quantity+args.quantity)+' if filled.\n':'';
-      note(addition+summary+'\n'+snapshot+(!args.kind&&costs?'\n'+costs:'')+plan+(!r.scale?.protection&&args.quantity>1?'\nPartial entry · Cancel the remainder and verify fills before managing the position.':'')+'\nReview expires at '+new Date(r.expires).toLocaleTimeString()+(r.reason?'\nBlocked · '+r.reason:''));
+      if(r.scale?.protection)field('EstimateNote').textContent='Additional contracts only · Combined exits shown in review.';
+      const estimate=r.scale?.protection?field('EstimateNote').textContent:snapshot;
+      note(addition+summary+'\n'+estimate+(!args.kind&&costs?'\n'+costs:'')+plan+(!r.scale?.protection&&args.quantity>1?'\nPartial entry · Cancel the remainder and verify fills before managing the position.':'')+'\nReview expires at '+new Date(r.expires).toLocaleTimeString()+(r.reason?'\nBlocked · '+r.reason:''));
       if(r.reason){field('Violation').textContent=r.reason;field('Quote').disabled=false;refresh.freeze(false);return;}
       approved=r;
       confirm.hidden=false;

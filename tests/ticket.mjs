@@ -131,3 +131,35 @@ test('Live scheduled entry preview authorizes a numeric ceiling, never a market 
   assert.equal(el('ltConfirm').hidden,true);
   assert.equal(el('ltSend').disabled,true);
 });
+
+test('Live auto add shows weighted limits and requires specific authority for cancellation and combined exits',async()=>{
+  const now=Date.parse('2026-12-16T16:00:00Z');
+  const fields={},el=id=>fields[id]??={value:''};
+  const quotes=[6900,6880].map((strike,i)=>({symbol:'SPXW  261216P0'+strike+'000',side:'P',strike,
+    bid:i?.25:1,ask:i?.30:1.05,time:now,delta:-.1}));
+  const scale={id:'42',quantity:2,protection:{quantity:3,gross:270,take:50,multiple:20,
+    target:45,stop:180,buffer:10,cap:190}};
+  const window={__TAURI__:{core:{invoke:async (cmd,args)=>{
+    if(cmd==='schwab_snapshot')return {date:'2026-12-16',received:now,quotes};
+    assert.equal(cmd,'review_vertical');
+    return {...args,scale,price:'0.70',risk:193000,expires:now+15000,nonce:'mock'};
+  }}}};
+  runInNewContext([read('costs'),read('book'),read('paper').split('(() => {')[0],read('ticket')].join('\n'),
+    {el,window,Date:class extends Date{static now(){return now;}},dollars:String,setTimeout(){},clearTimeout(){}});
+  window.resetTicket('1234');el('liveTicket').open=true;
+  window.ticketBudget={power:1000000,daily:1000000,trades:5};
+  for(const [k,v] of Object.entries({Side:'P',Fee:'0.65',Width:'20',Cap:'7000',Delta:'10',Pricing:'Natural'}))el('lt'+k).value=v;
+  await el('ltQuote').onclick();
+  await el('ltReview').onclick();
+  const review=el('ltSummary').textContent;
+  assert.match(review,/3 at projected avg 0.9000 credit/);
+  assert.match(review,/Target ≤ 0.45 · Stop ≥ 1.80 .*Limit 1.90/);
+  assert.match(review,/cancellation of the unfilled add/);
+  assert.doesNotMatch(review+' '+el('ltEstimateNote').textContent,/manual exits/i);
+  const type=value=>{el('ltText').value=value;el('ltText').oninput();return el('ltSend').disabled;};
+  assert.equal(type('SEND 1234'),true);
+  assert.equal(type('ADD SEND 1234'),true);
+  assert.equal(type('ADD AUTO SEND 1234'),false);
+  el('ltQty').value='2';el('ltQty').oninput();
+  assert.equal(el('ltSend').disabled,true);
+});

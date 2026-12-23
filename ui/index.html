@@ -81,7 +81,7 @@
 <label id="shPriceRow"><span id="shPremium">Limit credit (pts)</span><input id="shPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
 
 <div class="icFields" id="shVerticalRules">
-<label>Capture % (0 manual · 100 timed exit or hold with stop)<input id="shTake" type="number" value="60" min="0" max="100" required></label>
+<label>Capture % (0 manual or inherit on add · 100 timed exit or hold with stop)<input id="shTake" type="number" value="60" min="0" max="100" required></label>
 <label id="shScheduleRow" hidden>Scheduled exit<select id="shSchedule">
 <option value="30">3:30 PM ET</option><option value="20" selected>3:40 PM ET</option><option value="15">3:45 PM ET</option><option value="10">3:50 PM ET</option><option value="0">Hold through expiration</option></select></label>
 <label id="shTimeCapRow" hidden>Scheduled max debit (pts, optional)<input type="number" min="0.05" step="0.05" id="shTimeCap" placeholder="Auto" autocomplete="off"><small>Blank uses the fresh short ask minus long bid, rounded up to a nickel and kept below spread width. Stops take priority. Keep the app awake.</small></label>

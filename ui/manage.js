@@ -149,7 +149,11 @@ function monitorHealth(status,now){
     }
     if(fill?.working||data.complete===false||data.management.tracked||data.management.unresolved)return;
     if(!fill){
-      if(data.positions.length)exits.append(node('small','Local exits require one matched same-day SPXW vertical with confirmed leg fills. Manage other positions at Schwab.'));
+      if(data.positions.length)exits.append(node('small','No supported position confirmed. Manage remaining exposure at Schwab.'));
+      return;
+    }
+    if(fill.kind){
+      exits.append(node('small','Condor · Manual close only. Verify all four fills at Schwab. No automatic exits are armed.'));
       return;
     }
     if(monitor.key&&monitor.rules?.id!==fill.id)return;

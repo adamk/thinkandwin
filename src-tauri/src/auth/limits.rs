@@ -87,12 +87,13 @@ pub(super) fn qty(v: &V) -> Option<i64> {
 // Leg quantities describe the submitted order, execution quantities the position.
 pub(super) fn executed(o: &V, working: bool) -> Option<(i64, i64)> {
     let legs = o["orderLegCollection"].as_array()?;
-    if legs.len() != 2 {
+    let expected=if o["complexOrderStrategyType"]==super::condor::STRATEGY {4}else{2};
+    if legs.len() != expected {
         return None;
     }
     let requested = qty(&legs[0]["quantity"])?;
     let filled = qty(&o["filledQuantity"])?;
-    if qty(&legs[1]["quantity"])? != requested || filled > requested {
+    if legs.iter().any(|l|qty(&l["quantity"])!=Some(requested)) || filled > requested {
         return None;
     }
     match o["status"].as_str()? {
@@ -176,12 +177,10 @@ pub(super) fn summarize(rows: &[V], day: &str) -> Option<V> {
         if time.with_timezone(&New_York).format("%y%m%d").to_string() != day {
             continue;
         }
-        if !seen.insert(o["orderId"].as_u64()?)
-            || legs.len() != 2
-            || legs[0]["legId"] == legs[1]["legId"]
-        {
-            return None;
-        }
+        if !seen.insert(o["orderId"].as_u64()?) {return None}
+        if o["complexOrderStrategyType"]==super::condor::STRATEGY {
+            super::condor::execution(o,day,false)?;
+        } else if legs.len()!=2 || legs[0]["legId"]==legs[1]["legId"] {return None}
         let (q, _) = executed(o, false)?;
         let mut instructions = Vec::new();
         for l in legs {
@@ -197,6 +196,8 @@ pub(super) fn summarize(rows: &[V], day: &str) -> Option<V> {
         }
         instructions.sort();
         match instructions.as_slice() {
+            ["BUY_TO_OPEN", "BUY_TO_OPEN", "SELL_TO_OPEN", "SELL_TO_OPEN"] => trades += 1,
+            ["BUY_TO_CLOSE","BUY_TO_CLOSE","SELL_TO_CLOSE","SELL_TO_CLOSE"] => {},
             ["BUY_TO_OPEN", "SELL_TO_OPEN"] => trades += 1,
             ["BUY_TO_CLOSE", "SELL_TO_CLOSE"] => {}
             _ => return None,

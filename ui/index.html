@@ -53,7 +53,7 @@
 <progress id="shBudgetBar" aria-label="Daily loss budget used" hidden></progress>
 <strong id="shBudgetStatus">—</strong>
 </div>
-<small id="shIntro">Paper continues while you view Live. Iron condors are Paper only. Only Live can send real orders. Fills use natural prices on fresh snapshots (2s between vertical checks, 5s for condors, plus request time). Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
+<small id="shIntro">Paper continues while you view Live. Paper condors can use local simulated exits. Live condors require manual closes. Only Live can send real orders. Fills use natural prices on fresh snapshots (2s between vertical checks, 5s for condors, plus request time). Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
 <div id="shTicket" class="ticketGrid">
 <details open class="drawer riskSettings"><summary>Risk Settings</summary><label>Max risk per trade ($)<input id="shCap" type="number" step=".01" value="2000"></label><label id="shLinkRow"><input type="checkbox" id="shLinkBudget" checked> Use per-trade amount as daily budget</label>
 <small id="shBudgetHint"></small>
@@ -275,29 +275,40 @@
 <label id="resumeLabel" hidden>Type RESUME to unlock<input id="resumeCode" autocomplete="off"></label><button id="saveLimits">Save limits</button></div>
 <small>Applies to this computer. Pausing blocks new entries and entry replacements. Existing orders and exit monitors remain active.</small></details>
 <div id="liveReceipt" role="alert"></div><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
-<details id="liveTicket" hidden><summary>New SPXW credit spread · DAY</summary>
+<details id="liveTicket" hidden><summary>New SPXW spread · DAY</summary>
 <div class="entryRefresh"><label><input type="checkbox" id="ltAuto" checked> Auto-refresh · <span id="ltCadence">5s</span></label><small id="ltAge"></small></div>
-<small>Real account · Optional exits run locally after a confirmed fill. Keep this app open and your computer awake.</small>
+<small>Real account · Optional vertical exits run locally after a confirmed fill. Keep this app open and your computer awake.</small>
 <div class="ticketGrid">
-<label>Strategy<select id="ltSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
+<label id="ltStrategy">Strategy<select id="ltSide"><option value="P">Bull put</option><option value="C">Bear call</option><option value="IC">Iron condor</option><option value="RIC">Reverse iron condor</option></select></label>
+<div class="icFields" id="ltCondor" hidden>
+<label>Select inner strikes<select id="ltRule"><option value="manual">Manual</option><option value="delta">Absolute delta</option><option value="em">ATM straddle ×</option></select></label>
+<label><span id="ltPutLabel">Inner put</span><input id="ltPut" type="number" min="0" step="any" placeholder="Strike"></label>
+<label>Put wing (pts)<input id="ltPW" type="number" min="1" value="25"></label>
+<label><span id="ltCallLabel">Inner call</span><input id="ltCall" type="number" min="0" step="any" placeholder="Strike"></label>
+<label>Call wing (pts)<input id="ltCW" type="number" min="1" value="25"></label>
+</div>
+<div id="ltVertical" class="icFields">
 <label>Width (pts)<input id="ltWidth" type="number" min="1" value="10"></label>
 <label>Short delta<select id="ltDelta"><option value="">Manual</option><option>5</option><option>10</option><option>15</option><option>20</option></select></label>
 <label>Short strike<input id="ltStrike" type="number" min="1"></label>
+</div>
 <div id="ltPicker" class="strikePicker" hidden></div>
 <label>Spreads<input id="ltQty" type="number" min="1" max="30" step="1" value="1"></label>
 <label>Entry pricing<select id="ltPricing"><option value="Mid">Midpoint</option><option value="Natural">Natural</option><option value="Custom">Custom</option></select></label>
-<label>Limit credit (pts)<input id="ltPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
+<label><span id="ltPremium">Limit credit (pts)</span><input id="ltPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
 
 <button id="ltQuote">Fetch quotes</button><button id="ltReview" disabled>Review order</button>
 </div>
+<section id="ltCondorChart" hidden aria-label="Live condor expiration payoff"></section>
+<strong id="ltManual" hidden>Real four-leg DAY order · Manual exits only. No local stop, profit target or timed exit. Check orders and remaining exposure at Schwab.</strong>
 <section hidden class="spreadVisual" id="ltVisual"></section>
 <div class="creditChoice"><small id="ltMoney">Minimum credit before fees. A limit may not fill.</small></div>
-<div class="creditChoice"><label>After fill<select id="ltTake"><option value="0">Manual exits</option><option value="25">Capture 25%</option><option value="50">Capture 50%</option><option value="60">Capture 60%</option><option value="75">Capture 75%</option><option value="100">Capture 100% · timed exit or hold</option></select></label><label id="ltScheduleRow" hidden>Scheduled exit<select id="ltSchedule">
+<div id="ltVerticalRules"><div class="creditChoice"><label>After fill<select id="ltTake"><option value="0">Manual exits</option><option value="25">Capture 25%</option><option value="50">Capture 50%</option><option value="60">Capture 60%</option><option value="75">Capture 75%</option><option value="100">Capture 100% · timed exit or hold</option></select></label><label id="ltScheduleRow" hidden>Scheduled exit<select id="ltSchedule">
 <option value="30">3:30 PM ET</option><option value="20" selected>3:40 PM ET</option><option value="15">3:45 PM ET</option><option value="10">3:50 PM ET</option><option value="0">Hold through expiration</option></select></label>
 <label id="ltTimeCapRow" hidden>Scheduled max debit (pts, optional)<input type="number" min="0.05" step="0.05" id="ltTimeCap" placeholder="Auto" autocomplete="off"><small>Blank uses the fresh short ask minus long bid, rounded up to a nickel and kept below spread width. Stops take priority. Keep the app awake.</small></label>
 <label id="ltStopRow" hidden>Stop trigger<select id="ltStop"><option value="15">1.5× credit</option><option value="20" selected>2× credit</option><option value="30">3× credit</option></select></label></div>
 <label id="ltExecutionRow">Local stop execution<select id="ltExecution"><option value="Limit">Limit</option><option value="Buffered">Buffered Limit</option></select></label>
-<label id="ltBufferRow" hidden>Extra debit (pts)<input id="ltBuffer" type="number" min=".05" step=".05" value="0.05"></label><section class="tradeRisk"><div class="riskGrid"><div>Max Profit<strong id="ltProfit">—</strong></div><div>Max Loss<strong id="ltLoss">—</strong></div><div>Estimated Stop Loss<strong id="ltEstimate">—</strong></div><div>Return on Risk<strong id="ltReturn">—</strong></div><div>Maximum Allowable Spreads<strong id="ltMaximum">—</strong></div></div><small id="ltEstimateNote"></small><div class="riskError" role="alert" id="ltViolation"></div></section><div class="creditChoice"><label>Est. commission + fees / contract / side ($)<input id="ltFee" type="number" value="0.65" min="0" step=".01"></label><small id="ltCosts"></small></div>
+<label id="ltBufferRow" hidden>Extra debit (pts)<input id="ltBuffer" type="number" min=".05" step=".05" value="0.05"></label></div><section class="tradeRisk"><div class="riskGrid"><div>Max Profit<strong id="ltProfit">—</strong></div><div>Max Loss<strong id="ltLoss">—</strong></div><div>Estimated Stop Loss<strong id="ltEstimate">—</strong></div><div>Return on Risk<strong id="ltReturn">—</strong></div><div>Maximum Allowable Spreads<strong id="ltMaximum">—</strong></div></div><small id="ltEstimateNote"></small><div class="riskError" role="alert" id="ltViolation"></div></section><div class="creditChoice"><label>Est. commission + fees / contract / side ($)<input id="ltFee" type="number" value="0.65" min="0" step=".01"></label><small id="ltCosts"></small></div>
 <small id="ltStamp"></small><pre id="ltSummary" role="status"></pre>
 <div id="ltConfirm" hidden><label id="ltPrompt" for="ltText"></label><input id="ltText" autocomplete="off" spellcheck="false"><button id="ltSend" disabled>Send real order</button> <button id="ltCancel">Cancel review</button></div>
 </details>

@@ -909,6 +909,34 @@ mod tests {
         (o, b)
     }
     #[test]
+    fn recovered_add_requires_exact_original_basis_and_new_broker_execution() {
+        let (mut order,mut o)=working();
+        order.day="261216".into();
+        order.exits=None;
+        o["status"]=json!("FILLED");
+        o["filledQuantity"]=json!(1);
+        o["remainingQuantity"]=json!(0);
+        o["orderLegCollection"][0]["legId"]=json!(1);
+        o["orderLegCollection"][1]["legId"]=json!(2);
+        o["orderActivityCollection"]=json!([{"executionType":"FILL","executionLegs":[
+            {"legId":1,"price":1.05,"quantity":1},{"legId":2,"price":0.30,"quantity":1}]}]);
+        let add=entry_execution(&o,&order.day).unwrap();
+        let mut prior=add.clone();
+        prior["id"]=json!("41");
+        prior["credit"]=json!(70);
+        order.prior=Some(prior.clone());
+        let expected=positions::combine(&prior,&add).unwrap();
+        let mut account=json!({"management":{"fills":[{"id":"999"},expected]}});
+        let raw=serde_json::to_string(&Journal::Order(order)).unwrap();
+        let Journal::Order(restored)=serde_json::from_str(&raw).unwrap() else {panic!()};
+        let confirmed=confirmed_entry(&restored,&o,&account,42).unwrap();
+        assert_eq!(gross(confirmed),145);
+        assert_eq!(size(confirmed),2);
+        assert!(confirmed_entry(&restored,&o,&account,41).is_none());
+        account["management"]["fills"][1]["gross"]=json!(146);
+        assert!(confirmed_entry(&restored,&o,&account,42).is_none());
+    }
+    #[test]
     fn every_partial_size_stays_blocked_after_journal_reload() {
         for n in [20, 30] {
             let (mut order, mut broker) = working();

@@ -189,7 +189,13 @@ function monitorHealth(status,now){
         button.onclick=()=>{selected=f.id;window.manageOrders(data);};
         panel.append(button);
       }
-      panel.append(node('p','Enter different legs for a separate position. To add, review the identical strategy with the additional quantity. Live adds require manual exits. Review and rearm after fills.'));
+      const add=node('button','Add to position #'+fill.id);
+      const armed=all.slots?.some(s=>s.rules?.id===fill.id);
+      add.disabled=!!(armed||fill.working||fill.opened||fill.quantity>=30||data.management.unresolved||
+        data.management.pending?.length||!data.complete);
+      add.onclick=()=>{if(!add.disabled&&snapshot===data)window.addLivePosition?.(fill);};
+      panel.append(add,node('small',armed?'Existing exits are armed. Adding is unavailable while they are active.':
+        'Use the order ticket for different legs. Scale-ins require manual exits, up to 30 total before any close. Review and rearm after fills.'));
     }
     snapshot=data;
     monitor=selectedStatus(data);

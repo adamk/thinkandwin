@@ -4,7 +4,7 @@
   const invoke=(name,args)=>window.__TAURI__.core.invoke(name,args);
   const note=text=>field('Summary').textContent=text;
   const send=field('Send'), review=field('Review'), confirm=field('Confirm'), input=field('Text');
-  let suffix,chain,version=0,timer,approved,sending=false;
+  let additionId,suffix,chain,version=0,timer,approved,sending=false;
   let locked=false;
   const four=()=>['IC','RIC'].includes(field('Side').value);
   const phrase=()=>(approved?.scale?'ADD ':'')+(approved?.kind?'SEND '+approved.kind+(approved.exits?' AUTO ':' ')+suffix:'SEND '+suffix);
@@ -66,6 +66,7 @@
     field('Timer').value='20';
   }
   window.resetTicket=id=>{
+    additionId=null;
     resetPackage();
     if(four())field('Side').value='P';
     field('Put').value=field('Call').value='';
@@ -84,6 +85,29 @@
     el('liveTicket').open=false;locked=false;refresh.reset();
     field('Stamp').textContent='';
     field('Strike').value=field('Price').value=field('Delta').value='';
+  };
+  window.addLivePosition=fill=>{
+    if(!suffix||sending||el('portfolio').hidden)return;
+    const ticket=el('liveTicket');
+    if(ticket.hidden){el('riskDisclosure').open=true;el('riskSummaryText').focus();return;}
+    refresh.freeze(false);resetPackage();
+    chain=null;locked=false;additionId=fill.id;
+    field('Take').value='0';field('StopRow').hidden=true;field('Qty').value='1';
+    field('Delta').value=field('Strike').value=field('Price').value='';
+    field('Pricing').value='Mid';field('Side').value=fill.kind??fill.short[12];
+    if(fill.kind){
+      const [a,b,c,d]=fill.legs.map(id=>Number(id.slice(13))/1000);
+      field('Rule').value='manual';
+      field('Put').value=String(b);field('Call').value=String(c);
+      field('PW').value=String(b-a);field('CW').value=String(d-c);
+    }else{
+      field('Strike').value=String(Number(fill.short.slice(13))/1000);
+      field('Width').value=String(fill.width/100);
+    }
+    setEntryMode(field);invalidate();showSchedule(field,0);
+    ticket.open=true;ticket.scrollIntoView({block:'start'});
+    note('Adding to #'+fill.id+' · Enter the additional quantity. Review and rearm exits after fills.');
+    field('Qty').focus();refresh.schedule();
   };
   window.invalidateReview=()=>{invalidate();refresh.freeze(false);};
   function count(){
@@ -159,6 +183,7 @@
   }
   for(const key of ['After','Goal','Barrier','WingStop','Timer','Rule','Put','Call','PW','CW','Side','Width','Delta','Strike','Pricing','Price','Cap','Qty','Take','Stop','Fee','Execution','Buffer','Schedule','TimeCap'])field(key).oninput=()=>{
     refresh.freeze(false);
+    if(['Side','Width','Delta','Strike','Put','Call','Rule','PW','CW'].includes(key))additionId=null;
     if(['Side','Width','Delta','Strike'].includes(key))locked=false;
     if(key==='Side')resetPackage();
     if(key==='Rule')field('Put').value=field('Call').value='';
@@ -233,6 +258,7 @@
       const r=await invoke(args.kind?'review_condor':'review_vertical',args);
       if(v!==version)return;
       if(r.expires<=Date.now())throw 'Refresh expired quotes.';
+      if(!r.reason&&additionId&&r.scale?.id!==additionId)throw 'The selected position changed. Refresh the account and review again.';
       const summary=args.kind?packageReview(r,args):'Schwab •••• '+r.suffix+' · DAY · Net credit '+r.price+' pts\nSell to open '+args.quantity+' '+r.short+'\nBuy to open '+args.quantity+' '+r.long+
         '\nAt limit before fees · Max profit '+dollars(args.limit*100*args.quantity)+' · Max loss '+dollars(r.risk);
       const plan=args.kind&&args.exits?

@@ -231,3 +231,9 @@ section.tradeRisk,section#shPosition{display:block}
 @media(max-width:450px){#shStrategy,#ltStrategy{grid-column:1/-1}}
 
 #ltManual{display:block;color:#ffd18c;line-height:1.5;margin:12px 0}
+
+#livePositions:not([hidden]),#shPositions:not([hidden]){display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+#livePositions p,#livePositions small,#shPositions small{flex-basis:100%;margin:0}
+#livePositions button:disabled,#shPositions button:disabled{opacity:.75}
+#exitState>div+div{margin-top:8px;border-top:1px solid #745836;padding-top:8px}
+#shOpenRisk:not(:empty){display:block;margin:.4rem 0;color:#ffce91}

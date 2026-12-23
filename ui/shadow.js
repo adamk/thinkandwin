@@ -23,6 +23,7 @@ function paperExposure(book,date,orders){
     throw Error('Cannot verify the Paper portfolio.');
   return {date,trades,realized,reserve,power,closed,pnl:Math.min(0,realized)-reserve};
 }
+function paperArmed(o){return o.kind?Object.values(o.plan).some(Boolean):!!o.take;}
 function paperAddition(o,others){
   if(others.some(p=>p.date!==o.date||['Working','Closing'].includes(p.phase)))
     throw Error('Resolve earlier dates and working orders before another entry.');
@@ -36,8 +37,7 @@ function paperAddition(o,others){
     throw Error('Shared legs require the identical strategy, direction and strikes.');
   if(prior.phase!=='Open'||prior.closed||prior.filled+o.qty>30)
     throw Error('Add before any close, with at most 30 total per position.');
-  const planned=p=>p.kind?Object.values(p.plan).some(Boolean):!!p.take;
-  if(planned(prior)||planned(o))throw Error('Scale-ins require manual exits on both tickets. Review the existing plan first, then rearm the combined position after fills.');
+  if(paperArmed(prior)||paperArmed(o))throw Error('Scale-ins require manual exits on both tickets. Review the existing plan first, then rearm the combined position after fills.');
   const per=o.kind?2*(4*o.fee+Math.ceil(4*o.exchange/10000)+Math.ceil(4*o.regulatory/10000)+Math.ceil(2*o.saleFee/10000)):o.feeReserve;
   const risk=paperTotals(prior).reserve+(o.kind==='RIC'?o.limit:o.width-o.limit)*o.qty+
     (prior.entryFees??prior.filled*2*prior.fee)+Math.ceil(per/2)*prior.filled+per*o.qty;
@@ -132,7 +132,12 @@ function countAddition(o){
     }
     if(book.order?.phase==='Open'&&!paperExpiry(book.order.date)){
       button('New position',()=>choose(null),list.length>=5);
-      button('Add to position',()=>choose(null,book.order),!!book.order.closed||book.order.filled>=30);
+      button('Add to position',()=>choose(null,book.order),!!book.order.closed||book.order.filled>=30||paperArmed(book.order));
+      if(paperArmed(book.order)){
+        const note=document.createElement('small');
+        note.textContent='Existing exits are active. Adding requires manual exits and a new plan after fills.';
+        box.append(note);
+      }
     }
 
   }
@@ -844,6 +849,7 @@ function countAddition(o){
   }
   function additionText(o){
     const prior=paperAddition(o,others());
+    if(prior)o.addBasis=[prior.filled,prior.gross,strategyCount(prior)];
     return prior?'Add to '+name(prior)+' · '+prior.filled+' open + '+o.qty+' new = '+(o.qty+prior.filled)+' if filled. Manual exits until rearmed.\n':'';
   }
   function reviewCondor(){
@@ -992,6 +998,8 @@ function countAddition(o){
     if(!draft||book.order)return;
     const add=draft.order;pair(add);
     const prior=paperAddition(add,others());
+    if(JSON.stringify(add.addBasis)!==JSON.stringify(prior?[prior.filled,prior.gross,strategyCount(prior)]:undefined))
+      throw Error('The position changed. Review the entry again.');
     const day=exposure(add.date),power=buyingPower(add.date);
     if(add.kind){
       const r=condor.risk(add,day,power);if(r.error)throw Error(r.error);
@@ -999,7 +1007,7 @@ function countAddition(o){
       paperEntryGuard(add,day);
       if((add.width-add.limit+add.feeReserve)*add.qty>power)throw Error('Insufficient simulated buying power.');
     }
-    const o=paperIncrease(add,prior);
+    const o=paperIncrease(add,prior);delete o.addBasis;
     o.ready=Date.now()+o.delay;
     persist({...book,order:o,others:others().filter(v=>v!==prior),
       settings:Object.fromEntries(settings.map(k=>[k,field(k).value]))});

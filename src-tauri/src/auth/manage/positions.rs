@@ -80,8 +80,8 @@ pub(super) fn disjoint(a:&V, payload:&V)->bool {
     a["complete"]==true && a["positions"].as_array().is_some_and(|pos|
         pos.iter().all(|p|p["symbol"].as_str().is_some_and(|s|!ids.contains(&s)))) &&
     a["orders"].as_array().is_some_and(|orders|orders.iter().all(|o|terminal(o) ||
-        o["symbols"].as_array().is_some_and(|ls|!ls.is_empty() && ls.iter().all(|s|
-            s.as_str().is_some_and(|v|!ids.contains(&v))))))
+        (o["local"]==true && o["symbols"].as_array().is_some_and(|ls|!ls.is_empty() && ls.iter().all(|s|
+            s.as_str().is_some_and(|v|!ids.contains(&v)))))))
 }
 
 pub(in crate::auth) fn terminal(o:&V)->bool {

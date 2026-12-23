@@ -192,7 +192,8 @@ pub(super) fn summarize(rows: &[V], day: &str) -> Option<V> {
             instructions.push(action);
             let sign = if action.starts_with("SELL_") { 1 } else { -1 };
             cash += sign * leg_total(o, l, q)? * 100;
-            *net.entry(symbol.to_string()).or_default() += sign * q;
+            // Selling generates cash but reduces the signed contract balance.
+            *net.entry(symbol.to_string()).or_default() -= sign * q;
         }
         instructions.sort();
         match instructions.as_slice() {

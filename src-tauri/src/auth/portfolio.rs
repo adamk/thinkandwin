@@ -42,7 +42,7 @@ fn orders(rows: &[V], out: &mut Vec<V>) -> bool {
                     )
                 })
                 .collect::<Vec<_>>();
-            out.push(json!({"id":o["orderId"].as_u64().map(|v|v.to_string()),"filled":o["filledQuantity"].as_f64(),"remaining":o["remainingQuantity"].as_f64(),"legs":details.join(" · "),"status":o["status"].as_str(),
+            out.push(json!({"symbols":legs.iter().map(|l|&l["instrument"]["symbol"]).collect::<Vec<_>>(),"id":o["orderId"].as_u64().map(|v|v.to_string()),"filled":o["filledQuantity"].as_f64(),"remaining":o["remainingQuantity"].as_f64(),"legs":details.join(" · "),"status":o["status"].as_str(),
             "entered":o["enteredTime"].as_str(),"kind":o["orderType"].as_str(),"price":o["price"].as_f64()}));
         } else if !o["orderLegCollection"].is_null() || children.is_none_or(Vec::is_empty) {
             valid = false;
@@ -141,7 +141,17 @@ pub(super) async fn snapshot(token: &str) -> Result<(V, String), String> {
                 .to_string(),
         )
     });
-    let (list, issue) = project_orders(raw);
+    let daily=daily.and_then(|mut d|{
+        super::limits::reconcile(&mut d,&positions,&management)?;
+        Some(d)
+    });
+    let local:Vec<u64>=raw.as_ref().ok().and_then(V::as_array).into_iter().flatten()
+        .filter(|o|!super::manage::positions::terminal(o) && super::manage::recovery::owned(o,&base))
+        .filter_map(|o|o["orderId"].as_u64()).collect();
+    let (mut list, issue) = project_orders(raw);
+    for row in &mut list {
+        if local.iter().any(|id|row["id"]==id.to_string()){row["local"]=json!(true)}
+    }
     Ok((
         json!({"daily":daily,"suffix":&number[number.len()-4..],"equity":b["liquidationValue"].as_f64(),
         "cash":b["cashBalance"].as_f64(),"power":option_buying_power(b),

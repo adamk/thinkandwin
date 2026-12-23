@@ -6,6 +6,8 @@ use crate::execution::{Market, Stamp};
 use tokio::sync::Mutex;
 
 struct Review {
+    exposure:Value,
+    prior:Option<Value>,
     condor: Option<(Value,String,String)>,
     market: Option<Market>,
     fee_reserve: u64,
@@ -40,10 +42,28 @@ fn blocked(a: &Value, risk: u64) -> Option<&'static str> {
     {
         return Some("Working or unconfirmed orders. Check Schwab.");
     }
-    if !a["positions"].as_array().is_some_and(|p| p.is_empty()) {
-        return Some("First release requires a flat account.");
+    if !a["positions"].as_array().is_some_and(|p|p.is_empty() ||
+        (a["daily"]["reconciled"]==true && a["management"]["fills"].is_array())) {
+        return Some("Existing positions could not be reconciled. Check all legs at Schwab.");
     }
     None
+}
+fn exposure(a:&Value)->Value {
+    json!([a["management"]["fills"],a["daily"]])
+}
+fn check(a:&Value,base:&str,payload:&Value,cap:u64,risk:u64,fee:u64,auto:bool)
+    ->Result<(usize,Option<Value>),String>{
+    if let Some(reason)=blocked(a,risk){return Err(reason.into())}
+    let prior=super::manage::positions::entry_check(a,payload,cap,risk,fee)?;
+    if prior.is_some() && auto {
+        return Err("Use manual exits for a scale-in. After fills, review and arm exits for the combined position.".into())
+    }
+    let index=super::manage::recovery::entry_slot(a,base,prior.as_ref())?;
+    super::limits::guard(a,risk)?;
+    Ok((index,prior))
+}
+fn scale(prior:&Option<Value>)->Value{
+    prior.as_ref().map(|f|json!({"id":f["id"],"quantity":f["quantity"].as_u64().unwrap_or(1)})).unwrap_or(Value::Null)
 }
 pub(super) fn session() -> bool {
     let now = Utc::now().with_timezone(&New_York);
@@ -160,21 +180,14 @@ pub async fn review_vertical(
     let fee_reserve = round_trip(fee, quantity)?;
     let risk = gross_risk.checked_add(fee_reserve).filter(|r| *r <= cap)
         .ok_or("Maximum loss including estimated fees exceeds per-trade risk. Reduce quantity.")?;
-    let reason = if super::manage::ready().is_err() {
-        Some("Live order or position unresolved. Check Live before entering.")
-    } else if !session() {
-        Some("Outside regular hours.")
-    } else {
-        blocked(&a, risk)
-    };
-    let reason = reason
-        .map(String::from)
-        .or_else(|| super::limits::guard(&a, risk).err());
+    let result=check(&a,&base,&payload,cap,risk,fee_reserve,exits.is_some());
+    let prior=result.as_ref().ok().and_then(|(_,p)|p.clone());
+    let reason=if !session(){Some("Outside regular hours.".into())}else{result.err()};
     let nonce = uuid::Uuid::new_v4().to_string();
-    let view = json!({"quantity":quantity,"nonce":nonce,"reason":reason,"expires":expires,"risk":gross_risk,"suffix":suffix,"short":short,"long":long,"price":payload["price"]});
+    let view = json!({"scale":scale(&prior),"quantity":quantity,"nonce":nonce,"reason":reason,"expires":expires,"risk":gross_risk,"suffix":suffix,"short":short,"long":long,"price":payload["price"]});
     if reason.is_none() {
         *REVIEW.lock().await = Some(Review {
-            condor: None,
+            prior,exposure:exposure(&a),condor: None,
             market: Market::from_chain(&chain,&short,&long),
             fee_reserve,
             cap,
@@ -206,14 +219,14 @@ pub async fn review_condor(
     let risk=loss+fee_reserve;
     let (market,until)=super::condor::quote(&legs,&day).await?;
     let expires=until+10000; // Same 15s review lifetime. Send re-fetches all four legs.
-    let reason=super::manage::ready().err()
-        .or_else(||blocked(&a,risk).map(String::from))
-        .or_else(||super::limits::guard(&a,risk).err());
+    let result=check(&a,&base,&payload,cap,risk,fee_reserve,rules.is_some());
+    let prior=result.as_ref().ok().and_then(|(_,p)|p.clone());
+    let reason=result.err();
     let nonce=uuid::Uuid::new_v4().to_string();
-    let view=json!({"exits":exits,"kind":kind,"legs":legs,"quantity":quantity,"nonce":nonce,"reason":reason,
+    let view=json!({"scale":scale(&prior),"exits":exits,"kind":kind,"legs":legs,"quantity":quantity,"nonce":nonce,"reason":reason,
         "expires":expires,"risk":loss,"fees":fee_reserve,"suffix":suffix,"price":payload["price"]});
     if reason.is_none(){
-        *REVIEW.lock().await=Some(Review {condor:Some((legs,kind,day)),market:Some(market),
+        *REVIEW.lock().await=Some(Review {prior,exposure:exposure(&a),condor:Some((legs,kind,day)),market:Some(market),
             fee_reserve,cap,nonce,base,payload,expires,risk,suffix,exits:rules});
     }
     Ok(view)
@@ -230,6 +243,7 @@ pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String
         Some((_,kind,_))=>format!("SEND {kind} {}",r.suffix),
         None=>format!("SEND {}",r.suffix),
     };
+    let phrase=if r.prior.is_some(){format!("ADD {phrase}")}else{phrase};
     if nonce != r.nonce
         || confirmation != phrase
         || Utc::now().timestamp_millis() >= r.expires
@@ -248,7 +262,9 @@ pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String
     if let Some(reason) = blocked(&a, r.risk) {
         return Err(reason.into());
     }
-    super::manage::ready()?;
+    if exposure(&a)!=r.exposure{return Err(EXPIRED.into())}
+    let (index,prior)=check(&a,&base,&r.payload,r.cap,r.risk,r.fee_reserve,r.exits.is_some())?;
+    if prior!=r.prior{return Err(EXPIRED.into())}
     let client = crate::http::pooled(true)
         .map_err(|_| EXPIRED)?;
     let (market,deadline,label,age)=if let Some((ids,kind,day))=&r.condor{
@@ -260,7 +276,8 @@ pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String
     if !session() || Utc::now().timestamp_millis() >= deadline {
         return Err(EXPIRED.into());
     }
-    let order = super::manage::recovery::entry(base.clone(), r.payload.clone(), r.exits, r.cap, r.fee_reserve)?;
+    super::manage::SLOT.scope(index,async {
+    let order = super::manage::recovery::entry(base.clone(), r.payload.clone(), r.exits, r.cap, r.fee_reserve,prior)?;
     order.dispatch(submitted,label,market,age);
     let reply = client
         .post(format!("{base}/orders"))
@@ -269,6 +286,7 @@ pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String
         .send()
         .await;
     super::manage::recovery::acknowledge(order, reply)
+    }).await
 }
 
 #[test]

@@ -85,6 +85,7 @@ pub(super) fn position(rows: &[V], pos: &[V], day: &str) -> Option<V> {
     for (_, o) in ordered {
         current = match current {
             None => Some(entry_execution(o, day)?),
+            Some(f) if entry_execution(o, day).is_some() => Some(positions::combine(&f, &entry_execution(o, day)?)?),
             Some(f) => {
                 let reduced = reduce(&f, o)?;
                 (size(&reduced) > 0).then_some(reduced)
@@ -155,8 +156,8 @@ pub(super) fn reconcile(a: &V, prior: &V, o: &V) -> Option<(bool, String)> {
     let f = reduce(prior, o)?;
     if a["complete"] != true
         || size(&f) == 0
-        || a["management"]["fill"] != f
-        || !matches_position(&f, a["positions"].as_array()?)
+        || !positions::contains(a, &f)
+        || !matches_position(&f, &a["positions"].as_array()?.iter().filter(|p| positions::symbols(&f).iter().any(|s| p["symbol"]==*s)).cloned().collect::<Vec<_>>())
     {
         return None;
     }

@@ -203,7 +203,28 @@ pub(super) fn summarize(rows: &[V], day: &str) -> Option<V> {
             _ => return None,
         }
     }
-    Some(json!({"day":day,"trades":trades,"pnl":cash,"flat":net.values().all(|v|*v==0)}))
+    net.retain(|_,v|*v!=0);
+    Some(json!({"day":day,"trades":trades,"pnl":cash,"flat":net.is_empty(),"contracts":net}))
+}
+
+// Only the independent broker position snapshot can confirm the daily ledger.
+// Remove open premium from cash flow before charging the remaining max loss.
+pub(super) fn reconcile(d:&mut V, pos:&[V], management:&V)->Option<()> {
+    let contracts=d["contracts"].as_object()?;
+    if contracts.len()!=pos.len() || !pos.iter().all(|p|
+        p["symbol"].as_str().and_then(|s|contracts.get(s)).and_then(V::as_f64)
+            .is_some_and(|q|Some(q)==p["qty"].as_f64())) {return None}
+    let mut realized=d["pnl"].as_i64()?;
+    let mut reserved=0i64;
+    for f in management["fills"].as_array()? {
+        let (basis,loss)=super::manage::positions::reserve(f)?;
+        realized=realized.checked_sub(basis)?;
+        reserved=reserved.checked_add(loss)?;
+    }
+    d["pnl"]=json!(realized);
+    d["reserved"]=json!(reserved);
+    d["reconciled"]=json!(true);
+    Some(())
 }
 fn check(s: &Settings, a: &V, risk: u64, day: &str) -> Result<(), String> {
     if s.paused {
@@ -213,14 +234,15 @@ fn check(s: &Settings, a: &V, risk: u64, day: &str) -> Result<(), String> {
         return Err("Set daily risk limits before live entry.".into());
     }
     let d = &a["daily"];
-    if a["complete"] != true || d["day"] != day || d["flat"] != true {
+    if a["complete"] != true || d["day"] != day || (d["flat"] != true && d["reconciled"]!=true) {
         return Err(INCOMPLETE.into());
     }
     if d["trades"].as_u64().ok_or(INCOMPLETE)? >= s.trades {
         return Err("Daily trade limit reached.".into());
     }
     let used = d["pnl"].as_i64().ok_or(INCOMPLETE)?.min(0).unsigned_abs();
-    if risk > s.loss.saturating_sub(used) {
+    let reserve=if d["flat"]==true {0}else{d["reserved"].as_u64().ok_or(INCOMPLETE)?};
+    if risk > s.loss.saturating_sub(used).saturating_sub(reserve) {
         return Err("Maximum spread loss exceeds remaining daily risk budget.".into());
     }
     Ok(())

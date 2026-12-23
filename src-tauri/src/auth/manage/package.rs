@@ -95,8 +95,8 @@ pub(super) fn verify(p:&Plan)->Result<(),String>{
     auth.levels.validate(kind,width,basis,n)
 }
 
-fn plan(fill:V, base:String, levels:Levels, entry_limit:Option<i64>) -> Result<Plan,String>{
-    let p=Plan {package:Some(Authorization{levels,entry_limit}),fill,base,
+pub(super) fn plan(fill:V, base:String, levels:Levels, entry_limit:Option<i64>) -> Result<Plan,String>{
+    let p=Plan {buffer:None,package:Some(Authorization{levels,entry_limit}),fill,base,
         schedule:None,take:0,multiple:0,target:0,stop:0,cap:0,key:uuid::Uuid::new_v4().to_string()};
     verify(&p)?;
     Ok(p)
@@ -107,7 +107,7 @@ pub(super) fn after_fill(r:&Rules,f:&V,base:String,price:i64)->Result<Plan,Strin
     plan(f.clone(),base,r.package.clone().ok_or(INVALID)?,Some(price))
 }
 
-fn decide(p:&Plan,b:Book)->Option<(&'static str,i64)> {
+pub(super) fn decide(p:&Plan,b:Book)->Option<(&'static str,i64)> {
     let now=Utc::now().with_timezone(&New_York);
     if p.fill["day"]!=now.format("%y%m%d").to_string() {return None;}
     p.package.as_ref()?.levels.decision(p.fill["kind"]=="RIC",p.fill["width"].as_i64()?,

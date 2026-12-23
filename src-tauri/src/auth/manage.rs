@@ -169,7 +169,8 @@ pub async fn cancel_live(order: V, suffix: String, confirmation: String) -> Resu
         return Err(CHANGED.into());
     }
     let token = account_token().await?;
-    let (a, base) = snapshot(&token).await?;
+    let (mut a, base) = snapshot(&token).await?;
+    recovery::decorate(&mut a,&base);
     if a["suffix"] != suffix
         || !a["management"]["cancel"]
             .as_array()
@@ -178,7 +179,9 @@ pub async fn cancel_live(order: V, suffix: String, confirmation: String) -> Resu
         return Err(CHANGED.into());
     }
     for i in 0..SLOTS {SLOT.sync_scope(i,||recovery::check_cancel(id))?;}
-    let result = client()?
+    let http=client()?;
+    for i in 0..SLOTS {SLOT.sync_scope(i,||recovery::record_cancel(id,&base))?;}
+    let result = http
         .delete(format!("{base}/orders/{id}"))
         .bearer_auth(&token)
         .send()
@@ -200,6 +203,8 @@ pub async fn cancel_live(order: V, suffix: String, confirmation: String) -> Resu
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Plan {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    buffer: Option<i64>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     package: Option<package::Authorization>,
     #[serde(default)]
@@ -244,8 +249,11 @@ fn eligible(a: &V, f: &V) -> bool {
         && positions::contains(a,f)
         && a["complete"] == true
         && a["orders"].as_array().is_some_and(|rows|rows.iter().all(|o|
-            positions::terminal(o) || (o["local"]==true && o["symbols"].as_array().is_some_and(|ls|
-                !ls.is_empty() && ls.iter().all(|l| l.as_str().is_some_and(|id|!positions::symbols(f).contains(&id)))))))
+            positions::terminal(o) || independent(o,f)))
+}
+fn independent(o:&V,f:&V)->bool {
+    o["local"]==true && o["symbols"].as_array().is_some_and(|ls|
+        !ls.is_empty() && ls.iter().all(|l| l.as_str().is_some_and(|id|!positions::symbols(f).contains(&id))))
 }
 fn thresholds(f: &V, take: i64, multiple: i64, cap: i64) -> Result<(i64, i64), String> {
     thresholds_mode(f, take, multiple, cap, true)
@@ -666,6 +674,7 @@ pub async fn arm_live(
         return Err("Trigger already crossed. Manage directly at Schwab.".into());
     }
     let p = Plan {
+        buffer: (cap==stop).then_some(0),
         package: None,
         schedule,
         take,
@@ -942,6 +951,7 @@ mod tests {
         assert_eq!(thresholds(&f, 75, 20, 150).unwrap(), (20, 140));
         assert!(thresholds(&f, 50, 20, 135).is_err());
         let p = Plan {
+            buffer: None,
             package: None,
             schedule: None,
             take: 50,
@@ -1109,6 +1119,7 @@ mod close_tests {
     fn stale_edits_and_second_attempts_are_blocked() {
         let f = json!({"id":"1"});
         let p = Plan {
+            buffer: None,
             package: None,
             schedule: None,
             take: 50,
@@ -1165,6 +1176,7 @@ fn scheduled_live_limit_is_single_capped_and_restorable() {
     let fill = json!({"credit":100,"width":1000,"quantity":3,"short":"S","long":"L","day":"261224"});
     assert_eq!(thresholds(&fill,100,20,215).unwrap(),(0,200));
     let mut p = Plan {
+            buffer: None,
         package: None,
         schedule: Some(serde_json::from_value(json!({"day":"261224","minutes":20,"cap":155})).unwrap()),
         take:100, multiple:20, fill, base:String::new(), target:0, stop:200, cap:215,key:"demo".into()

@@ -73,9 +73,9 @@ function throttleHarness(){
   let now=100000;
   const requests=[],timers=new Map();
   const ctx={Date:{now:()=>now},setTimeout(fn,ms){timers.set(fn,ms);return fn;},
-    clearTimeout(fn){timers.delete(fn);},window:{__TAURI__:{core:{invoke(cmd){
+    clearTimeout(fn){timers.delete(fn);},window:{__TAURI__:{core:{invoke(cmd,args){
       assert.equal(cmd,'schwab_snapshot');
-      return new Promise((resolve,reject)=>requests.push({resolve,reject}));
+      return new Promise((resolve,reject)=>requests.push({resolve,reject,args}));
     }}}}};
   runInNewContext(read('costs'),ctx);
   return {ctx,requests,timers,advance:ms=>{now+=ms;}};
@@ -142,4 +142,59 @@ test('pair warnings can pause browsing without extending the clock on each poll'
     assert.equal(ctx.quoteLimit(bad),null);
     assert.doesNotMatch(ctx.quoteFailure(bad),/secret|4294967296/);
   }
+});
+
+test('manual IC and RIC select one exact package, skip incomplete inputs and leave discovery on the chain',()=>{
+  const {ctx,requests}=throttleHarness();
+  const values={Side:'IC',Rule:'manual',Put:7000,Call:7100,PW:25,CW:30};
+  const field=k=>({value:String(values[k])});
+  for(const side of ['IC','RIC']){
+    values.Side=side;
+    assert.deepEqual([...ctx.manualStrikes(field)],[6975,7000,7100,7130]);
+    for(const [k,v] of [['Put',''],['PW',0],['CW',1.5],['Call',7000],['Call',99999]]){
+      const prior=values[k];values[k]=v;
+      assert.throws(()=>ctx.requestEntryChain(ctx.manualStrikes(field)),/increasing SPXW/);
+      values[k]=prior;
+    }
+  }
+  for(const mode of ['delta','em']){
+    values.Rule=mode;assert.equal(ctx.manualStrikes(field),null);
+  }
+  values.Rule='manual';values.Side='P';assert.equal(ctx.manualStrikes(field),null);
+  assert.equal(requests.length,0);
+});
+
+test('only identical packages share a narrow read, and a chain can serve any package in flight',async()=>{
+  const {ctx,requests}=throttleHarness(),a=[6975,7000,7100,7130],b=[6970,7000,7100,7130];
+  const first=ctx.requestEntryChain(a);
+  assert.equal(first,ctx.requestEntryChain([...a]));
+  const second=ctx.requestEntryChain(b);
+  const chain=ctx.requestEntryChain();
+  assert.deepEqual(requests.map(r=>r.args.strikes),[a,b,null]);
+  for(const r of requests)r.resolve({quotes:[]});
+  await Promise.all([first,second,chain]);
+  const broad=ctx.requestEntryChain();
+  assert.equal(ctx.requestEntryChain(a),broad);
+  assert.equal(ctx.requestEntryChain(b),broad);
+  assert.equal(requests.length,4);
+  requests[3].resolve({quotes:[]});await broad;
+  const last=ctx.requestEntryChain(a);ctx.clearEntryFlight();
+  requests[4].resolve({quotes:[]});await assert.rejects(last,/discarded/);
+});
+
+test('a targeted refusal never fans out to the chain and repeated 429s reduce preview frequency',async()=>{
+  const {ctx,requests,advance}=throttleHarness(),strikes=[6975,7000,7100,7130];
+  for(const [i,interval] of [10000,20000,30000,30000].entries()){
+    const read=ctx.requestEntryChain(strikes);
+    requests[i].reject('Rate limited. Schwab. Retry in 65 seconds.');
+    await assert.rejects(read,/Rate limited/);
+    assert.equal(ctx.entryCadence(),interval);
+    advance(64999);
+    await assert.rejects(ctx.requestEntryChain(),/cooldown/);
+    await assert.rejects(ctx.requestEntryChain(strikes),/cooldown/);
+    assert.equal(requests.length,i+1);
+    advance(1);
+  }
+  advance(300000);
+  assert.equal(ctx.entryCadence(),5000);
 });

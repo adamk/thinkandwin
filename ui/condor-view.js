@@ -129,27 +129,54 @@ const condorView=(()=>{
     const details=add(box,'details','');
     add(details,'summary','Contracts and execution details');add(details,'pre',history(o));
   }
-  function chart(box,o){
+  function chart(box,o,previewTime='',stale=false){
     box.hidden=true;box.replaceChildren();
     if(!o||o.phase==='Canceled'||o.filled&&o.closed===o.filled)return;
     const n=o.filled?o.filled-o.closed:o.qty,v=o.filled?Math.abs(o.gross/o.filled):o.limit;
     const [a,b,c,d]=o.strikes,pad=(d-a)*.08;
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-    svg.setAttribute('viewBox','0 0 600 132');svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('viewBox','0 0 600 184');svg.setAttribute('role','img');
+    svg.setAttribute('aria-label','SPX at expiration, strikes '+o.strikes.join(', '));
+    const x=k=>6+588*(k-a+pad)/(d-a+2*pad);
     const y=amount=>12+100*(o.kind==='IC'?amount/o.width:1-amount/o.width);
     const line=(points,color,size)=>{
       const path=document.createElementNS(svg.namespaceURI,'polyline');
       path.setAttribute('points',points);path.setAttribute('fill','none');path.setAttribute('stroke',color);
       path.setAttribute('stroke-width',size);svg.append(path);
     };
+    const label=(at,baseline,value,size,color)=>{
+      const text=document.createElementNS(svg.namespaceURI,'text');
+      text.setAttribute('x',at);text.setAttribute('y',baseline);
+      text.setAttribute('text-anchor','middle');text.setAttribute('font-size',size);
+      text.setAttribute('fill',color);text.textContent=String(value);svg.append(text);
+    };
+    // Move labels only. Keep the payoff and tick marks on the true strike scale.
+    const labels=o.strikes.map(x);
+    for(let i=1;i<4;i++)labels[i]=Math.max(labels[i],labels[i-1]+60);
+    labels[3]=Math.min(568,labels[3]);
+    for(let i=2;i>=0;i--)labels[i]=Math.min(labels[i],labels[i+1]-60);
+    line('6,122 594,122','#547184',1);
+    o.strikes.forEach((strike,i)=>{
+      const at=x(strike);
+      line(at+',12 '+at+',122','#354c60',1);
+      line(at+',122 '+labels[i]+',134','#8daabb',1.25);
+      label(labels[i],151,strike,16,'#e2eff8');
+    });
+    label(300,176,'SPX at expiration',14,'#b4c8d7');
     line('6,'+y(v)+' 594,'+y(v),'#889fb4',1);
-    line([a-pad,a,b,c,d,d+pad].map(k=>(6+588*(k-a+pad)/(d-a+2*pad))+','+y(condor.payoff(o,k*100))).join(' '),'#64e3bf',3);
+    line([a-pad,a,b,c,d,d+pad].map(k=>x(k)+','+y(condor.payoff(o,k*100))).join(' '),stale?'#90a7bb':'#64e3bf',3);
     const caption=document.createElement('small'),list=document.createElement('div');
     list.className='icLegs';
     for(const label of legs(o)){const item=document.createElement('strong');item.textContent=label;list.append(item);}
     const be=[v<=(b-a)*10000&&(b-v/10000).toFixed(2),v<=(d-c)*10000&&(c+v/10000).toFixed(2)].filter(Boolean);
     caption.textContent='Expiration P&L × '+n+' before fees · Break-even '+be.join(' / ')+
       ' · Put tail / center / call tail '+[a,b,d].map(k=>dollars(condor.sign(o)*(v-condor.payoff(o,k*100))*n)).join(' / ');
+    if(previewTime){
+      const note=document.createElement('small');
+      if(stale)note.setAttribute('style','color:#ffcc80');
+      note.textContent=(stale?'Last preview · For reference only':'Preview')+' · '+previewTime+' · '+entry(o)+' limit '+pts(v);
+      box.append(note);
+    }
     box.append(list,svg,caption);box.hidden=false;
   }
   return {rules,fields,editor,readPlan,livePlan,liveSummary,read,summary,history,card,chart};

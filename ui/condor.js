@@ -21,8 +21,14 @@ const condor = (() => {
   }
   function fresh(rows,now){
     const times=rows.map(q=>q.time);
-    if(!times.every(t=>inRange(t,now-4999,now))||Math.max(...times)-Math.min(...times)>1500)
-      throw Error('Need fresh synchronized quotes (under 5s old, within 1.5s).');
+    const leg=i=>rows[i].strike+rows[i].side;
+    const invalid=times.findIndex(t=>!Number.isSafeInteger(t));
+    if(invalid>=0)throw Error(leg(invalid)+' has an invalid quote timestamp.');
+    const oldest=Math.min(...times),newest=Math.max(...times);
+    if(newest>now)throw Error(leg(times.indexOf(newest))+' quote is ahead of the local clock.');
+    const first=leg(times.indexOf(oldest));
+    if(now-oldest>=5000)throw Error(first+' quote is '+(now-oldest)+' ms old. Need under 5000 ms.');
+    if(newest-oldest>1500)throw Error(first+' trails '+leg(times.indexOf(newest))+' by '+(newest-oldest)+' ms. Maximum gap is 1500 ms.');
     for(const q of rows){
       if(![q.bid,q.ask].every(x=>Number.isFinite(x)&&x>0&&x<=99999&&Math.abs(x*100-Math.round(x*100))<1e-6)||
         q.bid>q.ask||[q.bidSize,q.askSize].some(v=>v!=null&&!inRange(v,0,1000000)))

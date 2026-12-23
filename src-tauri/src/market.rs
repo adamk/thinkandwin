@@ -3,7 +3,8 @@ use chrono::{NaiveDate, Utc};
 use chrono_tz::America::New_York;
 use serde::Serialize;
 use serde_json::Value;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod monitor;
@@ -35,6 +36,7 @@ struct Levels {
 
 #[derive(Serialize, Debug)]
 pub struct Snapshot {
+    targeted: bool,
     date: String,
     received: i64,
     quotes: Vec<Quote>,
@@ -102,12 +104,12 @@ fn parse(data: &Value, date: NaiveDate, now: i64) -> Result<Snapshot, String> {
             }
         }
     }
-    Ok(Snapshot { date: date.to_string(), received: now, quotes, spot, gex: crate::MANAGED.then_some(gex) })
+    Ok(Snapshot { targeted: false, date: date.to_string(), received: now, quotes, spot, gex: crate::MANAGED.then_some(gex) })
 }
 
 // Only normalized labels and numeric delays may cross IPC. An older managed
 // adapter may return 429 for both upstream refusals and local cooldowns.
-fn limit_message(headers: &reqwest::header::HeaderMap, managed: bool) -> String {
+fn limit_details(headers: &reqwest::header::HeaderMap, managed: bool) -> (&'static str, u32) {
     let source = if managed {
         match headers.get("x-quote-limit-source").and_then(|v| v.to_str().ok()) {
             Some("cooldown") => "Local cooldown",
@@ -123,11 +125,56 @@ fn limit_message(headers: &reqwest::header::HeaderMap, managed: bool) -> String 
         .and_then(|s| s.parse::<u32>().ok())
         .filter(|n| *n > 0)
         .unwrap_or(60);
+    (source, retry)
+}
+
+#[cfg(test)]
+fn limit_message(headers: &reqwest::header::HeaderMap, managed: bool) -> String {
+    let (source, retry) = limit_details(headers, managed);
+    format!("Rate limited. {source}. Retry in {retry} seconds.")
+}
+
+// A refusal on any market-data path pauses discretionary reads, including
+// across webview reloads. Order validation and protective checks do not wait
+// on the browsing timer. Never cache a quote or retry a rejected operation.
+#[derive(Default)]
+struct BrowsePause(Option<Instant>);
+impl BrowsePause {
+    fn record(&mut self, now: Instant, source: &str, seconds: u32) {
+        let delay = if source == "Local cooldown" { seconds } else { seconds.max(60) };
+        if let Some(end) = now.checked_add(Duration::from_secs(delay.into())) {
+            self.0 = self.0.max(Some(end));
+        }
+    }
+    fn check(&self, now: Instant) -> Result<(), String> {
+        if let Some(wait) = self.0.and_then(|t| t.checked_duration_since(now)) {
+            if !wait.is_zero() {
+                let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() != 0);
+                return Err(format!("Rate limited. Local cooldown. Retry in {seconds} seconds."));
+            }
+        }
+        Ok(())
+    }
+}
+static BROWSE: Mutex<BrowsePause> = Mutex::new(BrowsePause(None));
+
+fn record_limit(headers: &reqwest::header::HeaderMap) -> String {
+    let (source, retry) = limit_details(headers, crate::MANAGED);
+    BROWSE.lock().unwrap().record(Instant::now(), source, retry);
     format!("Rate limited. {source}. Retry in {retry} seconds.")
 }
 
 #[tauri::command]
-pub async fn schwab_snapshot() -> Result<Snapshot, String> {
+pub async fn schwab_snapshot(strikes: Option<[u32; 4]>) -> Result<Snapshot, String> {
+    BROWSE.lock().unwrap().check(Instant::now())?;
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    if let Some(strikes) = strikes {
+        return monitor::condor_snapshot(strikes).await;
+    }
+    order_snapshot().await
+}
+
+pub async fn order_snapshot() -> Result<Snapshot, String> {
     snapshot(if crate::MANAGED { 24 } else { 12 }, true).await
 }
 
@@ -158,9 +205,11 @@ async fn snapshot(timeout: u64, remember_for_trading: bool) -> Result<Snapshot, 
         409 if crate::MANAGED => return Err("Quote provider version mismatch.".into()),
         503 if crate::MANAGED => return Err("Quote provider temporarily unavailable. Retry in 30 seconds.".into()),
         502 if crate::MANAGED => return Err("Market feed disconnected or timed out.".into()),
-        429 => return Err(limit_message(response.headers(), crate::MANAGED)),
+        429 => return Err(record_limit(response.headers())),
         _ => return Err("Market data unavailable.".into()),
     }
+    #[cfg(all(target_os = "macos", feature = "managed-mac"))]
+    let supports_four = response.headers().get("x-condor-quotes").is_some_and(|v| v == "1");
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| "Incomplete snapshot")? {
         if bytes.len() + chunk.len() > 16 * 1024 * 1024 {
@@ -175,7 +224,11 @@ async fn snapshot(timeout: u64, remember_for_trading: bool) -> Result<Snapshot, 
     }
     let result = parse(&data, date, now.timestamp_millis())?;
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-    if remember_for_trading { monitor::remember(&result); }
+    if remember_for_trading {
+        #[cfg(all(target_os = "macos", feature = "managed-mac"))]
+        monitor::set_four_support(supports_four);
+        monitor::remember(&result);
+    }
     Ok(result)
 }
 
@@ -210,6 +263,10 @@ pub async fn benchmark_market() -> Result<Value, String> {
         // Recheck between probes: do not continue benchmarking if Live becomes active.
         if !crate::auth::market_benchmark_allowed() {
             errors.push("Aborted: Live monitoring became active.".into());
+            break;
+        }
+        if let Err(reason) = BROWSE.lock().unwrap().check(Instant::now()) {
+            errors.push(reason);
             break;
         }
         attempted += 1;
@@ -283,6 +340,20 @@ mod tests {
             headers.insert("retry-after", invalid.parse().unwrap());
             assert_eq!(limit_message(&headers, true), "Rate limited. Quote provider. Retry in 60 seconds.");
         }
+    }
+
+    #[test]
+    fn browsing_pause_honors_the_longest_deadline_and_seconds_remaining() {
+        let now = Instant::now();
+        let mut pause = BrowsePause::default();
+        pause.record(now, "Local cooldown", 7);
+        assert!(pause.check(now + Duration::from_secs(7)).is_ok());
+        pause.record(now, "Schwab", 1);
+        assert!(pause.check(now + Duration::from_millis(59999)).unwrap_err().contains("in 1 seconds"));
+        pause.record(now, "Schwab", 98);
+        pause.record(now, "Local cooldown", 3);
+        assert!(pause.check(now + Duration::from_secs(97)).is_err());
+        assert!(pause.check(now + Duration::from_secs(98)).is_ok());
     }
 
     #[test]

@@ -96,8 +96,76 @@ fn validate(
     })
 }
 
-fn decode(data: &Value, contracts: &[Contract; 2]) -> Result<Vec<Quote>, String> {
-    if data.as_object().map(|m| m.len()) != Some(2) {
+const FOUR_INVALID: &str = "Incomplete or invalid four-contract response.";
+
+#[cfg(all(target_os = "macos", feature = "managed-mac"))]
+static FOUR_SUPPORT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(all(target_os = "macos", feature = "managed-mac"))]
+pub(super) fn set_four_support(enabled: bool) {
+    FOUR_SUPPORT.store(enabled, std::sync::atomic::Ordering::Release);
+}
+
+fn symbol_list(contracts: &[Contract]) -> String {
+    contracts.iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join(",")
+}
+
+// Use only identities from a validated same-day PM chain. Caller-supplied
+// strikes are selectors, never URLs, symbols, dates or contract metadata.
+fn select_four(
+    strikes: [u32; 4],
+    date: NaiveDate,
+    series: &[Contract],
+    supported: bool,
+) -> Result<Option<Vec<Contract>>, String> {
+    if strikes[0] == 0 || strikes[3] > 99999 || strikes.windows(2).any(|w| w[0] >= w[1]) {
+        return Err(FOUR_INVALID.into());
+    }
+    if !supported {
+        return Ok(None);
+    }
+    let mut selected = Vec::with_capacity(4);
+    for (i, k) in strikes.into_iter().enumerate() {
+        let side = if i < 2 { 'P' } else { 'C' };
+        let id = format!("SPXW  {}{}{:08}", date.format("%y%m%d"), side, k * 1000);
+        let mut rows = series.iter().filter(|c| c.0 == id);
+        let Some(row) = rows.next() else { return Ok(None) };
+        if rows.next().is_some() || row.1 != k || row.2 != side {
+            return Err(FOUR_INVALID.into());
+        }
+        selected.push(row.clone());
+    }
+    Ok(Some(selected))
+}
+
+pub(super) async fn condor_snapshot(strikes: [u32; 4]) -> Result<Snapshot, String> {
+    let date = Utc::now().with_timezone(&New_York).date_naive();
+    #[cfg(all(target_os = "macos", feature = "managed-mac"))]
+    let supported = FOUR_SUPPORT.load(std::sync::atomic::Ordering::Acquire);
+    #[cfg(not(all(target_os = "macos", feature = "managed-mac")))]
+    let supported = true;
+    let selected = select_four(strikes, date, &SERIES.lock().unwrap(), supported)?;
+    let Some(ids) = selected else {
+        // Discovery is the entire poll. Do not follow it with a second request.
+        return super::order_snapshot().await;
+    };
+    let start = Instant::now();
+    let quotes = tokio::time::timeout(Duration::from_millis(REQUEST), request(&ids))
+        .await.map_err(|_| NETWORK)?
+        .map_err(|e| if e == INVALID { FOUR_INVALID.to_string() } else { e })?;
+    let now = Utc::now();
+    if now.with_timezone(&New_York).date_naive() != date || start.elapsed().as_millis() >= u128::from(REQUEST) {
+        return Err(NETWORK.into());
+    }
+    // Entry and Paper consumers check all timestamps together at use time,
+    // including the oldest age, future timestamps and the inter-leg gap.
+    Ok(Snapshot {
+        targeted: true, date: date.to_string(), received: now.timestamp_millis(),
+        quotes, spot: None, gex: None,
+    })
+}
+
+fn decode(data: &Value, contracts: &[Contract]) -> Result<Vec<Quote>, String> {
+    if data.as_object().map(|m| m.len()) != Some(contracts.len()) {
         return Err(INVALID.into());
     }
     contracts
@@ -111,6 +179,11 @@ fn decode(data: &Value, contracts: &[Contract; 2]) -> Result<Vec<Quote>, String>
                 return Err(INVALID.into());
             }
             let q = &row["quote"];
+            if contracts.len() == 4 && ["bidSize", "askSize"].iter().any(|k| {
+                !q[*k].is_null() && !q[*k].as_u64().is_some_and(|n| n <= 1_000_000)
+            }) {
+                return Err(FOUR_INVALID.into());
+            }
             Ok(Quote {
                 symbol: symbol.clone(),
                 strike: *strike,
@@ -126,7 +199,7 @@ fn decode(data: &Value, contracts: &[Contract; 2]) -> Result<Vec<Quote>, String>
         .collect()
 }
 
-async fn direct(contracts: &[Contract; 2]) -> Result<reqwest::Response, String> {
+async fn direct(contracts: &[Contract]) -> Result<reqwest::Response, String> {
     static RETRY: Mutex<Option<Instant>> = Mutex::new(None);
     if let Some(wait) = RETRY.lock().unwrap().and_then(|at| at.checked_duration_since(Instant::now())) {
         let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
@@ -141,7 +214,7 @@ async fn direct(contracts: &[Contract; 2]) -> Result<reqwest::Response, String> 
             .map_err(|_| NETWORK)?;
         let _ = HTTP.set(client);
     }
-    let symbols = format!("{},{}", contracts[0].0, contracts[1].0);
+    let symbols = symbol_list(contracts);
     let token = crate::auth::access()
         .await
         .map_err(|_| "Check market-data sign-in.")?;
@@ -155,7 +228,7 @@ async fn direct(contracts: &[Contract; 2]) -> Result<reqwest::Response, String> 
         .await
         .map_err(|_| NETWORK)
         .map_err(String::from)?;
-    if response.status().as_u16() == 429 {
+    if contracts.len() == 2 && response.status().as_u16() == 429 {
         let wait = response
             .headers()
             .get("retry-after")
@@ -167,11 +240,11 @@ async fn direct(contracts: &[Contract; 2]) -> Result<reqwest::Response, String> 
     Ok(response)
 }
 
-async fn request(contracts: &[Contract; 2]) -> Result<Vec<Quote>, String> {
+async fn request(contracts: &[Contract]) -> Result<Vec<Quote>, String> {
     let mut response = if crate::MANAGED {
         #[cfg(all(target_os = "macos", feature = "managed-mac"))]
         {
-            let symbols = format!("{},{}",contracts[0].0,contracts[1].0);
+            let symbols = symbol_list(contracts);
             crate::managed::quotes(Some(symbols),Duration::from_millis(REQUEST)).await?
         }
         #[cfg(not(all(target_os = "macos", feature = "managed-mac")))]
@@ -180,7 +253,7 @@ async fn request(contracts: &[Contract; 2]) -> Result<Vec<Quote>, String> {
     match response.status().as_u16() {
         200 => (),
         401 | 403 => return Err("Check market-data authorization.".into()),
-        429 => return Err(super::limit_message(response.headers(), crate::MANAGED)),
+        429 => return Err(super::record_limit(response.headers())),
         409 if crate::MANAGED => return Err("Quote provider version mismatch.".into()),
         503 if crate::MANAGED => (),
         _ => return Err(NETWORK.into()),
@@ -197,9 +270,11 @@ async fn request(contracts: &[Contract; 2]) -> Result<Vec<Quote>, String> {
         return Err(match error["reason"].as_str() {
             Some("renewal") => "Waiting for provider authorization renewal.",
             Some("authorization") => "Quote provider rejected authorization.",
+            Some("timeout") if contracts.len() == 4 => "Four-contract quote request timed out.",
             Some("timeout") => "Two-contract quote request timed out.",
             Some("connection") => "Quote provider connection lost.",
             Some("upstream") => "Quote provider returned a server error.",
+            Some("invalid") if contracts.len() == 4 => FOUR_INVALID,
             Some("invalid") => "Incomplete or invalid two-contract response.",
             _ => "Quote provider temporarily unavailable.",
         }.into());
@@ -255,6 +330,49 @@ pub async fn monitor_pair(short: String, long: String) -> Result<Pair, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn condor_selection_requires_a_verified_expiry_and_provider_support() {
+        let date = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
+        let strikes = [6875, 6900, 7010, 7030];
+        let rows = vec![
+            ("SPXW  261216C07030000".into(), 7030, 'C'),
+            ("SPXW  261216P06900000".into(), 6900, 'P'),
+            ("SPXW  261216C07010000".into(), 7010, 'C'),
+            ("SPXW  261216P06875000".into(), 6875, 'P'),
+        ];
+        let ids = select_four(strikes, date, &rows, true).unwrap().unwrap();
+        assert_eq!(symbol_list(&ids), "SPXW  261216P06875000,SPXW  261216P06900000,SPXW  261216C07010000,SPXW  261216C07030000");
+        for bad in [[0, 1, 2, 3], [1, 3, 3, 4], [1, 3, 2, 4], [1, 2, 3, 100000]] {
+            assert!(select_four(bad, date, &rows, true).is_err());
+        }
+        assert!(select_four(strikes, date, &rows, false).unwrap().is_none());
+        assert!(select_four(strikes, date, &rows[1..], true).unwrap().is_none());
+        assert!(select_four(strikes, date.succ_opt().unwrap(), &rows, true).unwrap().is_none());
+        let mut duplicate = rows.clone();
+        duplicate.push(rows[1].clone());
+        assert!(select_four(strikes, date, &duplicate, true).is_err());
+
+        let mut data = json!({});
+        for (id, _, _) in &rows {
+            data[id.as_str()] = json!({"assetMainType":"OPTION","realtime":true,"symbol":id,
+                "quote":{"bidPrice":1.0,"askPrice":1.05,"quoteTime":1000,"askSize":3}});
+        }
+        let decoded = decode(&data, &ids).unwrap();
+        assert_eq!(decoded.len(), 4);
+        assert_eq!(decoded[0].strike, 6875);
+        assert_eq!(decoded[3].ask_size, Some(3));
+        let last = ids[3].0.as_str();
+        for (field, value) in [("symbol", json!("wrong")), ("realtime", json!(false)), ("quote", Value::Null)] {
+            let mut bad = data.clone();
+            bad[last][field] = value;
+            assert!(decode(&bad, &ids).is_err());
+        }
+        data[last]["quote"]["askSize"] = json!(-1);
+        assert!(decode(&data, &ids).is_err());
+        data.as_object_mut().unwrap().remove(last);
+        assert!(decode(&data, &ids).is_err());
+    }
+
     fn pair() -> [Contract; 2] {
         [
             ("SPXW  261216P06900000".into(), 6900, 'P'),

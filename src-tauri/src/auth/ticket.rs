@@ -160,7 +160,7 @@ pub async fn review_vertical(
         return Err("Refresh account first.".into());
     }
     let chain =
-        serde_json::to_value(crate::market::schwab_snapshot().await?).map_err(|_| EXPIRED)?;
+        serde_json::to_value(crate::market::order_snapshot().await?).map_err(|_| EXPIRED)?;
     let now = Utc::now();
     let (payload, risk, expires) = build(
         &chain,

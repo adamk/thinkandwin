@@ -160,3 +160,88 @@ test('the four-leg desk restores through the shared chain, blocks delayed respon
   assert.equal(saved.day.trades,1);assert.equal(saved.day.pnl,-42000);
   assert.deepEqual(methods,['schwab_snapshot','schwab_snapshot','paper_spx_close']);
 });
+
+test('condor timestamps identify the offending strike and preserve hard limits',()=>{
+  const o=ticket(),snap=snapshot();
+  snap.quotes[0].time=now-1500;
+  assert.doesNotThrow(()=>c.quote(o,snap,now));
+  snap.quotes[0].time--;
+  assert.throws(()=>c.quote(o,snap,now),/6975P.*1501 ms/);
+  for(const q of snap.quotes)q.time=now-4999;
+  assert.doesNotThrow(()=>c.quote(o,snap,now));
+  snap.quotes[3].time--;
+  assert.throws(()=>c.quote(o,snap,now),/7130C.*5000 ms/);
+  snap.quotes[3].time=now+1;
+  assert.throws(()=>c.quote(o,snap,now),/7130C.*ahead/);
+  snap.quotes[3].time=null;
+  assert.throws(()=>c.quote(o,snap,now),/7130C.*timestamp/);
+});
+
+test('condor axis labels all four strikes without collisions on uneven wings',()=>{
+  class Node {
+    children=[];
+    append(...items){this.children.push(...items);}
+    replaceChildren(){this.children=[];}
+    setAttribute(k,v){this[k]=v;}
+  }
+  const document={createElement:()=>new Node(),createElementNS:()=>new Node()};
+  const view=runInNewContext(source+'\n;condorView',{dollars:String,document});
+  for(const kind of ['IC','RIC'])for(const strikes of [[6975,7000,7100,7130],[6800,6805,6810,7210],[6800,7200,7205,7210]]){
+    const box=new Node();
+    view.chart(box,{...ticket(kind),...c.select(kind,snapshot(),{mode:'manual',put:strikes[1],call:strikes[2],pw:strikes[1]-strikes[0],cw:strikes[3]-strikes[2]},now)});
+    const labels=box.children[1].children.filter(e=>e['text-anchor']==='middle');
+    assert.deepEqual(labels.slice(0,4).map(e=>Number(e.textContent)),strikes);
+    for(let i=1;i<4;i++)assert.ok(labels[i].x-labels[i-1].x>=56);
+    assert.match(labels[4].textContent,/SPX/);
+  }
+});
+
+for(const [reason,wait] of [['Rate limited. Schwab. Retry in 75 seconds.',75],
+  ['Quote provider temporarily unavailable. Retry in 30 seconds.',30]]){
+  test('Paper chart survives expiration and '+wait+'s cooldown without authorizing stale entries',async()=>{
+    let at=now,calls=0,writes=0;
+    const fields={},timers=new Map(),node=()=>({value:'',hidden:true,options:[],children:[],
+      append(...items){this.children.push(...items);},insertBefore(){},setAttribute(){},replaceChildren(){this.children=[];}});
+    const el=id=>fields[id]??=node(),f=k=>el('sh'+k);
+    const window={__TAURI__:{core:{invoke:async (method,args)=>{
+      assert.equal(method,'schwab_snapshot');
+      assert.deepEqual([...args.strikes],[6975,7000,7100,7130]);
+      calls++;
+      if(calls===2)throw reason;
+      return snapshot(at);
+    }}}};
+    runInNewContext(source+'\n'+readFileSync('ui/shadow.js','utf8'),{window,el,dollars:String,
+      document:{createElement:node,createElementNS:node},Date:class extends Date{static now(){return at;}},
+      localStorage:{getItem:()=>null,setItem(){writes++;}},
+      setTimeout(fn,ms){timers.set(fn,ms);return fn;},clearTimeout(fn){timers.delete(fn);}});
+    f('Auto').checked=true;
+    window.showShadow(true);
+    for(const [k,v] of Object.entries({Side:'IC',Rule:'manual',Put:7000,Call:7100,PW:25,CW:30,Qty:2,
+      Batch:5,DayLoss:30000,DayTrades:5,Cap:30000,Fee:.65,Timer:20,Pricing:'Natural'}))f(k).value=String(v);
+    await f('Fetch').onclick();
+    const chart=f('CondorChart');
+    assert.equal(f('Submit').hidden,false,f('Violation').textContent);
+    const expire=[...timers].find(([,ms])=>ms===5000)[0];
+    at+=5000;timers.delete(expire);expire();
+    assert.equal(f('Submit').hidden,true);
+    assert.doesNotMatch(f('Age').textContent,/Live/);
+    assert.equal(chart.hidden,false);
+    assert.match(chart.children[0].textContent,/For reference only/);
+    await f('Fetch').onclick();
+    assert.equal(calls,2);
+    assert.match(f('Age').textContent,new RegExp('Auto-retry in '+wait+'s'));
+    assert.match(chart.children[0].textContent,/For reference only/);
+    at+=wait*1000-1;
+    await f('Fetch').onclick();f('Submit').onclick();
+    assert.equal(calls,2);assert.equal(writes,0);
+    assert.equal(f('Profit').textContent,'—');
+    at++;await f('Fetch').onclick();
+    assert.equal(calls,3);
+    assert.equal(f('Submit').hidden,false);
+    assert.doesNotMatch(chart.children[0].textContent,/For reference only/);
+    assert.equal(f('Cadence').textContent,wait===75?'10s':'5s');
+    f('Put').value='7010';f('Ticket').oninput({target:f('Put')});
+    assert.equal(chart.hidden,true);
+    assert.equal(writes,0);
+  });
+}

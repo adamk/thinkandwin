@@ -110,7 +110,7 @@ pub(super) async fn quote(ids:&V, day:&str)->Result<(Market,i64),String>{
 
 pub(super) async fn read_book(ids:&V,day:&str)->Result<Book,String>{
     if !active(day){return Err("Outside the verified expiration session.".into())}
-    let snap=tokio::time::timeout(std::time::Duration::from_secs(4),crate::market::schwab_snapshot())
+    let snap=tokio::time::timeout(std::time::Duration::from_secs(4),crate::market::order_snapshot())
         .await.map_err(|_|STALE)??;
     let chain=serde_json::to_value(snap).map_err(|_|STALE)?;
     prices(&chain,ids,day,Utc::now().timestamp_millis()).ok_or_else(||STALE.to_string())

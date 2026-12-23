@@ -17,12 +17,14 @@ fn adjust(p: &Plan, mut f: V) -> Result<Plan,String> {
     let mut next=p.clone();
     let n=size(&f);
     let stop=(gross(&f)*p.multiple+50*n-1)/(50*n)*5;
-    if let Some(buffer)=p.buffer {
+    // Legacy journals did not distinguish user-entered caps from buffers.
+    // Carry a nonzero legacy allowance as a fixed ceiling until edited.
+    next.stop_limit=Some(p.stop_limit.clone().unwrap_or_else(||{
+        if p.cap==p.stop {StopLimit::Buffer(0)} else {StopLimit::Fixed}
+    }));
+    if let Some(StopLimit::Buffer(buffer))=next.stop_limit.clone() {
         if buffer<0 || p.cap-p.stop!=buffer{return Err(CHANGED.into())}
         next.cap=stop.checked_add(buffer).ok_or(CHANGED)?;
-    } else if p.cap==p.stop {
-        next.cap=stop;
-        next.buffer=Some(0);
     }
     schedule::validate(p.take,p.schedule.as_ref(),f["width"].as_i64().ok_or(CHANGED)?,&today())?;
     (next.target,next.stop)=thresholds(&f,p.take,p.multiple,next.cap)?;
@@ -44,7 +46,7 @@ pub(super) fn preview(p:&Plan,payload:&V)->Result<V,String>{
         if !f["kind"].is_string(){f["credit"]=json!(total/n);}
         let next=adjust(p,f)?;
         result=json!({"key":p.key,"quantity":n,"gross":total,"take":p.take,
-            "multiple":p.multiple,"buffer":next.buffer,"target":next.target,"stop":next.stop,
+            "multiple":p.multiple,"buffer":match next.stop_limit{Some(StopLimit::Buffer(b))=>Some(b),_=>None},"target":next.target,"stop":next.stop,
             "cap":next.cap,"schedule":next.schedule,"package":next.package.as_ref().map(|a|&a.levels)});
     }
     Ok(result)
@@ -92,6 +94,10 @@ pub(super) async fn triggered(p:&Plan)->Result<bool,String>{
     }
 }
 
+fn awaiting_cancel(o:&Order,b:&V)->bool {
+    o.cancel_requested || b["status"]=="PENDING_CANCEL"
+}
+
 pub(super) async fn monitor(mut o:Order,a:&V,b:&V,id:u64,token:&str)->Result<bool,String>{
     if !session() || o.day!=today(){return Err("Session ended. Check scale-in and exits at Schwab.".into())}
     let (f,terminal)=verified(&o,a,b,id)?;
@@ -103,9 +109,15 @@ pub(super) async fn monitor(mut o:Order,a:&V,b:&V,id:u64,token:&str)->Result<boo
         resume(p)?;
         return Ok(false);
     }
-    let text=format!("Scale-in #{id} · {} open · {:.4} avg {}",size(f),
+    let terms=if p.package.is_some() {
+        "Fixed package rules".to_string()
+    } else {
+        let target=if p.take==100{"No target".into()}else{format!("Target ≤ {:.2}",p.target as f64/100.)};
+        format!("{target} · Stop ≥ {:.2} · Limit {:.2}",p.stop as f64/100.,p.cap as f64/100.)
+    };
+    let text=format!("Scale-in #{id} · {} open · {:.4} avg {} · {terms}",size(f),
         gross(f) as f64/size(f) as f64/100.,if f["kind"]=="RIC"{"debit"}else{"credit"});
-    if o.cancel_requested || b["status"]=="PENDING_CANCEL" {
+    if awaiting_cancel(&o,b) {
         message(format!("{text} · Cancellation unconfirmed. Check Schwab. Close waits for final quantity."));
     } else if triggered(&p).await? {
         if b["cancelable"]!=true || !session() || !a["management"]["cancel"].as_array()
@@ -129,7 +141,7 @@ mod tests {
     use super::*;
     fn vertical()->Plan{
         Plan{key:"armed".into(),base:"test".into(),package:None,schedule:None,
-            buffer:Some(10),take:50,multiple:20,target:50,stop:200,cap:210,
+            stop_limit:Some(StopLimit::Buffer(10)),take:50,multiple:20,target:50,stop:200,cap:210,
             fill:json!({"id":"1","short":"SPXW  261216P06890000","long":"SPXW  261216P06870000",
                 "width":2000,"credit":100,"quantity":2,"gross":200,"day":"261216"})}
     }
@@ -143,7 +155,10 @@ mod tests {
         assert_eq!(result["stop"],230);
         assert_eq!(result["cap"],240);
         assert_eq!(result["quantity"],3);
-        p.buffer=None;
+        p.stop_limit=None;
+        p.cap=p.stop;
+        assert_eq!(preview(&p,&payload).unwrap()["cap"],230);
+        p.cap=210;
         assert!(preview(&p,&payload).is_err());
         p.cap=250;
         assert_eq!(preview(&p,&payload).unwrap()["cap"],250);
@@ -168,6 +183,45 @@ mod tests {
         }
     }
     #[test]
+    fn condor_pending_and_canceled_partial_reconcile_four_legs_in_both_directions(){
+        let legs=json!(["SPXW  261223P06975000","SPXW  261223P07000000",
+            "SPXW  261223C07100000","SPXW  261223C07130000"]);
+        for rev in [true,false] {
+            let f=json!({"kind":if rev{"RIC"}else{"IC"},"id":"1","legs":legs,
+                "width":3000,"day":"261223","quantity":2,"gross":400});
+            let levels=json!({"target":if rev{300}else{100},"stop":if rev{100}else{300},
+                "sideStop":null,"minutes":15});
+            let p=package::plan(f.clone(),"test".into(),serde_json::from_value(levels).unwrap(),None).unwrap();
+            let payload=condor::payload(&legs,rev,true,2,200);
+            let mut o=Order::new(p.base.clone(),payload.clone(),None,None,999999);
+            o.id=Some(2);o.prior=Some(f.clone());o.protection=Some(p.clone());o.day="261223".into();
+            let mut b=payload;
+            b["price"]=json!(2.0);b["filledQuantity"]=json!(1);b["remainingQuantity"]=json!(1);
+            b["orderId"]=json!(2);
+            let mut execs=vec![];
+            for i in 0..4usize {
+                b["orderLegCollection"][i]["legId"]=json!(i+1);
+                execs.push(json!({"legId":i+1,"quantity":1,"price":if i==0||i==3{1.0}else{2.0}}));
+            }
+            b["orderActivityCollection"]=json!([{"executionType":"FILL","executionLegs":execs}]);
+            for status in ["WORKING","PENDING_CANCEL","CANCELED"] {
+                b["status"]=json!(status);
+                let combined=positions::combine(&f,&entry_execution(&b,&o.day).unwrap()).unwrap();
+                let a=json!({"complete":true,"management":{"fills":[combined]},
+                    "orders":[{"id":"2","local":true,"filled":1,"status":status}]});
+                let (actual,done)=verified(&o,&a,&b,2).unwrap();
+                assert_eq!(done,status=="CANCELED");
+                let next=adjust(&p,actual.clone()).unwrap();
+                assert_eq!(size(&next.fill),3);
+                assert_eq!(gross(&next.fill),600);
+                let mut malformed=b.clone();
+                malformed["orderActivityCollection"][0]["executionLegs"].as_array_mut().unwrap().pop();
+                assert!(verified(&o,&a,&malformed,2).is_err());
+            }
+        }
+    }
+
+    #[test]
     fn partial_add_cancel_and_late_fill_are_reconciled_once(){
         let p=vertical();
         let leg=|i:usize,side:&str|json!({"legId":i,"quantity":2,"instruction":side,
@@ -180,7 +234,11 @@ mod tests {
         o.cancel_requested=true;
         let saved=serde_json::to_string(&Journal::Order(o)).unwrap();
         let Journal::Order(o)=serde_json::from_str(&saved).unwrap() else{panic!()};
-        assert!(o.cancel_requested);
+        assert!(awaiting_cancel(&o,&payload));
+        let mut fresh=o.clone();
+        fresh.cancel_requested=false;
+        assert!(!awaiting_cancel(&fresh,&payload));
+        assert!(awaiting_cancel(&fresh,&json!({"status":"PENDING_CANCEL"})));
         for (status,n,end) in [("WORKING",0,false),("CANCELED",0,true),
             ("WORKING",1,false),("CANCELED",1,true),("FILLED",2,true)] {
             let mut b=payload.clone();

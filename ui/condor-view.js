@@ -113,9 +113,9 @@ const condorView=(()=>{
     add(box,'div',(end?'Expired':o.phase)+' · '+open+' open · '+o.closed+' closed · '+o.filled+' of '+o.qty+' entered','posState');
     add(box,'div',legs(o).join(' · '));
     if(o.reason)add(box,'div',o.reason,'posOrder');
-    if(!end&&o.phase==='Working')add(box,'div','Entry '+entry(o)+' limit '+pts(o.limit)+' · Exits wait for entry completion or cancellation of the remainder.','posWarning');
+    if(!end&&o.phase==='Working')add(box,'div','Entry '+entry(o)+' limit '+pts(o.limit)+(o.scaling?' · Unfilled additions are canceled on an exit trigger.':' · Exits wait for entry completion or cancellation of the remainder.'),'posWarning');
     if(!end&&o.phase==='Closing')add(box,'div','Closing '+exit(o)+' limit '+pts(o.closeLimit)+' · '+(o.closeTo-o.closed)+' remaining','posWarning');
-    if(open&&!end&&o.phase==='Open')add(box,'div',rules(o),'posOrder');
+    if(open&&!end&&(o.phase==='Open'||o.scaling&&o.phase==='Working'))add(box,'div',rules(o),'posOrder');
     if(o.filled){
       const grid=add(box,'div','','posGrid');
       for(const [label,value] of [['Trade net P&L',t.net==null?'—':dollars(t.net)],['Realized net',dollars(t.realizedNet)],
@@ -152,5 +152,5 @@ const condorView=(()=>{
       ' · Put tail / center / call tail '+[a,b,d].map(k=>dollars(condor.sign(o)*(v-condor.payoff(o,k*100))*n)).join(' / ');
     box.append(list,svg,caption);box.hidden=false;
   }
-  return {fields,editor,readPlan,livePlan,liveSummary,read,summary,history,card,chart};
+  return {rules,fields,editor,readPlan,livePlan,liveSummary,read,summary,history,card,chart};
 })();

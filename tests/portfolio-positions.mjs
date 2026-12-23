@@ -5,7 +5,7 @@ import {runInNewContext} from 'node:vm';
 
 const read=k=>readFileSync('ui/'+k+'.js','utf8');
 const ctx={};
-runInNewContext([read('book'),read('costs'),read('simulated'),read('shadow').split('(() => {')[0]].join('\n'),ctx);
+runInNewContext([read('book'),read('costs'),read('simulated'),read('condor'),read('shadow').split('(() => {')[0]].join('\n'),ctx);
 const date='2026-12-23';
 const position=(f={})=>({date,qty:2,phase:'Open',short:'A',long:'B',filled:2,closed:0,
   gross:18000,paid:0,slip:100,fee:65,entryFees:260,take:0,width:100000,...f});
@@ -47,7 +47,8 @@ test('overlap, working orders, size, existing exits and combined cap block only 
   assert.throws(()=>ctx.paperAddition(ticket({short:'B',long:'A'}),[p]),/Shared legs/);
   assert.throws(()=>ctx.paperAddition(o,[position({phase:'Closing'})]),/working/);
   assert.throws(()=>ctx.paperAddition(o,[position({closed:1})]),/before any close/);
-  assert.throws(()=>ctx.paperAddition(o,[position({take:60})]),/manual exits/);
+  assert.equal(ctx.paperAddition(o,[position({take:60,stop:2})]).take,60);
+  assert.throws(()=>ctx.paperAddition({...o,take:50},[p]),/inherit exits/);
   assert.throws(()=>ctx.paperAddition(ticket({qty:29}),[p]),/30 total/);
   assert.throws(()=>ctx.paperAddition(ticket({cap:274279}),[p]),/Combined/);
   assert.equal(ctx.paperAddition(ticket({cap:274280}),[p]),p);
@@ -100,5 +101,85 @@ test('edited condor exits use weighted premium instead of the last add limit',()
       plan:{minutes:0,sideStop:null,target:kind==='IC'?19000:21000,stop:kind==='IC'?21000:19000}};
     assert.doesNotThrow(()=>api.plan(o));
     assert.throws(()=>api.plan({...o,plan:{...o.plan,target:kind==='IC'?20500:19500}}));
+  }
+});
+
+const now=Date.parse('2026-12-23T15:00:00Z');
+const quote=(time,credit,debit,entrySize=1)=>({credit,debit,shortId:'A',longId:'B',
+  width:100000,shortTime:time,longTime:time,entrySize,closeSize:5,shortAsk:debit});
+const armed=(overrides={},order={})=>{
+  const prior=position({take:50,stop:2,buffer:1000,triggerMode:'Natural',nearest:true,limit:9000,...overrides});
+  const add=ticket({qty:2,limit:8500,mid:10000,batch:5,st:0,lt:0,delay:0,...order});
+  return ctx.paperIncrease(add,ctx.paperAddition(add,[prior]));
+};
+
+test('Paper scale-in uses actual fills, tracks the pending remainder and closes only confirmed size',()=>{
+  const o=armed();
+  ctx.portfolioTick(o,quote(now,12000,13000),now);
+  assert.equal(o.phase,'Working');assert.equal(o.filled,3);assert.equal(o.entries,2);
+  assert.equal(ctx.shadowLevels(o).target,5000);assert.equal(ctx.shadowLevels(o).stop,20000);
+  const saved=JSON.parse(JSON.stringify(o));
+  ctx.portfolioTick(saved,quote(now,21500,22000),now);
+  assert.equal(saved.phase,'Working');
+  ctx.portfolioTick(saved,quote(now+1,21500,22000),now+1);
+  assert.equal(saved.phase,'Closing');assert.equal(saved.closeTo,3);
+  assert.equal(saved.qty,3);assert.equal(saved.maxDebit,21000);
+  assert.equal(saved.reason,'Stop');assert.equal(saved.closed,0);
+  ctx.portfolioTick(saved,quote(now+2,19500,20000),now+2);
+  assert.equal(saved.phase,'Closed');assert.equal(saved.closed,3);assert.equal(saved.entries,2);
+});
+
+test('full scale, cancel with zero fills and cancel after a partial preserve the plan and entry counts',()=>{
+  const o=armed();
+  ctx.portfolioTick(o,quote(now,12000,13000),now);
+  const partial={...o};
+  ctx.finishAddition(partial);partial.phase='Open';
+  assert.equal(partial.qty,3);assert.equal(partial.entries,2);
+  assert.equal(ctx.shadowLevels(partial).stop,20000);
+  ctx.portfolioTick(o,quote(now+1,14000,15000),now+1);
+  assert.equal(o.entries,2);assert.equal(o.filled,4);assert.equal(o.phase,'Open');
+  assert.equal(ctx.shadowLevels(o).target,5500);assert.equal(ctx.shadowLevels(o).stop,22000);
+  ctx.portfolioTick(o,quote(now+2,5000,5500),now+2);
+  assert.equal(o.reason,'Target');assert.equal(o.closeTo,4);
+  const unfilled=armed();ctx.finishAddition(unfilled);
+  assert.equal(unfilled.qty,2);assert.equal(unfilled.limit,9000);assert.equal(unfilled.entries,1);
+  assert.equal(ctx.shadowLevels(unfilled).stop,18000);
+  assert.throws(()=>armed({stopCap:18000},{limit:13000}),/invalidate/);
+});
+
+test('confirmed and scheduled triggers still protect existing quantity while an add waits',()=>{
+  const o=armed({triggerMode:'Confirmed'},{ready:now+60000});
+  ctx.portfolioTick(o,quote(now,18500,19000),now);
+  assert.equal(o.phase,'Working');assert.ok(o.pendingStop);
+  ctx.portfolioTick(o,quote(now+10,18500,19000),now+10);
+  assert.equal(o.phase,'Closing');assert.equal(o.closeTo,2);assert.equal(o.entries,1);
+  const timed=armed({take:100,schedule:{day:'261223',minutes:20,cap:160}});
+  const due=Date.parse('2026-12-23T20:40:00Z');
+  ctx.portfolioTick(timed,quote(due,10000,12000),due);
+  assert.equal(timed.reason,'Scheduled');assert.equal(timed.closeTo,2);
+  assert.equal(timed.maxDebit,12000);
+});
+
+for(const kind of ['IC','RIC'])test(kind+' scale-in preserves fixed prices and checks the correct closing side',()=>{
+  const reverse=kind==='RIC',sign=reverse?-1:1;
+  const v={kind,legs:['L','M','N','O'],exchange:0,regulatory:0,saleFee:0,
+    impact:0,delay:0,ready:1,batch:2,times:[1,1,1,1],log:[],exitFees:0};
+  const prior=position({...v,gross:sign*40000,entryFees:520,limit:20000,
+    plan:{target:reverse?30000:10000,stop:reverse?10000:30000,sideStop:reverse?null:25000,minutes:20}});
+  const add=ticket({...v,qty:2,limit:20000,plan:{minutes:0,stop:null,target:null,sideStop:null}});
+  const o=ctx.paperIncrease(add,ctx.paperAddition(add,[prior]));
+  const q=(time,exit)=>({times:Array(4).fill(time),entry:20000+sign*1000,exit,mid:20000,
+    entrySize:1,closeSize:3,rows:[],put:{ask:12000},call:{ask:11000}});
+  ctx.portfolioTick(o,q(now,20000+sign*2000),now);
+  assert.equal(o.phase,'Working');assert.equal(o.filled,3);assert.equal(o.entries,2);
+  assert.equal(o.gross,sign*60000+1000);assert.deepEqual(o.plan,prior.plan);
+  for(const trigger of ['stop','target',...(!reverse?['sideStop']:[])]){
+    const pending=JSON.parse(JSON.stringify(o)),price=prior.plan[trigger];
+    const book=q(now+1,price);
+    if(trigger==='sideStop')book.put.ask=price;
+    ctx.portfolioTick(pending,book,now+1);
+    assert.equal(pending.phase,'Closing');assert.equal(pending.closeTo,3);
+    assert.equal(pending.closeLimit,price);assert.equal(pending.entries,2);
+    assert.equal(pending.reason,trigger==='sideStop'?'Wing stop':trigger==='stop'?'Stop':'Target');
   }
 });

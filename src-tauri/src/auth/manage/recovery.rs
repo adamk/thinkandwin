@@ -187,6 +187,7 @@ pub(in crate::auth) fn entry(
     fee_reserve: u64,
     prior:Option<V>,
     protection:Option<&V>,
+    deadline:i64,
 ) -> Result<Order, String> {
     let mut o = Order::new(base, payload, None, exits, cap);
     o.fee_reserve = fee_reserve;
@@ -200,6 +201,10 @@ pub(in crate::auth) fn entry(
             || scale::preview(&p,&o.payload)?!=*approval {return Err(CHANGED.into())}
         o.protection=Some(p);
         write(Journal::Order(o.clone()))?;
+        if !session() || Utc::now().timestamp_millis()>=deadline {
+            write(Journal::Armed(o.protection.clone().ok_or(CHANGED)?))?;
+            return Err("Review expired. Existing exits retained.".into())
+        }
         s.plan=None;
         s.health=V::Null;
         s.message="Submitting protected scale-in · Awaiting acknowledgement".into();
@@ -261,7 +266,11 @@ pub(in crate::auth) fn acknowledge(
         return Err(UNKNOWN.into());
     };
     order.id = Some(id);
-    write(Journal::Order(order))?;
+    if let Err(e)=write(Journal::Order(order)){
+        message(format!("{e} Order acknowledged but monitoring unconfirmed. Verify at Schwab."));
+        start();
+        return Err(e)
+    }
     let text = format!("Order #{id} acknowledged · Fill unconfirmed");
     message(text.clone());
     start();
@@ -288,8 +297,8 @@ fn start() {
         let mut retries = 0;
         loop {
             let guard = ACCOUNT_SESSION.lock().await;
-            let protected=matches!(read(),Ok(Some(Journal::Order(o))) if o.protection.is_some() && o.id.is_some() && o.day==today() && session());
-            let keep = match reconcile().await {
+            let mut protected=false;
+            let keep = match reconcile(&mut protected).await {
                 Ok(keep) => {
                     retries = 0;
                     keep
@@ -472,8 +481,9 @@ fn confirmed_entry<'a>(order:&Order,broker:&V,a:&'a V,id:u64)->Option<&'a V> {
     };
     a["management"]["fills"].as_array()?.iter().find(|f|**f==expected)
 }
-async fn reconcile() -> Result<bool, String> {
+async fn reconcile(protected:&mut bool) -> Result<bool, String> {
     let Some(j) = read()? else { return Ok(false) };
+    *protected=matches!(&j,Journal::Order(o) if o.protection.is_some() && o.id.is_some() && o.day==today() && session());
     let token = account_token().await?;
     let (a, base) = snapshot(&token).await?;
     let mut order = match j {
@@ -637,7 +647,7 @@ async fn reconcile() -> Result<bool, String> {
                     if rules.package.is_some() || f["kind"].is_string(){return Err(CHANGED.into())}
                     let (target, stop) = rules.filled_levels(f)?;
                     resume(Plan {
-                        buffer: Some(rules.buffer),
+                        stop_limit: Some(StopLimit::Buffer(rules.buffer)),
                         package: None,
                         schedule: rules.schedule.clone(),
                         take: rules.take,
@@ -678,9 +688,14 @@ pub(super) fn record_cancel(id:u64,base:&str)->Result<(),String>{
     }
     Ok(())
 }
-pub(in crate::auth) async fn check_trigger(approval:&V)->Result<(),String>{
+pub(in crate::auth) async fn check_trigger(approval:&V,book:Option<condor::Book>)->Result<(),String>{
     let Some(Journal::Armed(p))=read()? else{return Err(CHANGED.into())};
-    if approval["key"]!=p.key || scale::triggered(&p).await? {
+    let triggered=match (p.package.is_some(),book){
+        (true,Some(b))=>package::decide(&p,b).is_some(),
+        (false,None)=>scale::triggered(&p).await?,
+        _=>return Err(CHANGED.into()),
+    };
+    if approval["key"]!=p.key || triggered {
         return Err("Exit triggered or plan changed. Check the existing position.".into())
     }
     Ok(())
@@ -872,7 +887,7 @@ pub(in crate::auth) fn decorate(a: &mut V, base: &str) {
                     }
                 }
             }
-            tracked.push(json!({"id":o.id.unwrap().to_string(),"slot":i,"symbols":positions::payload_symbols(&o.payload)}));
+            tracked.push(json!({"protected":o.protection.is_some(),"id":o.id.unwrap().to_string(),"slot":i,"symbols":positions::payload_symbols(&o.payload)}));
         }
     }
     a["management"]["tracked"]=tracked.first().map(|r|r["id"].clone()).unwrap_or(V::Null);

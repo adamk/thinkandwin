@@ -69,7 +69,7 @@ function monitorHealth(status,now){
       const reload=status.slots?status.slots.some((s,i)=>{
         const prev=all.slots?.[i];
         return prev&&(s.tracking!==prev.tracking||s.busy!==prev.busy||s.waiting!==prev.waiting||
-          (s.tracking&&s.message?.includes('of ')&&prev.message!==s.message));
+          (s.tracking&&(s.message?.includes('of ')||s.message?.startsWith('Scale-in #'))&&prev.message!==s.message));
       }):(status.tracking&&status.message?.includes('of ')&&monitor.message!==status.message)||(monitor.tracking&&!status.tracking)||(monitor.waiting&&!status.waiting)||(monitor.busy&&!status.busy)||(!monitor.attempted&&status.attempted);
       const before=monitor;
       all=status;monitor=selectedStatus(snapshot);
@@ -192,11 +192,11 @@ function monitorHealth(status,now){
       }
       const add=node('button','Add to position #'+fill.id);
       const armed=all.slots?.some(s=>s.rules?.id===fill.id);
-      add.disabled=!!(armed||fill.working||fill.opened||fill.quantity>=30||data.management.unresolved||
+      add.disabled=!!(fill.working||fill.opened||fill.quantity>=30||data.management.unresolved||
         data.management.pending?.length||!data.complete);
       add.onclick=()=>{if(!add.disabled&&snapshot===data)window.addLivePosition?.(fill);};
-      panel.append(add,node('small',armed?'Existing exits are armed. Adding is unavailable while they are active.':
-        'Use the order ticket for different legs. Scale-ins require manual exits, up to 30 total before any close. Review and rearm after fills.'));
+      panel.append(add,node('small',armed?'Add to position keeps the exit rules. Review the combined size and authorize automatic exits before sending.':
+        'Use the order ticket for different legs. Add up to 30 total before any close. Existing exit rules carry over.'));
     }
     snapshot=data;
     monitor=selectedStatus(data);

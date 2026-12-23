@@ -10,7 +10,8 @@
     const panel=el('spreadPanel');
     panel.replaceChildren();panel.hidden=true;
     const fill=data?.management?.fill;
-    if(!fill||(monitor.waiting&&!fill.working))return;
+    const protectedAdd=monitor?.waiting&&data?.management?.pending?.some(o=>o.slot===monitor.slot&&o.protected);
+    if(!fill||(monitor.waiting&&!fill.working&&!protectedAdd))return;
     const {short,long,width,quantity=1}=fill;
     const four=!!fill.kind,reverse=fill.kind==='RIC',sign=reverse?-1:1;
     const unit=reverse?'credit':'debit';
@@ -39,7 +40,7 @@
       panel.append(node('small',fill.legs.map((id,i)=>(condor.buys(fill,i)?'Long ':'Short ')+id).join(' · ')));
       const levels=monitor.rules?.id===fill.id&&monitor.key&&monitor.rules.package;
       panel.append(node('strong',levels?'Local exits armed · '+condorView.liveSummary(fill.kind,fill.day,levels):
-        monitor.waiting?'Waiting for entry completion · Exits paused':
+        protectedAdd?'Inherited exits · Check scale-in monitor above':monitor.waiting?'Waiting for entry completion · Exits paused':
         monitor.busy||monitor.attempted?'Verify closing fills at Schwab.':'No automatic exits armed.'));
     }else if(window.positionPayoff){
       const payoff=node('section');payoff.className='spreadVisual';
@@ -52,9 +53,10 @@
         (fill.closedDebit/closed/100).toFixed(4)+' · Est. realized gross P&L '+dollars(realized)));
       if(fill.working)panel.append(node('small','Closing order #'+fill.closeId+' · '+(fill.closeRequested-fill.closeFilled)+' still pending. Wait for a final status before closing again.'));
       else if(!four&&!monitor.key&&!monitor.busy&&!monitor.attempted&&!data.management.tracked&&data.complete!==false)panel.append(node('small','Local exits off. Review remaining spreads or arm new exits.'));
-    }else if(fill.requested)panel.append(node('small',quantity+' of '+fill.requested+' filled · '+(fill.working?'Cancel remainder to resolve entry. Exits paused.':'Remainder ended.')));
+    }else if(fill.requested)panel.append(node('small',quantity+' of '+fill.requested+' filled · '+(protectedAdd?'See scale-in monitor.':fill.working?'Cancel remainder to resolve entry. Exits paused.':'Remainder ended.')));
     const locked=fill.working||monitor.busy||monitor.attempted||data.complete===false||data.management.unresolved||data.management.tracked;
-    if(locked&&!fill.working)panel.append(node('small','Close pending reconciliation. Check remaining exposure at Schwab.'));
+    if(protectedAdd)panel.append(node('small','Scale-in pending · Confirmed fills determine the closing quantity. Check monitoring status.'));
+    else if(locked&&!fill.working)panel.append(node('small','Close pending reconciliation. Check remaining exposure at Schwab.'));
     const form=node('details'),label=node('label',reverse?'Minimum closing credit (pts)':'Maximum closing debit (pts)'),price=node('input');
     price.type='number';price.min='0.05';price.step='0.05';label.append(price);
     const use=node('button','Use natural'),summary=node('pre'),prompt=node('label'),code=node('input'),send=node('button','Send real close');

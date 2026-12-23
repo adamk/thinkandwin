@@ -202,9 +202,14 @@ pub async fn cancel_live(order: V, suffix: String, confirmation: String) -> Resu
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
+enum StopLimit {
+    Fixed,
+    Buffer(i64),
+}
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Plan {
     #[serde(default,skip_serializing_if="Option::is_none")]
-    buffer: Option<i64>,
+    stop_limit: Option<StopLimit>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     package: Option<package::Authorization>,
     #[serde(default)]
@@ -674,7 +679,7 @@ pub async fn arm_live(
         return Err("Trigger already crossed. Manage directly at Schwab.".into());
     }
     let p = Plan {
-        buffer: (cap==stop).then_some(0),
+        stop_limit: Some(if cap==stop {StopLimit::Buffer(0)} else {StopLimit::Fixed}),
         package: None,
         schedule,
         take,
@@ -951,7 +956,7 @@ mod tests {
         assert_eq!(thresholds(&f, 75, 20, 150).unwrap(), (20, 140));
         assert!(thresholds(&f, 50, 20, 135).is_err());
         let p = Plan {
-            buffer: None,
+            stop_limit: None,
             package: None,
             schedule: None,
             take: 50,
@@ -1119,7 +1124,7 @@ mod close_tests {
     fn stale_edits_and_second_attempts_are_blocked() {
         let f = json!({"id":"1"});
         let p = Plan {
-            buffer: None,
+            stop_limit: None,
             package: None,
             schedule: None,
             take: 50,
@@ -1176,7 +1181,7 @@ fn scheduled_live_limit_is_single_capped_and_restorable() {
     let fill = json!({"credit":100,"width":1000,"quantity":3,"short":"S","long":"L","day":"261224"});
     assert_eq!(thresholds(&fill,100,20,215).unwrap(),(0,200));
     let mut p = Plan {
-            buffer: None,
+            stop_limit: None,
         package: None,
         schedule: Some(serde_json::from_value(json!({"day":"261224","minutes":20,"cap":155})).unwrap()),
         take:100, multiple:20, fill, base:String::new(), target:0, stop:200, cap:215,key:"demo".into()

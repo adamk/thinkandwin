@@ -99,7 +99,7 @@ const condor = (() => {
     const {target,stop,sideStop,minutes}=o.plan;
     for(const n of [target,stop,sideStop])if(n!==null)limit(o,n);
     // A replacement plan for a scaled position belongs to the combined fills.
-    const basis=o.entries>1&&o.filled?Math.abs(o.gross)/o.filled:o.limit;
+    const basis=(o.scaling||o.entries>1)&&o.filled?Math.abs(o.gross)/o.filled:o.limit;
     if((target!==null&&(target-basis)*sign(o)>=0)||(stop!==null&&(stop-basis)*sign(o)<=0)||
       (sideStop!==null&&sign(o)<0)||![0,10,15,20,30].includes(minutes))
       throw Error(sign(o)>0?'Set target below and stop above the entry credit.':'Set target above and stop below the entry debit.');

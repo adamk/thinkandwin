@@ -96,7 +96,7 @@ pub(super) fn verify(p:&Plan)->Result<(),String>{
 }
 
 pub(super) fn plan(fill:V, base:String, levels:Levels, entry_limit:Option<i64>) -> Result<Plan,String>{
-    let p=Plan {buffer:None,package:Some(Authorization{levels,entry_limit}),fill,base,
+    let p=Plan {stop_limit:None,package:Some(Authorization{levels,entry_limit}),fill,base,
         schedule:None,take:0,multiple:0,target:0,stop:0,cap:0,key:uuid::Uuid::new_v4().to_string()};
     verify(&p)?;
     Ok(p)

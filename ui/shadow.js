@@ -37,7 +37,10 @@ function paperAddition(o,others){
     throw Error('Shared legs require the identical strategy, direction and strikes.');
   if(prior.phase!=='Open'||prior.closed||prior.filled+o.qty>30)
     throw Error('Add before any close, with at most 30 total per position.');
-  if(paperArmed(prior)||paperArmed(o))throw Error('Scale-ins require manual exits on both tickets. Review the existing plan first, then rearm the combined position after fills.');
+  if(paperArmed(o))throw Error('Use Add to position to inherit exits. Edit the existing position first to change rules.');
+  if(paperArmed(prior)){
+    for(let n=1;n<=o.qty;n++)projectAddition(o,prior,n);
+  }
   const per=o.kind?2*(4*o.fee+Math.ceil(4*o.exchange/10000)+Math.ceil(4*o.regulatory/10000)+Math.ceil(2*o.saleFee/10000)):o.feeReserve;
   const risk=paperTotals(prior).reserve+(o.kind==='RIC'?o.limit:o.width-o.limit)*o.qty+
     (prior.entryFees??prior.filled*2*prior.fee)+Math.ceil(per/2)*prior.filled+per*o.qty;
@@ -46,12 +49,77 @@ function paperAddition(o,others){
 }
 function paperIncrease(o,prior){
   if(!prior)return o;
-  return {...o,qty:prior.filled+o.qty,filled:prior.filled,gross:prior.gross,slip:prior.slip,
+  return {...o,...paperRules(prior),pendingStop:prior.pendingStop,scaling:true,qty:prior.filled+o.qty,filled:prior.filled,gross:prior.gross,slip:prior.slip,
     entryFees:prior.entryFees??prior.filled*2*prior.fee,entries:strategyCount(prior),
-    addFrom:prior.filled,originalLimit:prior.limit,log:prior.log??[],quoteLog:prior.quoteLog??[],reason:'Scale-in · manual exits'};
+    addFrom:prior.filled,originalLimit:prior.limit,log:prior.log??[],quoteLog:prior.quoteLog??[],reason:paperArmed(prior)?'Scale-in · Inherited exits':'Scale-in · Manual exits'};
+}
+function paperRules(o){
+  const {take,stop,buffer,stopCap,marketStop,triggerMode,schedule,legacyTarget,nearest,plan}=o;
+  return {take,stop,buffer,stopCap,marketStop,triggerMode,schedule,legacyTarget,nearest,plan};
+}
+function additionBasis(o){return [o.filled,o.gross,strategyCount(o),paperRules(o)];}
+function projectAddition(o,prior,n){
+  const projected={...prior,filled:prior.filled+n,gross:prior.gross+(o.kind==='RIC'?-1:1)*n*o.limit,
+    entries:strategyCount(prior)+1};
+  checkInherited(projected);
+  return projected;
+}
+function checkInherited(o){
+  if(o.kind){condor.plan(o);return;}
+  if(!o.take)return;
+  const {target,stop}=shadowLevels(o);
+  const limit=o.stopCap??stop+(o.buffer??0);
+  if(!Number.isSafeInteger(stop)||stop>=o.width||(!o.marketStop&&(limit%500||limit<stop||limit>=o.width))||
+     (target!==null&&target<500))throw Error('Combined fills would invalidate the existing stop or target. Review the plan first.');
+}
+function finishAddition(o){
+  if(o.addFrom!=null)o.limit=o.originalLimit;
+  o.qty=o.filled;
+  delete o.addFrom;delete o.originalLimit;delete o.scaling;
 }
 function countAddition(o){
   if(o.addFrom!=null&&o.filled>o.addFrom){o.entries++;delete o.addFrom;delete o.originalLimit;}
+  if(o.scaling&&o.phase!=='Working')finishAddition(o);
+}
+
+// Evaluate exits on existing exposure before consuming any displayed entry size.
+// A trigger cancels the unfilled add. Its close still needs a newer quote.
+function portfolioTick(o,p,now){
+  const tick=o.kind?condor.tick:shadowTick;
+  if(!o.scaling||o.phase!=='Working'||!paperArmed(o)){
+    tick(o,p,now);countAddition(o);return;
+  }
+  const existing={...o,phase:'Open',ready:0};
+  tick(existing,p,now);
+  if(existing.phase==='Closing'){
+    Object.assign(o,existing);finishAddition(o);return;
+  }
+  // Simulate the entry independently, then apply the inherited rules to its actual basis.
+  const added={...o,take:0,plan:o.kind?{minutes:0,stop:null,target:null,sideStop:null}:undefined};
+  tick(added,p,now);
+  if(added.filled===o.filled){
+    o.pendingStop=existing.pendingStop;
+    o.st=existing.st;o.lt=existing.lt;o.times=existing.times;
+    if(added.phase!=='Working'){
+      o.phase='Open';o.reason=added.reason;finishAddition(o);
+    }
+    return;
+  }
+  Object.assign(added,paperRules(o));
+
+  try{checkInherited(added);}catch(e){
+    o.phase='Open';finishAddition(o);
+    o.reason='Add canceled before simulated fill · '+e.message;
+    return;
+  }
+  // Only a changed basis gets a second evaluation. Do not count this quote twice
+  // toward a confirmed stop, or let the probe fill a closing order.
+  const after={...added,phase:'Open',st:o.st,lt:o.lt,times:o.times};
+  delete after.pendingStop;
+  tick(after,p,now);
+  if(after.phase==='Closing')Object.assign(o,after);
+  else Object.assign(o,added,{pendingStop:after.pendingStop});
+  countAddition(o);
 }
 
 (() => {
@@ -133,10 +201,10 @@ function countAddition(o){
     }
     if(book.order?.phase==='Open'&&!paperExpiry(book.order.date)){
       button('New position',()=>choose(null),list.length>=5);
-      button('Add to position',()=>choose(null,book.order),!!book.order.closed||book.order.filled>=30||paperArmed(book.order));
+      button('Add to position',()=>choose(null,book.order),!!book.order.closed||book.order.filled>=30);
       if(paperArmed(book.order)){
         const note=document.createElement('small');
-        note.textContent='Existing exits are active. Adding requires manual exits and a new plan after fills.';
+        note.textContent='Add to position keeps your exits and adjusts the closing size with each fill.';
         box.append(note);
       }
     }
@@ -220,8 +288,7 @@ function countAddition(o){
             mark(o,null);
           }else{
             const p=pair(o,data,true);
-            if(o.kind)condor.tick(o,p,Date.now());else shadowTick(o,p,Date.now());
-            countAddition(o);mark(o,p);
+            portfolioTick(o,p,Date.now());mark(o,p);
             if(o.phase==='Closing')warnings.push(name(o)+' · Exit unfilled');
           }
           return o;
@@ -503,7 +570,7 @@ function countAddition(o){
     else if(o.exitEvent)add(box,'div',triggerText(o),o.exitEvent.kind==='Stop'?'posWarning':'posState');
     else if(closing&&['Stop','Target'].includes(o.reason))add(box,'div','Original trigger quote unavailable for this earlier order.');
     if(!ended&&!closing&&o.reason)add(box,'div',o.reason);
-    if(working)add(box,'div','Automatic exits wait for entry completion or cancellation of the remainder.');
+    if(working)add(box,'div',o.scaling?(o.take?'Monitoring filled quantity. An exit cancels the remainder.':'Manual exits'):'Automatic exits wait for entry completion or cancellation of the remainder.');
     if(o.filled){
       const grid=add(box,'div','','posGrid');
       const metric=(title,value,sign=0)=>{
@@ -521,7 +588,7 @@ function countAddition(o){
       metric('Current closing debit',open&&p?pts(p.debit):'—');
       metric(o.reason?.startsWith('Cash settlement')?'Avg exit / settlement debit':'Avg exit fill',o.closed?pts(o.paid/o.closed):'—');
       metric('Fees incurred',money(t.fees));
-      if(!ended&&o.phase==='Open'&&o.take){
+      if(!ended&&(o.phase==='Open'||o.scaling&&o.phase==='Working')&&o.take){
         const {target,stop}=shadowLevels(o);
         add(box,'div',(target===null?scheduleText(o.schedule):'Target ≤ '+pts(target)+' ('+(100*(1-target/avg)).toFixed(1)+'%)')+' · Stop ≥ '+pts(stop)+
           ' · '+(o.marketStop?'Market exit':'Stop limit '+pts(o.stopCap??(stop+(o.buffer??0)))),'posOrder');
@@ -559,8 +626,8 @@ function countAddition(o){
         ' · Captured '+((1-p.debit/avg)*100).toFixed(1)+'%':'—'));
       if(n&&t.unrealizedNet!==null)lines.push('Open net after entry fees '+dollars(t.unrealizedNet));
       if(t.net!==null)lines.push('Est. net P&L '+dollars(t.net));
-      if(o.phase==='Working')lines.push('Exits paused until entry completes or remainder is canceled.');
-      if(o.phase==='Open'&&o.take){
+      if(o.phase==='Working'&&!o.scaling)lines.push('Exits paused until entry completes or remainder is canceled.');
+      if((o.phase==='Open'||o.scaling&&o.phase==='Working')&&o.take){
         const {target,stop}=shadowLevels(o);
         lines.push((target===null?scheduleText(o.schedule):'Target ≤ '+pts(target)+' ('+(100*(1-target*o.filled/o.gross)).toFixed(1)+'% captured)')+' · Stop ≥ '+pts(stop)+' · Max debit '+(o.marketStop?'Market · uncapped':pts(o.stopCap??(stop+(o.buffer??0)))));
       }
@@ -805,9 +872,8 @@ function countAddition(o){
         const previous=book.order,o={...previous},p=pair(o);
         if(o.kind){
           if(Date.now()-started>4000)throw Error('Four-leg request exceeded four seconds.');
-          condor.tick(o,p,Date.now());
-        }else shadowTick(o,p,Date.now());
-        countAddition(o);save(o);render(p,previous);
+        }
+        portfolioTick(o,p,Date.now());save(o);render(p,previous);
         lastGood=new Date(Date.now()).toLocaleTimeString();
         lastRequest=' · Quote request '+(data.requestMs??(Date.now()-started))+' ms';
         status('Local · Oldest quote '+((Date.now()-Math.min(p.shortTime,p.longTime))/1000).toFixed(1)+'s at check · Last good check '+lastGood+lastRequest);
@@ -850,8 +916,16 @@ function countAddition(o){
   }
   function additionText(o){
     const prior=paperAddition(o,others());
-    if(prior)o.addBasis=[prior.filled,prior.gross,strategyCount(prior)];
-    return prior?'Add to '+name(prior)+' · '+prior.filled+' open + '+o.qty+' new = '+(o.qty+prior.filled)+' if filled. Manual exits until rearmed.\n':'';
+    if(prior)o.addBasis=additionBasis(prior);
+    if(!prior)return '';
+    const title='Add to '+name(prior)+' · '+prior.filled+' open + '+o.qty+' new = '+(o.qty+prior.filled)+' if filled.';
+    if(!paperArmed(prior))return title+' Manual exits.\n';
+    const next=projectAddition(o,prior,o.qty);
+    const {target,stop}=o.kind?{}:shadowLevels(next);
+    const terms=o.kind?condorView.rules(next):(target==null?scheduleText(next.schedule):'Target ≤ '+pts(target))+
+      ' · Stop ≥ '+pts(stop)+' · Limit '+pts(next.stopCap??stop+(next.buffer??0));
+    return title+' Projected average '+pts(Math.abs(next.gross)/next.filled)+' at limit · '+terms+
+      '\nExisting exits follow actual fills. A trigger cancels the unfilled add.\n';
   }
   function reviewCondor(){
     const {o,p}=condorView.read(field,chain,Date.now(),{
@@ -867,7 +941,7 @@ function countAddition(o){
     riskView(field,preview);
     field('EstimateNote').textContent='Round-trip fee reserve '+dollars(preview.fees)+
       ' · Stop estimate uses only the package stop. Limits may not fill.';
-    draft={order:o,summary:additionText(o)+condorView.summary(o,p),
+    draft={order:o,summary:additionText(o)+condorView.summary(o.addBasis?{...o,plan:null}:o,p),
       warning:scheduleDue(condor.plan(o),Date.now())?'The scheduled exit time has already arrived.':''};
     render(p);
   }
@@ -999,7 +1073,7 @@ function countAddition(o){
     if(!draft||book.order)return;
     const add=draft.order;pair(add);
     const prior=paperAddition(add,others());
-    if(JSON.stringify(add.addBasis)!==JSON.stringify(prior?[prior.filled,prior.gross,strategyCount(prior)]:undefined))
+    if(JSON.stringify(add.addBasis)!==JSON.stringify(prior?additionBasis(prior):undefined))
       throw Error('The position changed. Review the entry again.');
     const day=exposure(add.date),power=buyingPower(add.date);
     if(add.kind){
@@ -1050,7 +1124,7 @@ function countAddition(o){
     if(!['Working','Closing'].includes(o.phase)||endSession())return;
     if(o.kind&&o.phase==='Closing')o.plan={minutes:0,target:null,stop:null,sideStop:null};
     if(o.phase==='Closing'){o.take=0;delete o.schedule;}
-    if(o.addFrom!=null){o.limit=o.originalLimit;o.qty=o.filled;delete o.addFrom;delete o.originalLimit;}
+    if(o.scaling||o.addFrom!=null)finishAddition(o);
     o.phase=o.filled?'Open':'Canceled';
     o.reason=o.closed||o.maxDebit||o.closeLimit||o.closeMarket?'Close canceled · manual only':'Entry remainder canceled';
     save(o);render();fetchQuotes();

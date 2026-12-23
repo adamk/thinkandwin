@@ -270,21 +270,21 @@ pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String
     if protection!=r.protection || prior!=r.prior{return Err(EXPIRED.into())}
     let client = crate::http::pooled(true)
         .map_err(|_| EXPIRED)?;
-    let (market,deadline,label,age)=if let Some((ids,kind,day))=&r.condor{
-        let (fresh,until)=super::condor::quote(ids,day).await?;
+    let (market,deadline,label,age,book)=if let Some((ids,kind,day))=&r.condor{
+        let book=super::condor::read_book(ids,day).await?;
         let label=if kind=="RIC" {"Opening RIC"}else{"Opening IC"};
-        (Some(fresh),until.min(r.expires),label,5000)
-    }else{(r.market,r.expires,"Opening",15000)};
+        (Some(book.market()),(book.oldest+5000).min(r.expires),label,5000,Some(book))
+    }else{(r.market,r.expires,"Opening",15000,None)};
     super::limits::guard(&a, r.risk)?;
     if !session() || Utc::now().timestamp_millis() >= deadline {
         return Err(EXPIRED.into());
     }
     super::manage::SLOT.scope(index,async {
     if let Some(approval)=&protection {
-        super::manage::recovery::check_trigger(approval).await?;
+        super::manage::recovery::check_trigger(approval,book).await?;
         if !session() || Utc::now().timestamp_millis()>=deadline{return Err(EXPIRED.into())}
     }
-    let order = super::manage::recovery::entry(base.clone(), r.payload.clone(), r.exits, r.cap, r.fee_reserve,prior,protection.as_ref())?;
+    let order = super::manage::recovery::entry(base.clone(), r.payload.clone(), r.exits, r.cap, r.fee_reserve,prior,protection.as_ref(),deadline)?;
     order.dispatch(submitted,label,market,age);
     let reply = client
         .post(format!("{base}/orders"))

@@ -11,7 +11,7 @@
     status.textContent=value?'Entries paused · Working orders and exits remain active.':'';
   }
   window.showLimits=({limits,daily,complete,power,equity})=>{
-    window.ticketBudget=limits?.loss&&limits.trades&&daily?.flat&&complete&&!limits.paused&&[power,equity].every(Number.isFinite)?{daily:limits.loss+Math.min(0,daily.pnl),power:Math.floor(Math.min(power,equity)*100),trades:limits.trades-daily.trades}:null;
+    window.ticketBudget=limits?.loss&&limits.trades&&(daily?.flat||daily?.reconciled)&&complete&&!limits.paused&&[power,equity].every(Number.isFinite)?{daily:Math.max(0,limits.loss+Math.min(0,daily.pnl)-(daily.reserved??0)),power:Math.floor(Math.min(power,equity)*100),trades:limits.trades-daily.trades}:null;
     loss.value=limits?.loss?String(limits.loss/100):'';
     trades.value=limits?.trades?String(limits.trades):'';
     displayPause(!!limits?.paused);
@@ -27,11 +27,11 @@
       label.textContent='Fill history unavailable · Refresh account';
     }else if(!configured){
       label.textContent=limits?'Set daily limits in Risk Settings':'Saved limits unavailable · Refresh account';
-    }else if(!daily.flat){
+    }else if(!daily.flat&&!daily.reconciled){
       label.textContent='Open exposure · Refresh account when flat';
     }else{
-      const used=Math.max(0,-daily.pnl),remaining=Math.max(0,limits.loss-used);
-      label.textContent=dollars(used)+' used of '+dollars(limits.loss)+' · '+dollars(remaining)+' remaining';
+      const used=Math.max(0,-daily.pnl)+(daily.reserved??0),remaining=Math.max(0,limits.loss-used);
+      label.textContent=(daily.reserved?dollars(daily.reserved)+' open risk included · ':'')+dollars(used)+' used of '+dollars(limits.loss)+' · '+dollars(remaining)+' remaining';
       if(!remaining)label.className=bar.className='loss';
       bar.max=limits.loss;
       bar.value=Math.min(used,limits.loss);

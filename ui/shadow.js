@@ -5,6 +5,123 @@ function shadowSession(day,now){
   const m=Number(t.hour)*60+Number(t.minute);
   return day===t.year+'-'+t.month+'-'+t.day&&!['Sat','Sun'].includes(t.weekday)&&m>=570&&m<(spxwClose(day.replaceAll('-','').slice(2))??960);
 }
+// Active Paper strategies share one atomic journal and daily ledger. Only
+// disjoint strategies may run independently. Identical legs scale one basis.
+function strategyLegs(o){return o.legs??[o.short,o.long];}
+function strategyCount(o){return o.entries??(o.filled?1:0);}
+function paperExposure(book,date,orders){
+  const d=book.day?.date===date?book.day:{trades:0,pnl:0};
+  let trades=d.trades,realized=d.pnl,reserve=0,power=0,closed=0;
+  for(const o of orders){
+    const t=paperTotals(o.phase==="Working"&&paperExpiry(o.date)==="expired"?{...o,qty:o.filled}:o);
+    if(o.date===date){trades+=strategyCount(o);realized+=t.realized;}
+    reserve+=t.reserve;
+    power+=t.realized-t.fees-t.reserve;
+    closed+=t.realizedNet;
+  }
+  if(![trades,realized,reserve,power,closed].every(Number.isSafeInteger)||trades<0||reserve<0)
+    throw Error('Cannot verify the Paper portfolio.');
+  return {date,trades,realized,reserve,power,closed,pnl:Math.min(0,realized)-reserve};
+}
+function paperArmed(o){return o.kind?Object.values(o.plan).some(Boolean):!!o.take;}
+function paperAddition(o,others){
+  if(others.some(p=>p.date!==o.date||['Working','Closing'].includes(p.phase)))
+    throw Error('Resolve earlier dates and working orders before another entry.');
+  const legs=strategyLegs(o);
+  const prior=others.find(p=>p.filled>p.closed&&strategyLegs(p).some(id=>legs.includes(id)));
+  if(!prior){
+    if(others.length>=5)throw Error('Five positions already tracked. Archive completed simulations.');
+    return null;
+  }
+  if(prior.kind!==o.kind||prior.width!==o.width||!strategyLegs(prior).every((id,i)=>id===legs[i]))
+    throw Error('Shared legs require the identical strategy, direction and strikes.');
+  if(prior.phase!=='Open'||prior.closed||prior.filled+o.qty>30)
+    throw Error('Add before any close, with at most 30 total per position.');
+  if(paperArmed(o))throw Error('Use Add to position to inherit exits. Edit the existing position first to change rules.');
+  if(paperArmed(prior)){
+    for(let n=1;n<=o.qty;n++)projectAddition(o,prior,n);
+  }
+  const per=o.kind?2*(4*o.fee+Math.ceil(4*o.exchange/10000)+Math.ceil(4*o.regulatory/10000)+Math.ceil(2*o.saleFee/10000)):o.feeReserve;
+  const risk=paperTotals(prior).reserve+(o.kind==='RIC'?o.limit:o.width-o.limit)*o.qty+
+    (prior.entryFees??prior.filled*2*prior.fee)+Math.ceil(per/2)*prior.filled+per*o.qty;
+  if(!Number.isSafeInteger(risk)||risk>o.cap)throw Error('Combined position exceeds per-trade risk including estimated fees.');
+  return prior;
+}
+function paperIncrease(o,prior){
+  if(!prior)return o;
+  return {...o,...paperRules(prior),pendingStop:prior.pendingStop,scaling:true,qty:prior.filled+o.qty,filled:prior.filled,gross:prior.gross,slip:prior.slip,
+    entryFees:prior.entryFees??prior.filled*2*prior.fee,entries:strategyCount(prior),
+    addFrom:prior.filled,originalLimit:prior.limit,log:prior.log??[],quoteLog:prior.quoteLog??[],reason:paperArmed(prior)?'Scale-in · Inherited exits':'Scale-in · Manual exits'};
+}
+function paperRules(o){
+  const {take,stop,buffer,stopCap,marketStop,triggerMode,schedule,legacyTarget,nearest,plan}=o;
+  return {take,stop,buffer,stopCap,marketStop,triggerMode,schedule,legacyTarget,nearest,plan};
+}
+function additionBasis(o){return [o.filled,o.gross,strategyCount(o),paperRules(o)];}
+function projectAddition(o,prior,n){
+  const projected={...prior,filled:prior.filled+n,gross:prior.gross+(o.kind==='RIC'?-1:1)*n*o.limit,
+    entries:strategyCount(prior)+1};
+  checkInherited(projected);
+  return projected;
+}
+function checkInherited(o){
+  if(o.kind){condor.plan(o);return;}
+  if(!o.take)return;
+  const {target,stop}=shadowLevels(o);
+  const limit=o.stopCap??stop+(o.buffer??0);
+  if(!Number.isSafeInteger(stop)||stop>=o.width||(!o.marketStop&&(limit%500||limit<stop||limit>=o.width))||
+     (target!==null&&target<500))throw Error('Combined fills would invalidate the existing stop or target. Review the plan first.');
+}
+function finishAddition(o){
+  if(o.addFrom!=null)o.limit=o.originalLimit;
+  o.qty=o.filled;
+  delete o.addFrom;delete o.originalLimit;delete o.scaling;
+}
+function countAddition(o){
+  if(o.addFrom!=null&&o.filled>o.addFrom){o.entries++;delete o.addFrom;delete o.originalLimit;}
+  if(o.scaling&&o.phase!=='Working')finishAddition(o);
+}
+
+// Evaluate exits on existing exposure before consuming any displayed entry size.
+// A trigger cancels the unfilled add. Its close still needs a newer quote.
+function portfolioTick(o,p,now){
+  const tick=o.kind?condor.tick:shadowTick;
+  if(!o.scaling||o.phase!=='Working'||!paperArmed(o)){
+    tick(o,p,now);countAddition(o);return;
+  }
+  const existing={...o,phase:'Open',ready:0};
+  tick(existing,p,now);
+  if(existing.phase==='Closing'){
+    Object.assign(o,existing);finishAddition(o);return;
+  }
+  // Simulate the entry independently, then apply the inherited rules to its actual basis.
+  const added={...o,take:0,plan:o.kind?{minutes:0,stop:null,target:null,sideStop:null}:undefined};
+  tick(added,p,now);
+  if(added.filled===o.filled){
+    o.pendingStop=existing.pendingStop;
+    o.st=existing.st;o.lt=existing.lt;o.times=existing.times;
+    if(added.phase!=='Working'){
+      o.phase='Open';o.reason=added.reason;finishAddition(o);
+    }
+    return;
+  }
+  Object.assign(added,paperRules(o));
+
+  try{checkInherited(added);}catch(e){
+    o.phase='Open';finishAddition(o);
+    o.reason='Add canceled before simulated fill · '+e.message;
+    return;
+  }
+  // Only a changed basis gets a second evaluation. Do not count this quote twice
+  // toward a confirmed stop, or let the probe fill a closing order.
+  const after={...added,phase:'Open',st:o.st,lt:o.lt,times:o.times};
+  delete after.pendingStop;
+  tick(after,p,now);
+  if(after.phase==='Closing')Object.assign(o,after);
+  else Object.assign(o,added,{pendingStop:after.pendingStop});
+  countAddition(o);
+}
+
 (() => {
   const field=k=>el('sh'+k), number=k=>Number(field(k).value);
   let lastGood='',lastRequest='';
@@ -49,6 +166,166 @@ function shadowSession(day,now){
     if(field(key).value===''||!Number.isInteger(value)||value<0||value>100)
       throw Error('Capture must be a whole number from 0 to 100. Use 0 for manual exits or 100 for a timed exit or hold with the stop active.');
   }
+  const others=()=>book?.others??[];
+  const allOrders=()=>[book?.order,...others()].filter(Boolean);
+  const livePaper=o=>['Working','Open','Closing'].includes(o.phase);
+  const name=o=>(o.kind??(o.short[12]==='P'?'Bull put':'Bear call'))+' '+
+    strategyLegs(o).map(s=>Number(s.slice(13))/1000).join('/');
+  const exposure=date=>paperExposure(book,date,others());
+  const buyingPower=date=>funds()+(book.net??0)+exposure(date).power;
+  let backgroundPoll,backgroundEpoch=0;
+  const marks=new Map();
+  const markKey=o=>strategyLegs(o).join('|');
+  function mark(o,p){
+    if(!p||!livePaper(o))marks.delete(markKey(o));
+    else marks.set(markKey(o),{time:Math.min(p.shortTime,p.longTime),value:o.kind?condor.sign(o)*p.exit:p.debit});
+  }
+  function marked(o){
+    const q=marks.get(markKey(o));
+    return paperTotals(o,q&&Date.now()>=q.time&&Date.now()-q.time<5000?q.value:null);
+  }
+  function positions(){
+    const box=field('Positions'),list=allOrders();
+    if(!box?.replaceChildren||typeof document==='undefined')return;
+    box.replaceChildren();box.hidden=!list.length;
+    const button=(label,fn,disabled=false,position=false)=>{
+      const b=document.createElement('button');b.type='button';b.textContent=label;
+      if(position)b.setAttribute?.('aria-pressed',String(disabled));
+      b.disabled=disabled;b.onclick=()=>run(fn);box.append(b);
+    };
+    for(const o of list){
+      const t=marked(o);
+      button(name(o)+' × '+(o.filled-o.closed)+' · '+o.phase+
+        (t.net==null?' · —':' · '+dollars(t.net))+(strategyCount(o)>1?' · '+strategyCount(o)+' entries':''),
+        ()=>choose(o),book.order===o,true);
+    }
+    if(book.order?.phase==='Open'&&!paperExpiry(book.order.date)){
+      button('New position',()=>choose(null),list.length>=5);
+      button('Add to position',()=>choose(null,book.order),!!book.order.closed||book.order.filled>=30);
+      if(paperArmed(book.order)){
+        const note=document.createElement('small');
+        note.textContent='Add to position keeps your exits and adjusts the closing size with each fill.';
+        box.append(note);
+      }
+    }
+
+  }
+  function choose(target,add){
+    const list=allOrders();
+    if(target&&!list.includes(target))return;
+    const parked=list.filter(o=>o!==target);
+    if(!target&&parked.some(o=>o.phase==='Working'||o.phase==='Closing'))throw Error('Resolve working orders first.');
+    persist({...book,order:target,others:parked});
+    version++;clearTimeout(poll);clearTimeout(expiry);clearTimeout(closeRetry);checkingClose=null;
+    draft=chain=null;editing=locked=false;lastGood=lastRequest='';
+    for(const k of ['Limit','Debit','Level','Price','Strike','Put','Call'])field(k).value='';
+    field('CloseQty').max='';
+    if(typeof condorView!=='undefined')condorView.editor(field,null,null);
+    if(!target){
+      field('Qty').value='1';
+      field('LinkBudget').checked=false;
+      if(add){
+        field('Side').value=add.kind??add.short[12];field('Take').value='0';
+        field('Timer').value='0';
+        for(const k of ['Goal','Barrier','WingStop'])field(k).value='';
+        if(add.kind){
+          const [a,b,c,d]=add.strikes;
+          field('Rule').value='manual';field('Put').value=String(b);field('Call').value=String(c);
+          field('PW').value=String(b-a);field('CW').value=String(d-c);
+        }else{
+          field('Delta').value='';field('Strike').value=String(Number(add.short.slice(13))/1000);
+          field('Width').value=String(add.width/10000);
+        }
+      }
+      setEntryMode(field);
+    }
+    refresh.reset();riskView(field,null);window.spreadVisual?.(field);render();
+    startBackground();
+    if(!target||active())fetchQuotes();
+    else status('Select Archive simulation to move this result to history.');
+  }
+  function startBackground(){
+    clearTimeout(backgroundPoll);
+    const token=++backgroundEpoch;
+    field('Checks').hidden=true;
+    if(!others().some(livePaper))return;
+    backgroundPoll=setTimeout(()=>background(token),0);
+  }
+  // A single shared snapshot services unselected strategies. Each strategy
+  // still independently checks freshness, skew, fill size and newer ticks.
+  async function background(token){
+    if(token!==backgroundEpoch||!book)return;
+    const started=Date.now(),warnings=[];
+    let delay=5000;
+    try{
+      const open=others().filter(livePaper);
+      if(!open.length)return;
+      const expired=paperExpiry(open[0].date);
+      let data;
+      if(expired){
+        delay=300000;
+        if(expired!=='expired')throw Error('Session calendar unavailable.');
+        if(!open.some(o=>o.filled>o.closed))return;
+        data=await window.__TAURI__.core.invoke('paper_spx_close',{date:open[0].date});
+        if(data?.date!==open[0].date||!Number.isSafeInteger(data?.hundredths)||data.hundredths<1||data.hundredths>9999999)
+          throw Error('Official SPX close pending.');
+      }else{
+        data=await requestEntryChain();
+        if(Date.now()-started>4000)throw Error('Background quotes timed out.');
+      }
+      if(token!==backgroundEpoch||!book)return;
+      const updated=others().map(old=>{
+        if(!livePaper(old))return old;
+        const o={...old};
+        try{
+          if(o.date!==open[0].date)throw Error('Different expiration.');
+          if(expired){
+            if(o.filled>o.closed){
+              if(o.kind)condor.settle(o,data.hundredths,Date.now());
+              else settlePaper(o,data.hundredths,Date.now());
+              o.reason+=' · Cboe daily SPX close';
+            }else o.phase=o.filled?'Closed':'Canceled';
+            mark(o,null);
+          }else{
+            const p=pair(o,data,true);
+            portfolioTick(o,p,Date.now());mark(o,p);
+            if(o.phase==='Closing')warnings.push(name(o)+' · Exit unfilled');
+          }
+          return o;
+        }catch(e){
+          warnings.push(name(old)+' · '+e.message);mark(old,null);
+          const unchanged={...old};delete unchanged.pendingStop;return unchanged;
+        }
+      });
+      persist({...book,others:updated});
+    }catch(e){
+      if(token!==backgroundEpoch||!book)return;
+      for(const o of others()){mark(o,null);delete o.pendingStop;}
+      warnings.push((e?.message||quoteFailure(e))+' Retrying. Check each position.');
+    }finally{
+      if(token===backgroundEpoch&&book){
+        const alert=field('Checks');
+        alert.hidden=false;alert.className=warnings.length?'monitorAlarm':'';
+        alert.textContent=warnings.join(' · ')||'Other positions checked at '+new Date(Date.now()).toLocaleTimeString();
+        if(others().some(livePaper))backgroundPoll=setTimeout(()=>background(token),Math.max(delay,Math.min(60000,entryWait())));
+        positions();balances();
+      }
+    }
+  }
+  function balances(){
+    const date=today(),list=allOrders(),x=paperExposure(book,date,list);
+    let cash;
+    try{cash=funds()+(book.net??0);}catch{}
+    const totals=list.map(marked);
+    field('Equity').textContent=cash==null||totals.some(t=>t.net==null)?'—':dollars(cash+totals.reduce((v,t)=>v+t.net,0));
+    field('Power').textContent=cash==null?'—':dollars(cash+x.power);
+    field('Net').textContent=dollars((book.net??0)+x.closed);
+    const limit=Number(field('DayTrades').value),used=x.trades,counter=field('Entries');
+    const configured=Number.isInteger(limit)&&limit>0&&limit<=10000;
+    counter.textContent=used+(configured?' / '+limit:' used');
+    counter.className=configured&&used>=limit?'loss':'';
+    showBudget(date,x);
+  }
   function syncBudget(){
     const linked=field('LinkBudget').checked;
     field('LossRow').hidden=linked;
@@ -57,12 +334,11 @@ function shadowSession(day,now){
       'Daily budget matches the per-trade cap. Realized losses before fees reduce the amount left.':
       'Each order must fit both the per-trade cap and the remaining daily budget.';
   }
-  function showBudget(date,o,t){
+  function showBudget(date,x){
     const label=field('BudgetStatus'),bar=field('BudgetBar');
     bar.hidden=true;
     label.className=bar.className='';
-    const archived=book.day?.date===date?book.day.pnl:0;
-    const realized=o?.date===date?t.realized:0;
+    const archived=x.realized,realized=0;
     if(!Number.isSafeInteger(archived)||!Number.isSafeInteger(realized)){
       label.textContent='Budget unavailable';
       return;
@@ -70,6 +346,8 @@ function shadowSession(day,now){
     let total;
     try{total=rate('DayLoss',100,10000000000);}catch{}
     const {used,remaining}=paperLossBudget(total||0,archived+realized);
+    field('OpenRisk').textContent=x.reserve?dollars(x.reserve)+' reserved for open and pending positions · '+
+      dollars(Math.max(0,remaining-x.reserve))+' available for new risk':'';
     if(!total){
       label.textContent=dollars(used)+' used · Set a daily budget in Risk Settings';
       return;
@@ -147,7 +425,7 @@ function shadowSession(day,now){
     if(localStorage.getItem(key)!==raw)throw Error('Paper journal changed. Reopen this tab.');
     const next=JSON.stringify(state);
     localStorage.setItem(key,next);
-    raw=next;book=JSON.parse(next);
+    raw=next;book=state;
   }
   function save(order,history=book.history,net=book.net??0,day=book.day){
     persist({...book,order,history,net,day,
@@ -155,7 +433,7 @@ function shadowSession(day,now){
   }
   function canReset(){
     const o=book?.order;
-    return visible&&!!book&&(!o||(['Closed','Canceled'].includes(o.phase)&&o.filled===o.closed));
+    return visible&&!!book&&!others().length&&(!o||(['Closed','Canceled'].includes(o.phase)&&o.filled===o.closed));
   }
   function resetControls(){
     const blocked=!canReset();
@@ -216,13 +494,13 @@ function shadowSession(day,now){
     message('');status('Fetch fresh quotes to review a new Paper order.');
     note.textContent='Paper account reset to '+dollars(amount)+'.';
   };
-  function pair(o){
-    if(o.kind)return condor.quote(o,chain,Date.now());
-    if(!chain||chain.date!==o.date||!shadowSession(o.date,Date.now()))throw Error('Use fresh same-day quotes during the regular session.');
-    const p=paperPair(chain,o.short,o.long,Date.now());
-    if(book.order&&(Date.now()-Math.min(p.shortTime,p.longTime)>=5000||Math.abs(p.shortTime-p.longTime)>1500))
+  function pair(o,data=chain,strict=!!book.order){
+    if(o.kind)return condor.quote(o,data,Date.now());
+    if(!data||data.date!==o.date||!shadowSession(o.date,Date.now()))throw Error('Use fresh same-day quotes during the regular session.');
+    const p=paperPair(data,o.short,o.long,Date.now());
+    if(strict&&(Date.now()-Math.min(p.shortTime,p.longTime)>=5000||Math.abs(p.shortTime-p.longTime)>1500))
       throw Error('Stale or unsynchronized quotes.');
-    const short=chain.quotes.find(q=>q.symbol===o.short),long=chain.quotes.find(q=>q.symbol===o.long);
+    const short=data.quotes.find(q=>q.symbol===o.short),long=data.quotes.find(q=>q.symbol===o.long);
     const size=(a,b)=>[a,b].filter(Number.isSafeInteger).reduce((n,v)=>Math.min(n,v),Infinity);
     const entry=size(short.bidSize,long.askSize),close=size(short.askSize,long.bidSize);
     const cents=v=>Math.round(v*100)*100;
@@ -292,7 +570,7 @@ function shadowSession(day,now){
     else if(o.exitEvent)add(box,'div',triggerText(o),o.exitEvent.kind==='Stop'?'posWarning':'posState');
     else if(closing&&['Stop','Target'].includes(o.reason))add(box,'div','Original trigger quote unavailable for this earlier order.');
     if(!ended&&!closing&&o.reason)add(box,'div',o.reason);
-    if(working)add(box,'div','Automatic exits wait for entry completion or cancellation of the remainder.');
+    if(working)add(box,'div',o.scaling?(o.take?'Monitoring filled quantity. An exit cancels the remainder.':'Manual exits'):'Automatic exits wait for entry completion or cancellation of the remainder.');
     if(o.filled){
       const grid=add(box,'div','','posGrid');
       const metric=(title,value,sign=0)=>{
@@ -310,7 +588,7 @@ function shadowSession(day,now){
       metric('Current closing debit',open&&p?pts(p.debit):'—');
       metric(o.reason?.startsWith('Cash settlement')?'Avg exit / settlement debit':'Avg exit fill',o.closed?pts(o.paid/o.closed):'—');
       metric('Fees incurred',money(t.fees));
-      if(!ended&&o.phase==='Open'&&o.take){
+      if(!ended&&(o.phase==='Open'||o.scaling&&o.phase==='Working')&&o.take){
         const {target,stop}=shadowLevels(o);
         add(box,'div',(target===null?scheduleText(o.schedule):'Target ≤ '+pts(target)+' ('+(100*(1-target/avg)).toFixed(1)+'%)')+' · Stop ≥ '+pts(stop)+
           ' · '+(o.marketStop?'Market exit':'Stop limit '+pts(o.stopCap??(stop+(o.buffer??0)))),'posOrder');
@@ -348,8 +626,8 @@ function shadowSession(day,now){
         ' · Captured '+((1-p.debit/avg)*100).toFixed(1)+'%':'—'));
       if(n&&t.unrealizedNet!==null)lines.push('Open net after entry fees '+dollars(t.unrealizedNet));
       if(t.net!==null)lines.push('Est. net P&L '+dollars(t.net));
-      if(o.phase==='Working')lines.push('Exits paused until entry completes or remainder is canceled.');
-      if(o.phase==='Open'&&o.take){
+      if(o.phase==='Working'&&!o.scaling)lines.push('Exits paused until entry completes or remainder is canceled.');
+      if((o.phase==='Open'||o.scaling&&o.phase==='Working')&&o.take){
         const {target,stop}=shadowLevels(o);
         lines.push((target===null?scheduleText(o.schedule):'Target ≤ '+pts(target)+' ('+(100*(1-target*o.filled/o.gross)).toFixed(1)+'% captured)')+' · Stop ≥ '+pts(stop)+' · Max debit '+(o.marketStop?'Market · uncapped':pts(o.stopCap??(stop+(o.buffer??0)))));
       }
@@ -488,18 +766,8 @@ function shadowSession(day,now){
     // the reserve on filled spreads until the actual settlement is recorded.
     const totalsOrder=expired&&o.phase==='Working'?{...o,qty:o.filled}:o;
     const t=o?paperTotals(totalsOrder,o.kind&&p?condor.sign(o)*p.exit:p?.debit):null;
-    let cash;
-    try{cash=funds()+(book.net??0);}catch{}
-    field('Equity').textContent=cash==null||t?.net===null?'—':dollars(cash+(t?.net??0));
-    field('Power').textContent=cash==null?'—':dollars(cash+(t?t.realized-t.fees-t.reserve:0));
-    const dateET=today();
-    showBudget(dateET,o,t);
-    const used=paperEntriesUsed(book.day,o,dateET),limit=Number(field('DayTrades').value);
-    const counter=field('Entries');
-    const configured=Number.isInteger(limit)&&limit>0&&limit<=10000;
-    counter.textContent=used===null?'—':used+(configured?' / '+limit:' used');
-    counter.className=configured&&used>=limit?'loss':'';
-    field('Net').textContent=dollars((book.net??0)+(t?.realizedNet??0));
+    if(o)mark(o,p);
+    positions();balances();
     if(o||!chain)window.strikePicker?.(field,null);
     positionCard(o,p,t,end);
     const pending=o?.phase==='Working'&&!o.filled;
@@ -604,9 +872,8 @@ function shadowSession(day,now){
         const previous=book.order,o={...previous},p=pair(o);
         if(o.kind){
           if(Date.now()-started>4000)throw Error('Four-leg request exceeded four seconds.');
-          condor.tick(o,p,Date.now());
-        }else shadowTick(o,p,Date.now());
-        save(o);render(p,previous);
+        }
+        portfolioTick(o,p,Date.now());save(o);render(p,previous);
         lastGood=new Date(Date.now()).toLocaleTimeString();
         lastRequest=' · Quote request '+(data.requestMs??(Date.now()-started))+' ms';
         status('Local · Oldest quote '+((Date.now()-Math.min(p.shortTime,p.longTime))/1000).toFixed(1)+'s at check · Last good check '+lastGood+lastRequest);
@@ -647,6 +914,20 @@ function shadowSession(day,now){
       run(()=>{review();if(draft)status('Updated preview · Check size and limits before simulating.');});
     });
   }
+  function additionText(o){
+    const prior=paperAddition(o,others());
+    if(prior)o.addBasis=additionBasis(prior);
+    if(!prior)return '';
+    const title='Add to '+name(prior)+' · '+prior.filled+' open + '+o.qty+' new = '+(o.qty+prior.filled)+' if filled.';
+    if(!paperArmed(prior))return title+' Manual exits.\n';
+    field('EstimateNote').textContent='Additional contracts only · Combined exits shown in review.';
+    const next=projectAddition(o,prior,o.qty);
+    const {target,stop}=o.kind?{}:shadowLevels(next);
+    const terms=o.kind?condorView.rules(next):(target==null?scheduleText(next.schedule):'Target ≤ '+pts(target))+
+      ' · Stop ≥ '+pts(stop)+(next.marketStop?' · Market exit':' · Limit '+pts(next.stopCap??stop+(next.buffer??0)));
+    return title+' Projected average '+pts(Math.abs(next.gross)/next.filled)+' at limit · '+terms+
+      '\nExisting exits follow actual fills. A trigger cancels the unfilled add.\n';
+  }
   function reviewCondor(){
     const {o,p}=condorView.read(field,chain,Date.now(),{
       qty:number('Qty'),batch:number('Batch'),cap:rate('Cap',100,1e10),
@@ -656,12 +937,12 @@ function shadowSession(day,now){
       exchange:rate('Exchange',1e6,99000000),regulatory:rate('Regulatory',1e6,99000000),
       saleFee:rate('SaleFee',1e6,99000000)
     });
-    const preview=condor.risk(o,book.day,funds()+(book.net??0));
+    const preview=condor.risk(o,exposure(o.date),buyingPower(o.date));
     refresh.mark(p.shortTime);
     riskView(field,preview);
     field('EstimateNote').textContent='Round-trip fee reserve '+dollars(preview.fees)+
       ' · Stop estimate uses only the package stop. Limits may not fill.';
-    draft={order:o,summary:condorView.summary(o,p),
+    draft={order:o,summary:additionText(o)+condorView.summary(o.addBasis?{...o,plan:null}:o,p),
       warning:scheduleDue(condor.plan(o),Date.now())?'The scheduled exit time has already arrived.':''};
     render(p);
   }
@@ -714,10 +995,10 @@ function shadowSession(day,now){
       saleFee:rate('SaleFee',1e6,99000000),waive:field('Waive').value!=='Off',cap:rate('Cap',100,10000000000),qty,batch,take,stop,fee,limit,width:p.width,mid:(p.credit+p.debit)/2,st:p.shortTime,lt:p.longTime,
       filled:0,closed:0,gross:0,paid:0,slip:0,phase:'Working'};
     order.feeReserve=2*paperCosts(order,1,false);
-    const day=book.day?.date===date?book.day:{trades:0,pnl:0};
+    const day=exposure(date);
     const {remaining}=paperLossBudget(order.dayLoss,day.pnl);
     const preview=ticketRisk({...order,fees:order.feeReserve,trigger:take?trigger:0,
-      power:funds()+(book.net??0),daily:remaining,
+      power:buyingPower(date),daily:remaining,
       trades:order.dayTrades-day.trades});
     const required=dollars(preview.risk);
     if(!order.dayLoss)
@@ -744,15 +1025,15 @@ function shadowSession(day,now){
       const loss=(preview.stopCap-limit)*qty;
       field('EstimateNote').textContent+=' Estimated loss at limit '+dollars(loss+preview.fees)+' net ('+dollars(loss)+' gross).';
     }
-    paperEntryGuard(order,book.day);
+    paperEntryGuard(order,day);
     const extra=paperCosts(order,qty,false)-2*fee*qty;
-    if(risk+paperCosts(order,qty,false)>funds()+(book.net??0))
+    if(risk+paperCosts(order,qty,false)>buyingPower(date))
       throw Error('Insufficient simulated buying power.');
     const distance=trigger-paperStopMark(order,p);
     const warning=take&&distance<=500?
       (distance>0?'Near stop':triggerMode==='Confirmed'?'First stop check possible':'Immediate stop possible')+
       ' · '+stopDistance(order,p,trigger)+' at this credit. Actual fills set the stop.':'';
-    draft={order,warning,summary:qty+' × Short '+short+' / Long '+long+' · Limit '+pts(limit)+' · Total credit at limit '+dollars(limit*qty)+' before fees'+' · Natural '+pts(p.credit)+' · Mid '+pts(order.mid)+
+    draft={order,warning,summary:additionText(order)+qty+' × Short '+short+' / Long '+long+' · Limit '+pts(limit)+' · Total credit at limit '+dollars(limit*qty)+' before fees'+' · Natural '+pts(p.credit)+' · Mid '+pts(order.mid)+
       (take===100?' · '+scheduleText(order.schedule):take?' · Target ≤ '+pts(captureDebit(limit,1,take))+' pts ('+(100*(1-captureDebit(limit,1,take)/limit)).toFixed(1)+'% captured)':'')+
       (take?' · Stop '+pts(trigger)+' · '+stopDistance(order,p,trigger):'')+
       '\nMax loss before fees '+dollars(risk)+' · '+(take===100?'Net if worthless at expiry '+dollars(limit*qty-paperCosts(order,qty,false))+' · Paper checks for the published SPX close after expiration.':costPreview(p,limit,qty,take,fee,extra*2))};
@@ -791,7 +1072,22 @@ function shadowSession(day,now){
   field('Fetch').onclick=()=>book?.order?fetchQuotes():refresh.run();
   field('Submit').onclick=()=>run(()=>{
     if(!draft||book.order)return;
-    const o=draft.order;pair(o);o.ready=Date.now()+o.delay;save(o);draft=null;refresh.reset();fetchQuotes();
+    const add=draft.order;pair(add);
+    const prior=paperAddition(add,others());
+    if(JSON.stringify(add.addBasis)!==JSON.stringify(prior?additionBasis(prior):undefined))
+      throw Error('The position changed. Review the entry again.');
+    const day=exposure(add.date),power=buyingPower(add.date);
+    if(add.kind){
+      const r=condor.risk(add,day,power);if(r.error)throw Error(r.error);
+    }else{
+      paperEntryGuard(add,day);
+      if((add.width-add.limit+add.feeReserve)*add.qty>power)throw Error('Insufficient simulated buying power.');
+    }
+    const o=paperIncrease(add,prior);delete o.addBasis;
+    o.ready=Date.now()+o.delay;
+    persist({...book,order:o,others:others().filter(v=>v!==prior),
+      settings:Object.fromEntries(settings.map(k=>[k,field(k).value]))});
+    draft=null;refresh.reset();render();startBackground();fetchQuotes();
   });
   field('Replace').onclick=()=>run(()=>{
     clearLimitError();
@@ -802,7 +1098,7 @@ function shadowSession(day,now){
       condor.limit(o,limit);
       if(o.phase==='Working'&&!o.filled){
         o.limit=limit;
-        const r=condor.risk(o,book.day,funds()+(book.net??0));
+        const r=condor.risk(o,exposure(o.date),buyingPower(o.date));
         if(r.error)throw Error(r.error);
       }else if(o.phase==='Closing'&&o.closed===o.closeStart)o.closeLimit=limit;
       else throw Error('Only unfilled limits can be replaced.');
@@ -813,8 +1109,8 @@ function shadowSession(day,now){
     if(o.phase==='Working'&&!o.filled&&!o.market){
       const issue=paperExitIssue({...o,limit});
       if(issue)throw Error(issue);
-      if((o.width-limit+(o.feeReserve??0))*o.qty>Math.min(o.cap,funds()+(book.net??0))||(o.width-limit)*o.qty+paperCosts(o,o.qty,false)>funds()+(book.net??0))throw Error('Replacement exceeds cap or has invalid exits.');
-      paperEntryGuard({...o,limit},book.day);
+      if((o.width-limit+(o.feeReserve??0))*o.qty>Math.min(o.cap,buyingPower(o.date))||(o.width-limit)*o.qty+paperCosts(o,o.qty,false)>buyingPower(o.date))throw Error('Replacement exceeds cap or has invalid exits.');
+      paperEntryGuard({...o,limit},exposure(o.date));
       o.limit=limit;o.mid=(p.credit+p.debit)/2;
     }else if(o.phase==='Closing'&&!o.closeMarket&&o.closed===(o.closeStart??0))o.maxDebit=limit;
     else throw Error('Only unfilled limits can be replaced.');
@@ -829,6 +1125,7 @@ function shadowSession(day,now){
     if(!['Working','Closing'].includes(o.phase)||endSession())return;
     if(o.kind&&o.phase==='Closing')o.plan={minutes:0,target:null,stop:null,sideStop:null};
     if(o.phase==='Closing'){o.take=0;delete o.schedule;}
+    if(o.scaling||o.addFrom!=null)finishAddition(o);
     o.phase=o.filled?'Open':'Canceled';
     o.reason=o.closed||o.maxDebit||o.closeLimit||o.closeMarket?'Close canceled · manual only':'Entry remainder canceled';
     save(o);render();fetchQuotes();
@@ -853,10 +1150,12 @@ function shadowSession(day,now){
     const o=book.order;
     if(!o||o.closed!==o.filled||(!['Closed','Canceled'].includes(o.phase)&&paperExpiry(o.date)!=='expired'))return;
     save(null,[describe(o),...book.history],(book.net??0)+paperTotals(o).realizedNet,paperDay(book.day,o));
-    version++;clearTimeout(poll);chain=null;restoreDefaults();render();status('Simulation archived.');locked=false;refresh.reset();
+    version++;clearTimeout(poll);chain=null;locked=false;
+    if(others().length){choose(others()[0]);return;}
+    restoreDefaults();render();status('Simulation archived.');refresh.reset();
   });
   // Only a saved, loaded position can opt into an interrupted quote loop.
-  window.paperJournalMatches=saved=>!active()||saved===raw;
+  window.paperJournalMatches=saved=>(!active()&&!others().length)||saved===raw;
   window.paperRestartReady=saved=>book?.order?.phase==='Open'&&saved===raw&&
     book.order.date===today()&&book.order.filled>book.order.closed&&
     (book.order.kind?book.order.times:[book.order.st,book.order.lt]).every(Number.isSafeInteger);
@@ -867,6 +1166,11 @@ function shadowSession(day,now){
     resetControls();
     // Active orders own their quote loop. Navigation only discards unsubmitted reviews.
     if(active())return;
+    if(others().length){
+      version++;draft=chain=null;refresh.reset();render();
+      if(on&&!book.order)refresh.schedule();
+      return;
+    }
     version++;clearTimeout(poll);clearTimeout(expiry);draft=chain=null;riskView(field,null);
     window.positionPayoff?.(field('Payoff'),null);
     book=null;locked=false;refresh.reset();window.spreadVisual?.(field);
@@ -877,7 +1181,12 @@ function shadowSession(day,now){
       if(!Array.isArray(saved.history)||!Number.isSafeInteger(saved.net??0))throw Error();
       if(saved.archives!=null&&(!Array.isArray(saved.archives)||!saved.archives.every(v=>typeof v==='string')))throw Error();
       if(saved.startingFunds!=null&&(!Number.isSafeInteger(saved.startingFunds)||saved.startingFunds<1||saved.startingFunds>100000000000))throw Error();
-      const o=saved.order;
+      if(saved.others!==undefined&&(!Array.isArray(saved.others)||saved.others.some(o=>!o)))throw Error();
+      const list=[saved.order,...(saved.others??[])].filter(Boolean);
+      if(list.length>5||new Set(list.map(o=>o.date)).size>1)throw Error();
+      const names=list.filter(livePaper).flatMap(strategyLegs);
+      if(new Set(names).size!==names.length)throw Error();
+      for(const o of [saved.order,...(saved.others??[])]){
       if(o!==null&&(!['Working','Closing','Closed','Open','Canceled'].includes(o.phase)||
         ![o.qty,o.filled,o.closed,o.gross,o.paid,o.width,o.fee].every(Number.isSafeInteger)||
         o.qty<1||o.qty>30||o.filled>o.qty||o.closed>o.filled||o.closed<0||
@@ -885,9 +1194,13 @@ function shadowSession(day,now){
       if(o?.kind)condor.restore(o);
       if(o)delete o.pendingStop;
       if(o&&!o.kind&&!o.nearest)o.legacyTarget=true;
+      if(o&&(!Number.isSafeInteger(strategyCount(o))||strategyCount(o)<(o.filled?1:0)||strategyCount(o)>o.filled))throw Error();
+      }
+      const o=saved.order;
       book=saved;
+      startBackground();
       for(const k of settings)if(typeof book.settings?.[k]==='string')field(k).value=book.settings[k];
-      if(!o)restoreDefaults();else{field('LinkBudget').checked=false;syncStartingFunds();}
+      if(!o&&!others().length)restoreDefaults();else{field('LinkBudget').checked=false;syncStartingFunds();}
       showArchives();
       field('Fetch').disabled=false;refresh.schedule();
       render();status('Fetch real quotes to review a simulation.');

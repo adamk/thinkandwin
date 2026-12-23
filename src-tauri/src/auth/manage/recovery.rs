@@ -1,12 +1,13 @@
 #[cfg(windows)]
 use crate::windows_store as keyring;
-// One durable outstanding operation per app. Never replay a write on recovery.
+// One durable outstanding operation per monitored position. Never replay a write on recovery.
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, OpenOptions},
     sync::OnceLock,
 };
+mod scale;
 const STORAGE: &str = "Order journal unavailable. Keep live actions paused and verify at Schwab.";
 const PENDING: &str = "Unresolved order. Reconcile with Schwab before another submission.";
 const PARTIAL: &str =
@@ -51,6 +52,10 @@ pub(in crate::auth) struct Order {
     fee_reserve: u64,
     id: Option<u64>,
     previous: Option<u64>,
+    #[serde(default)] prior: Option<V>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    protection: Option<Plan>,
+    #[serde(default)] cancel_requested: bool,
     started: i64,
 }
 #[derive(Serialize, Deserialize)]
@@ -58,9 +63,12 @@ enum Journal {
     Order(Order),
     Armed(Plan),
 }
+fn journal_name()->&'static str {
+    ["live-journal-v1","live-journal-v2-2","live-journal-v2-3","live-journal-v2-4","live-journal-v2-5"][slot()]
+}
 fn read() -> Result<Option<Journal>, String> {
     owner()?;
-    match crate::auth::account_entry("live-journal-v1")?.get_password() {
+    match crate::auth::account_entry(journal_name())?.get_password() {
         Ok(raw) => serde_json::from_str(&raw)
             .map(Some)
             .map_err(|_| STORAGE.into()),
@@ -71,7 +79,7 @@ fn read() -> Result<Option<Journal>, String> {
 fn write(j: Journal) -> Result<(), String> {
     owner()?;
     let raw = serde_json::to_string(&j).map_err(|_| STORAGE)?;
-    let item = crate::auth::account_entry("live-journal-v1")?;
+    let item = crate::auth::account_entry(journal_name())?;
     item.set_password(&raw).map_err(|_| STORAGE)?;
     if item.get_password().map_err(|_| STORAGE)? != raw {
         return Err(STORAGE.into());
@@ -80,7 +88,7 @@ fn write(j: Journal) -> Result<(), String> {
 }
 fn clear() -> Result<(), String> {
     owner()?;
-    crate::auth::delete_account_item("live-journal-v1")
+    crate::auth::delete_account_item(journal_name())
 }
 pub(in crate::auth) fn empty() -> Result<(), String> {
     if read()?.is_some() {
@@ -106,6 +114,7 @@ pub(super) fn disarm() -> Result<(), String> {
     match read()? {
         Some(Journal::Order(mut o)) => {
             o.exits = None;
+            o.protection = None;
             write(Journal::Order(o))
         }
         Some(Journal::Armed(_)) => clear(),
@@ -125,6 +134,7 @@ impl Order {
             fee_reserve: 0,
             id: None,
             previous: None,
+            prior: None, protection: None, cancel_requested: false,
             started: Utc::now().timestamp(),
         }
     }
@@ -175,11 +185,33 @@ pub(in crate::auth) fn entry(
     exits: Option<Rules>,
     cap: u64,
     fee_reserve: u64,
+    prior:Option<V>,
+    protection:Option<&V>,
+    deadline:i64,
 ) -> Result<Order, String> {
-    empty()?;
     let mut o = Order::new(base, payload, None, exits, cap);
     o.fee_reserve = fee_reserve;
-    write(Journal::Order(o.clone()))?;
+    o.prior=prior;
+    if let Some(approval)=protection {
+        // Transfer the existing monitor into the same durable slot before dispatch.
+        let mut s=state().lock().unwrap();
+        let Some(Journal::Armed(p))=read()? else {return Err(CHANGED.into())};
+        if !current(&s,&p) || s.busy || s.waiting || s.attempted || o.exits.is_some()
+            || p.base!=o.base || Some(&p.fill)!=o.prior.as_ref()
+            || scale::preview(&p,&o.payload)?!=*approval {return Err(CHANGED.into())}
+        o.protection=Some(p);
+        write(Journal::Order(o.clone()))?;
+        if !session() || Utc::now().timestamp_millis()>=deadline {
+            write(Journal::Armed(o.protection.clone().ok_or(CHANGED)?))?;
+            return Err("Review expired. Existing exits retained.".into())
+        }
+        s.plan=None;
+        s.health=V::Null;
+        s.message="Submitting protected scale-in · Awaiting acknowledgement".into();
+    } else {
+        empty()?;
+        write(Journal::Order(o.clone()))?;
+    }
     Ok(o)
 }
 pub(super) fn closing_order(
@@ -206,7 +238,7 @@ pub(super) fn unsubmitted(order:&Order, prior:Option<&Plan>)->Result<(),String>{
     }
 }
 fn message(text: String) {
-    STATE.lock().unwrap().message = text;
+    state().lock().unwrap().message = text;
 }
 pub(in crate::auth) fn acknowledge(
     mut order: Order,
@@ -234,7 +266,11 @@ pub(in crate::auth) fn acknowledge(
         return Err(UNKNOWN.into());
     };
     order.id = Some(id);
-    write(Journal::Order(order))?;
+    if let Err(e)=write(Journal::Order(order)){
+        message(format!("{e} Order acknowledged but monitoring unconfirmed. Verify at Schwab."));
+        start();
+        return Err(e)
+    }
     let text = format!("Order #{id} acknowledged · Fill unconfirmed");
     message(text.clone());
     start();
@@ -242,25 +278,27 @@ pub(in crate::auth) fn acknowledge(
 }
 use std::sync::atomic::{AtomicBool, Ordering};
 fn pending(o: &Order) {
-    let mut s = STATE.lock().unwrap();
+    let mut s = state().lock().unwrap();
     s.busy = o.fill.is_some();
     s.attempted = s.busy;
-    s.waiting = !s.busy && o.exits.is_some();
+    s.waiting = !s.busy && (o.exits.is_some() || o.protection.is_some());
+    s.claim=s.waiting.then(||uuid::Uuid::new_v4().to_string());
     s.message = "Reconciling latest order. No new submissions.".into();
 }
 pub(super) fn running() -> bool {
-    RUNNING.load(Ordering::SeqCst)
+    RUNNING[slot()].load(Ordering::SeqCst)
 }
-static RUNNING: AtomicBool = AtomicBool::new(false);
+static RUNNING: [AtomicBool;SLOTS] = [const {AtomicBool::new(false)};SLOTS];
 fn start() {
-    if RUNNING.swap(true, Ordering::SeqCst) {
+    if RUNNING[slot()].swap(true, Ordering::SeqCst) {
         return;
     }
-    tauri::async_runtime::spawn(async {
+    tauri::async_runtime::spawn(SLOT.scope(slot(),async {
         let mut retries = 0;
         loop {
             let guard = ACCOUNT_SESSION.lock().await;
-            let keep = match reconcile().await {
+            let mut protected=false;
+            let keep = match reconcile(&mut protected).await {
                 Ok(keep) => {
                     retries = 0;
                     keep
@@ -269,22 +307,29 @@ fn start() {
                     crate::execution::monitor(false);
                     message(format!("{e} Check Schwab. Refresh Live to reconcile."));
                     retries += 1;
-                    retries < 3
+                    retries < 3 || protected
                 }
             };
             if !keep {
-                RUNNING.store(false, Ordering::SeqCst);
+                RUNNING[slot()].store(false, Ordering::SeqCst);
                 return;
             }
             drop(guard);
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            tokio::time::sleep(Duration::from_secs(if protected && retries==0 {2}else{5})).await;
         }
-    });
+    }));
 }
 #[tauri::command]
 pub async fn restore_orders() -> Result<(), String> {
     let _guard = ACCOUNT_SESSION.lock().await;
-    if !running() && STATE.lock().unwrap().plan.is_none() {
+    let mut result=Ok(());
+    for i in 0..SLOTS {
+        if let Err(e)=SLOT.sync_scope(i,restore_one){result=Err(e)}
+    }
+    result
+}
+fn restore_one()->Result<(),String>{
+    if !running() && state().lock().unwrap().plan.is_none() {
         if let Some(j) = read()? {
             match j {
                 Journal::Order(o) => pending(&o),
@@ -384,14 +429,15 @@ fn resume(mut p: Plan) -> Result<(), String> {
     }
     p.key = uuid::Uuid::new_v4().to_string();
     write(Journal::Armed(p.clone()))?;
-    let mut s = STATE.lock().unwrap();
+    let mut s = state().lock().unwrap();
+    s.claim=None;
     s.waiting = false;
     s.busy = false;
     s.attempted = false;
     s.message = "Entry confirmed · Checking local exits".into();
     s.plan = Some(p.clone());
     drop(s);
-    tauri::async_runtime::spawn(watch(p));
+    tauri::async_runtime::spawn(SLOT.scope(slot(),watch(p)));
     Ok(())
 }
 fn unique_candidate(order: &Order, a: &V) -> Result<u64, String> {
@@ -426,8 +472,18 @@ fn funding(a: &V, old: i64, new: i64, risk: u64) -> bool {
             .as_f64()
             .is_some_and(|e| e >= risk as f64 / 100.)
 }
-async fn reconcile() -> Result<bool, String> {
+fn confirmed_entry<'a>(order:&Order,broker:&V,a:&'a V,id:u64)->Option<&'a V> {
+    let add=entry_execution(broker,&order.day)?;
+    if add["id"]!=id.to_string() {return None}
+    let expected=match &order.prior {
+        None=>add,
+        Some(prior)=>positions::combine(prior,&add)?,
+    };
+    a["management"]["fills"].as_array()?.iter().find(|f|**f==expected)
+}
+async fn reconcile(protected:&mut bool) -> Result<bool, String> {
     let Some(j) = read()? else { return Ok(false) };
+    *protected=matches!(&j,Journal::Order(o) if o.protection.is_some() && o.id.is_some() && o.day==today() && session());
     let token = account_token().await?;
     let (a, base) = snapshot(&token).await?;
     let mut order = match j {
@@ -459,6 +515,7 @@ async fn reconcile() -> Result<bool, String> {
             );
             return Ok(false);
         }
+        if order.protection.is_some(){return Err("Scale-in acknowledgement missing. Local exits paused. Verify at Schwab before disarming.".into())}
         let candidate = unique_candidate(&order, &a)?;
         let detail =
             crate::auth::account_get(&format!("{base}/orders/{candidate}"), &token).await?;
@@ -504,6 +561,9 @@ async fn reconcile() -> Result<bool, String> {
     let terminal=matches!(state,Phase::Filled|Phase::NoFill) || (state==Phase::Partial && matches!(status,"CANCELED"|"EXPIRED"|"REJECTED"));
     let observed_status=if status=="FILLED" && state!=Phase::Filled {"UNCONFIRMED"} else {status};
     crate::execution::observed(&order.trace,observed_status,filled,execution_price(&broker),terminal);
+    if order.protection.is_some() {
+        return scale::monitor(order,&a,&broker,id,&token).await;
+    }
     if let Some(prior) = &order.fill {
         if state == Phase::Partial
             || (state == Phase::Filled && order.quantity() < size(prior) as u64)
@@ -519,11 +579,7 @@ async fn reconcile() -> Result<bool, String> {
         }
     }
     if state == Phase::Partial && order.fill.is_none() {
-        let f = &a["management"]["fill"];
-        let detail = a["positions"]
-            .as_array()
-            .and_then(|pos| fill(&broker, pos, &order.day));
-        if detail.as_ref() == Some(f) && f["requested"].is_number() && f["id"] == id.to_string() {
+        if let Some(f)=confirmed_entry(&order,&broker,&a,id).filter(|f|f["requested"].is_number()){
             text.push_str(&format!(
                 " · {} of {} filled · {:.4} avg {}",
                 size(f),
@@ -538,7 +594,7 @@ async fn reconcile() -> Result<bool, String> {
                 return Ok(true);
             }
             if matches!(status, "CANCELED" | "EXPIRED")
-                && matches_entry(f, id, &order.payload)
+                && entry_execution(&broker,&order.day).is_some_and(|v|matches_entry(&v,id,&order.payload))
                 && eligible(&a, f)
             {
                 state = Phase::Filled;
@@ -561,7 +617,7 @@ async fn reconcile() -> Result<bool, String> {
         Phase::Unknown => return Err(PENDING.into()),
         Phase::NoFill => {
             if !match &order.fill {
-                None => flat(&a),
+                None => order.prior.as_ref().map_or_else(||positions::disjoint(&a,&order.payload),|prior|eligible(&a,prior)),
                 Some(f) => eligible(&a, f) || flat(&a),
             } {
                 return Err(CHANGED.into());
@@ -570,23 +626,17 @@ async fn reconcile() -> Result<bool, String> {
         }
         Phase::Filled => {
             if let Some(f) = &order.fill {
-                if !flat(&a) {
-                    return Err("Close filled but account not confirmed flat.".into());
+                if !positions::disjoint(&a,&order.payload) {
+                    return Err("Close filled but matching legs still unresolved.".into());
                 }
                 text = close_status(&broker, id, f).ok_or(CHANGED)?.1;
             } else {
-                let f = &a["management"]["fill"];
-                if !eligible(&a, f)
-                    || !matches_entry(f, id, &order.payload)
-                    || broker["filledQuantity"].as_f64() != Some(size(f) as f64)
-                {
-                    return Err(
-                        "Entry filled. Matching position not confirmed. Exits inactive.".into(),
-                    );
+                let f=confirmed_entry(&order,&broker,&a,id).ok_or(CHANGED)?;
+                if !eligible(&a,f) || !entry_execution(&broker,&order.day).is_some_and(|v|matches_entry(&v,id,&order.payload))
+                    || (order.prior.is_some() && order.exits.is_some()){
+                    return Err("Entry filled. Matching position not confirmed. Exits inactive.".into());
                 }
                 if order.payload["complexOrderStrategyType"]==condor::STRATEGY {
-                    let detail=fill(&broker,a["positions"].as_array().ok_or(CHANGED)?,&order.day);
-                    if detail.as_ref()!=Some(f){return Err(CHANGED.into())}
                     if let Some(rules)=&order.exits {
                         let plan=package::after_fill(rules,f,base,order.price().ok_or(CHANGED)?)?;
                         resume(plan)?;
@@ -597,6 +647,7 @@ async fn reconcile() -> Result<bool, String> {
                     if rules.package.is_some() || f["kind"].is_string(){return Err(CHANGED.into())}
                     let (target, stop) = rules.filled_levels(f)?;
                     resume(Plan {
+                        stop_limit: Some(StopLimit::Buffer(rules.buffer)),
                         package: None,
                         schedule: rules.schedule.clone(),
                         take: rules.take,
@@ -619,22 +670,46 @@ async fn reconcile() -> Result<bool, String> {
     Ok(false)
 }
 fn finish(text: String) {
-    let mut s = STATE.lock().unwrap();
+    let mut s = state().lock().unwrap();
     s.message = text;
+    s.claim=None;
     s.waiting = false;
     s.busy = false;
     s.attempted = false;
 }
 
+pub(super) fn record_cancel(id:u64,base:&str)->Result<(),String>{
+    if let Some(Journal::Order(mut o))=read()? {
+        if o.id==Some(id) && o.protection.is_some(){
+            if o.cancel_requested || o.base!=base{return Err(PENDING.into())}
+            o.cancel_requested=true;
+            write(Journal::Order(o))?;
+        }
+    }
+    Ok(())
+}
+pub(in crate::auth) async fn check_trigger(approval:&V,book:Option<condor::Book>)->Result<(),String>{
+    let Some(Journal::Armed(p))=read()? else{return Err(CHANGED.into())};
+    let triggered=match (p.package.is_some(),book){
+        (true,Some(b))=>package::decide(&p,b).is_some(),
+        (false,None)=>scale::triggered(&p).await?,
+        _=>return Err(CHANGED.into()),
+    };
+    if approval["key"]!=p.key || triggered {
+        return Err("Exit triggered or plan changed. Check the existing position.".into())
+    }
+    Ok(())
+}
 pub(super) fn check_cancel(id: u64) -> Result<(), String> {
     if let Some(Journal::Order(o)) = read()? {
-        if o.id.is_none() && o.previous == Some(id) {
+        if (o.id.is_none() && o.previous == Some(id)) || (o.id==Some(id) && o.cancel_requested) {
             return Err(PENDING.into());
         }
     }
     Ok(())
 }
 fn change(o: &mut Order, broker: &V, limit: i64) -> Result<(), String> {
+    if o.protection.is_some(){return Err("Cancel the protected add and review a new limit after reconciliation.".into())}
     let id = o.id.ok_or(PENDING)?;
     if broker["orderId"].as_u64() != Some(id)
         || !o.matches(broker)
@@ -686,6 +761,8 @@ pub async fn replace_live(
 ) -> Result<String, String> {
     let submitted=crate::execution::Stamp::now();
     let _guard = ACCOUNT_SESSION.lock().await;
+    let index=for_order(&order["id"])?;
+    SLOT.scope(index, async {
     let Some(Journal::Order(mut o)) = read()? else {
         return Err(CHANGED.into());
     };
@@ -741,8 +818,8 @@ pub async fn replace_live(
             .ok_or(QUOTES)?
             + 15000;
     } else {
-        if !flat(&a) {
-            return Err(CHANGED.into());
+        if !a["orders"].as_array().is_some_and(|ls|ls.iter().all(positions::terminal)){
+            return Err(CHANGED.into())
         }
         let legs = &o.payload["orderLegCollection"];
         let chain =
@@ -758,6 +835,7 @@ pub async fn replace_live(
             &Utc::now().with_timezone(&New_York).format("%F").to_string(),
         )?;
         let risk = risk.checked_add(o.fee_reserve).filter(|r| *r <= o.cap).ok_or(CHANGED)?;
+        if positions::entry_check(&a,&o.payload,o.cap,risk,o.fee_reserve)?!=o.prior{return Err(CHANGED.into())}
         new_risk = Some(risk);
         crate::auth::limits::guard(&a, risk)?;
         let count = o.quantity() as i64;
@@ -793,16 +871,83 @@ pub async fn replace_live(
         .send()
         .await;
     acknowledge(o, result)
+    }).await
 }
 pub(in crate::auth) fn decorate(a: &mut V, base: &str) {
-    if let Ok(Some(Journal::Order(o))) = read() {
-        if o.base == base {
-            a["management"]["tracked"] = json!(o.id.map(|id| id.to_string()));
-            a["management"]["unresolved"] = json!(o.id.is_none());
+    let mut tracked=vec![];
+    for i in 0..SLOTS {
+        let journal=SLOT.sync_scope(i,read);
+        if journal.is_err(){a["management"]["unresolved"]=json!(true);}
+        if let Ok(Some(Journal::Order(o)))=journal {
+            if o.base!=base || o.id.is_none(){a["management"]["unresolved"]=json!(true);continue}
+            if o.protection.is_some(){
+                if let Some(rows)=a["management"]["cancel"].as_array_mut(){
+                    for row in rows.iter_mut().filter(|row|row["id"]==o.id.unwrap().to_string()){
+                        row["editable"]=json!(false);
+                    }
+                }
+            }
+            tracked.push(json!({"protected":o.protection.is_some(),"id":o.id.unwrap().to_string(),"slot":i,"symbols":positions::payload_symbols(&o.payload)}));
         }
     }
+    a["management"]["tracked"]=tracked.first().map(|r|r["id"].clone()).unwrap_or(V::Null);
+    a["management"]["pending"]=json!(tracked);
+}
+fn for_order(id:&V)->Result<usize,String>{
+    for i in 0..SLOTS {
+        if let Some(Journal::Order(o))=SLOT.sync_scope(i,read)? {
+            if o.id.is_some_and(|v|*id==v.to_string()){return Ok(i)}
+        }
+    }
+    Err(CHANGED.into())
 }
 
+pub(super) fn for_fill(f:&V,key:Option<&str>)->Result<usize,String>{
+    let mut free=None;
+    for i in 0..SLOTS {
+        match SLOT.sync_scope(i,read)? {
+            None=>if free.is_none() && SLOT.sync_scope(i,ready_one).is_ok(){free=Some(i)},
+            Some(Journal::Armed(p))=>{
+                if key==Some(&p.key) && p.fill==*f {return Ok(i)}
+                if positions::symbols(&p.fill).iter().any(|s|positions::symbols(f).contains(s)){return Err(CHANGED.into())}
+            }
+            Some(Journal::Order(o))=>{
+                if o.id.is_none() || positions::payload_symbols(&o.payload).ok_or(CHANGED)?.iter().any(|s|positions::symbols(f).contains(s)){
+                    return Err(PENDING.into())
+                }
+            }
+        }
+    }
+    if key.is_some(){return Err(CHANGED.into())}
+    free.ok_or(PENDING.into())
+}
+
+pub(in crate::auth) fn entry_slot(a:&V,base:&str,prior:Option<&V>,payload:&V)->Result<(usize,Option<V>),String>{
+    let mut inherited=None;
+    let mut free=None;
+    for i in 0..SLOTS {
+        match SLOT.sync_scope(i,read)? {
+            None=>{SLOT.sync_scope(i,ready_one)?;if free.is_none(){free=Some(i)}},
+            Some(Journal::Armed(p))=>{
+                if p.base!=base || !eligible(a,&p.fill) || SLOT.sync_scope(i,slot_status)["key"]!=p.key {
+                    return Err(CHANGED.into())
+                }
+                if prior==Some(&p.fill){
+                    if inherited.is_some(){return Err(CHANGED.into())}
+                    inherited=Some((i,Some(scale::preview(&p,payload)?)));
+                }
+            }
+            Some(Journal::Order(_))=>return Err(PENDING.into())
+        }
+    }
+    inherited.or_else(||free.map(|i|(i,None))).ok_or(PENDING.into())
+}
+
+// Only a tracked, exact, unrelated broker order can coexist with a protective close.
+pub(in crate::auth) fn owned(o:&V,base:&str)->bool {
+    (0..SLOTS).any(|i|matches!(SLOT.sync_scope(i,read),Ok(Some(Journal::Order(ref j)))
+        if j.base==base && j.id.is_some() && j.id==o["orderId"].as_u64() && j.matches(o)))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -832,6 +977,34 @@ mod tests {
         b["filledQuantity"] = json!(0);
         b["remainingQuantity"] = json!(1);
         (o, b)
+    }
+    #[test]
+    fn recovered_add_requires_exact_original_basis_and_new_broker_execution() {
+        let (mut order,mut o)=working();
+        order.day="261216".into();
+        order.exits=None;
+        o["status"]=json!("FILLED");
+        o["filledQuantity"]=json!(1);
+        o["remainingQuantity"]=json!(0);
+        o["orderLegCollection"][0]["legId"]=json!(1);
+        o["orderLegCollection"][1]["legId"]=json!(2);
+        o["orderActivityCollection"]=json!([{"executionType":"FILL","executionLegs":[
+            {"legId":1,"price":1.05,"quantity":1},{"legId":2,"price":0.30,"quantity":1}]}]);
+        let add=entry_execution(&o,&order.day).unwrap();
+        let mut prior=add.clone();
+        prior["id"]=json!("41");
+        prior["credit"]=json!(70);
+        order.prior=Some(prior.clone());
+        let expected=positions::combine(&prior,&add).unwrap();
+        let mut account=json!({"management":{"fills":[{"id":"999"},expected]}});
+        let raw=serde_json::to_string(&Journal::Order(order)).unwrap();
+        let Journal::Order(restored)=serde_json::from_str(&raw).unwrap() else {panic!()};
+        let confirmed=confirmed_entry(&restored,&o,&account,42).unwrap();
+        assert_eq!(gross(confirmed),145);
+        assert_eq!(size(confirmed),2);
+        assert!(confirmed_entry(&restored,&o,&account,41).is_none());
+        account["management"]["fills"][1]["gross"]=json!(146);
+        assert!(confirmed_entry(&restored,&o,&account,42).is_none());
     }
     #[test]
     fn every_partial_size_stays_blocked_after_journal_reload() {

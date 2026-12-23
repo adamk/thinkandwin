@@ -95,8 +95,8 @@ pub(super) fn verify(p:&Plan)->Result<(),String>{
     auth.levels.validate(kind,width,basis,n)
 }
 
-fn plan(fill:V, base:String, levels:Levels, entry_limit:Option<i64>) -> Result<Plan,String>{
-    let p=Plan {package:Some(Authorization{levels,entry_limit}),fill,base,
+pub(super) fn plan(fill:V, base:String, levels:Levels, entry_limit:Option<i64>) -> Result<Plan,String>{
+    let p=Plan {stop_limit:None,package:Some(Authorization{levels,entry_limit}),fill,base,
         schedule:None,take:0,multiple:0,target:0,stop:0,cap:0,key:uuid::Uuid::new_v4().to_string()};
     verify(&p)?;
     Ok(p)
@@ -107,7 +107,7 @@ pub(super) fn after_fill(r:&Rules,f:&V,base:String,price:i64)->Result<Plan,Strin
     plan(f.clone(),base,r.package.clone().ok_or(INVALID)?,Some(price))
 }
 
-fn decide(p:&Plan,b:Book)->Option<(&'static str,i64)> {
+pub(super) fn decide(p:&Plan,b:Book)->Option<(&'static str,i64)> {
     let now=Utc::now().with_timezone(&New_York);
     if p.fill["day"]!=now.format("%y%m%d").to_string() {return None;}
     p.package.as_ref()?.levels.decision(p.fill["kind"]=="RIC",p.fill["width"].as_i64()?,
@@ -118,6 +118,8 @@ fn decide(p:&Plan,b:Book)->Option<(&'static str,i64)> {
 pub async fn arm_condor(fill:V,suffix:String,exits:Levels,key:Option<String>,confirmation:String)
     ->Result<(),String>{
     let _lock=ACCOUNT_SESSION.lock().await;
+    let index=recovery::for_fill(&fill,key.as_deref())?;
+    SLOT.scope(index, async {
     let verb=if key.is_some() {"UPDATE"} else {"ARM"};
     let kind=fill["kind"].as_str().ok_or(INVALID)?;
     let day=fill["day"].as_str().ok_or(INVALID)?;
@@ -132,15 +134,16 @@ pub async fn arm_condor(fill:V,suffix:String,exits:Levels,key:Option<String>,con
         return Err("Exit already triggered. Plan unchanged. Review a manual close.".into());
     }
     {
-        let mut s=STATE.lock().unwrap();
+        let mut s=state().lock().unwrap();
         if !can_manage(&s,&p.base,&fill,key.as_deref()) || !condor::active(day)
             || Utc::now().timestamp_millis()>=book.oldest+5000 {return Err(CHANGED.into());}
         recovery::save_plan(&p,key.as_deref())?;
         s.plan=Some(p.clone());
         s.message=format!("{kind} armed · Checking all four legs locally.");
     }
-    tauri::async_runtime::spawn(super::watch(p));
+    tauri::async_runtime::spawn(SLOT.scope(slot(),super::watch(p)));
     Ok(())
+    }).await
 }
 
 fn retry_seconds(error:&str)->u64 {
@@ -152,7 +155,7 @@ fn retry_seconds(error:&str)->u64 {
 async fn probe_book(p:&Plan)->Result<Book,u64>{
     let start=std::time::Instant::now();
     let result=condor::read_book(&p.fill["legs"],p.fill["day"].as_str().unwrap_or("")).await;
-    let mut s=STATE.lock().unwrap();
+    let mut s=state().lock().unwrap();
     if !current(&s,p){return Err(2);}
     if s.health["key"]!=p.key {s.health=json!({"key":p.key});}
     s.health["latency"]=json!(start.elapsed().as_millis() as u64);
@@ -181,7 +184,7 @@ async fn probe_book(p:&Plan)->Result<Book,u64>{
 async fn confirm(p:&Plan)->Result<Option<u64>,String>{
     let stamp=crate::execution::Stamp::now();
     let _lock=ACCOUNT_SESSION.lock().await;
-    if !current(&STATE.lock().unwrap(),p){return Ok(None);}
+    if !current(&state().lock().unwrap(),p){return Ok(None);}
     let token=recheck(p).await?;
     let b=match probe_book(p).await {Ok(b)=>b,Err(wait)=>return Ok(Some(wait))};
     let Some((why,limit))=decide(p,b) else {
@@ -205,14 +208,14 @@ pub(super) async fn watch(p:Plan){
     let reverse=p.fill["kind"]=="RIC";
     let mut checked=std::time::Instant::now();
     let mut next=checked;
-    while current(&STATE.lock().unwrap(),&p) {
+    while current(&state().lock().unwrap(),&p) {
         if !condor::active(day){
             update(&p,"Session ended. Monitoring stopped. Check Schwab.".into(),true);
             return;
         }
         if checked.elapsed()>=Duration::from_secs(30) {
             let _lock=ACCOUNT_SESSION.lock().await;
-            if !current(&STATE.lock().unwrap(),&p){return;}
+            if !current(&state().lock().unwrap(),&p){return;}
             if recheck(&p).await.is_err(){
                 update(&p,"Monitoring stopped. Verify account, orders and all four positions at Schwab.".into(),true);
                 return;
@@ -309,7 +312,7 @@ mod tests {
             let mut p:Plan=serde_json::from_str(&serde_json::to_string(&plan).unwrap()).unwrap();
             assert!(verify(&p).is_ok());
             assert_eq!(close_payload(&p.fill,150),condor::payload(&f["legs"],rev,false,2,150));
-            let state=State{health:V::Null,waiting:false,plan:Some(p.clone()),message:String::new(),busy:false,attempted:false};
+            let state=State{claim:None,health:V::Null,waiting:false,plan:Some(p.clone()),message:String::new(),busy:false,attempted:false};
             assert!(can_manage(&state,"demo",&f,Some(&p.key)));
             assert!(!can_manage(&state,"demo",&f,None));
             assert!(!can_manage(&state,"demo",&f,Some("obsolete")));

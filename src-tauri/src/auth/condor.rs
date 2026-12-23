@@ -245,6 +245,27 @@ mod tests {
         assert!(prices(&chain,&ids(),DAY,10000).is_none());
     }
     #[test]
+    fn scale_condors_and_reject_opposite_direction_or_wrong_quantities(){
+        for reverse in [false,true] {
+            let entries=[filled(reverse,true,2,1),filled(reverse,true,1,2)];
+            let mut pos:Vec<_>=ids().as_array().unwrap().iter().enumerate().map(|(i,id)|
+                json!({"symbol":id,"qty":if buy(i,reverse,true){3}else{-3}})).collect();
+            let m=manage::actions(&entries,&pos,DAY);
+            assert_eq!(m["fill"]["quantity"],3);
+            assert_eq!(m["fill"]["gross"],600);
+            let mut d=limits::summarize(&entries,DAY).unwrap();
+            limits::reconcile(&mut d,&pos,&m).unwrap();
+            assert_eq!(d["pnl"],0);
+            assert_eq!(d["reserved"],if reverse{60000}else{840000});
+            let a=json!({"management":m});
+            let check=|side|manage::positions::entry_check(&a,&payload(&ids(),side,true,1,200),1500000,280000,0);
+            assert!(check(reverse).unwrap().is_some());
+            assert!(check(!reverse).is_err());
+            pos[1]["qty"]=json!(1);
+            assert!(manage::actions(&entries,&pos,DAY)["fills"].is_null());
+        }
+    }
+    #[test]
     fn daily_and_position_reconcile_all_legs_in_any_broker_order(){
         for reverse in [false,true] {
             let mut entry=filled(reverse,true,3,1);

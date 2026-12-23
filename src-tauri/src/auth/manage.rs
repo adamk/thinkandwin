@@ -1,6 +1,7 @@
 pub mod package;
 pub mod recovery;
 mod remainder;
+pub(super) mod positions;
 pub(crate) mod schedule;
 use schedule::Schedule;
 use super::condor;
@@ -113,7 +114,8 @@ fn entry_execution(o: &V, day: &str) -> Option<V> {
 
 pub(super) fn actions(rows: &[V], pos: &[V], day: &str) -> V {
     let mut cancel = vec![];
-    let fill = remainder::position(rows, pos, day);
+    let fills=positions::groups(rows,pos,day);
+    let fill=fills.as_ref().and_then(|v|v.first());
     for o in rows {
         if !single(o)
             || o["cancelable"] != true
@@ -149,7 +151,7 @@ pub(super) fn actions(rows: &[V], pos: &[V], day: &str) -> V {
             }
         }
     }
-    json!({"cancel":cancel,"fill":fill})
+    json!({"cancel":cancel,"fill":fill,"fills":fills})
 }
 fn client() -> Result<reqwest::Client, String> {
     crate::http::pooled(true)
@@ -167,7 +169,8 @@ pub async fn cancel_live(order: V, suffix: String, confirmation: String) -> Resu
         return Err(CHANGED.into());
     }
     let token = account_token().await?;
-    let (a, base) = snapshot(&token).await?;
+    let (mut a, base) = snapshot(&token).await?;
+    recovery::decorate(&mut a,&base);
     if a["suffix"] != suffix
         || !a["management"]["cancel"]
             .as_array()
@@ -175,8 +178,10 @@ pub async fn cancel_live(order: V, suffix: String, confirmation: String) -> Resu
     {
         return Err(CHANGED.into());
     }
-    recovery::check_cancel(id)?;
-    let result = client()?
+    for i in 0..SLOTS {SLOT.sync_scope(i,||recovery::check_cancel(id))?;}
+    let http=client()?;
+    for i in 0..SLOTS {SLOT.sync_scope(i,||recovery::record_cancel(id,&base))?;}
+    let result = http
         .delete(format!("{base}/orders/{id}"))
         .bearer_auth(&token)
         .send()
@@ -197,7 +202,14 @@ pub async fn cancel_live(order: V, suffix: String, confirmation: String) -> Resu
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
+enum StopLimit {
+    Fixed,
+    Buffer(i64),
+}
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Plan {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    stop_limit: Option<StopLimit>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     package: Option<package::Authorization>,
     #[serde(default)]
@@ -212,6 +224,7 @@ struct Plan {
     key: String,
 }
 struct State {
+    claim:Option<String>,
     health: V,
     waiting: bool,
     plan: Option<Plan>,
@@ -219,27 +232,33 @@ struct State {
     busy: bool,
     attempted: bool,
 }
-static STATE: Mutex<State> = Mutex::new(State {
+// Every broker write is still serialized by ACCOUNT_SESSION. Each monitor and
+// reconciliation task carries its journal index across await and worker hops.
+// Missing scope is a programmer error, never silently select another journal.
+const SLOTS:usize=5;
+tokio::task_local! { pub(super) static SLOT: usize; }
+fn slot()->usize { SLOT.with(|i|*i) }
+fn state()->&'static Mutex<State>{ &STATES[slot()] }
+static STATES: [Mutex<State>; SLOTS] = [const { Mutex::new(State {
+    claim:None,
     health: V::Null,
     waiting: false,
     plan: None,
     message: String::new(),
     busy: false,
     attempted: false,
-});
+}) }; SLOTS];
 fn eligible(a: &V, f: &V) -> bool {
     f.is_object()
         && f["working"] != true
-        && a["management"]["fill"] == *f
+        && positions::contains(a,f)
         && a["complete"] == true
-        && a["orders"].as_array().is_some_and(|rows| {
-            rows.iter().all(|o| {
-                matches!(
-                    o["status"].as_str(),
-                    Some("FILLED" | "CANCELED" | "REPLACED" | "REJECTED" | "EXPIRED")
-                )
-            })
-        })
+        && a["orders"].as_array().is_some_and(|rows|rows.iter().all(|o|
+            positions::terminal(o) || independent(o,f)))
+}
+fn independent(o:&V,f:&V)->bool {
+    o["local"]==true && o["symbols"].as_array().is_some_and(|ls|
+        !ls.is_empty() && ls.iter().all(|l| l.as_str().is_some_and(|id|!positions::symbols(f).contains(&id))))
 }
 fn thresholds(f: &V, take: i64, multiple: i64, cap: i64) -> Result<(i64, i64), String> {
     thresholds_mode(f, take, multiple, cap, true)
@@ -303,7 +322,7 @@ async fn probe(f: &V, plan: Option<&Plan>) -> Option<(i64,Option<crate::executio
             Some((price,crate::execution::Market::from_chain(&chain,f["short"].as_str()?,f["long"].as_str()?)))
         });
     if let Some(p) = plan {
-        let mut s = STATE.lock().unwrap();
+        let mut s = state().lock().unwrap();
         if !current(&s, p) { return None; }
         if s.health["key"] != p.key { s.health = json!({"key":p.key}); }
         s.health["latency"] = json!(start.elapsed().as_millis() as u64);
@@ -353,7 +372,7 @@ fn current(s: &State, p: &Plan) -> bool {
     s.plan.as_ref().is_some_and(|v| v.key == p.key)
 }
 fn update(p: &Plan, msg: String, stop: bool) {
-    let mut s = STATE.lock().unwrap();
+    let mut s = state().lock().unwrap();
     if current(&s, p) {
         s.message = msg;
         if stop {
@@ -377,7 +396,7 @@ async fn watch(p: Plan) {
     }
     let mut checked = std::time::Instant::now();
     loop {
-        if !current(&STATE.lock().unwrap(), &p) {
+        if !current(&state().lock().unwrap(), &p) {
             return;
         }
         if !session() || p.fill["day"] != today() {
@@ -390,7 +409,7 @@ async fn watch(p: Plan) {
         }
         if checked.elapsed() >= Duration::from_secs(30) {
             let _lock = ACCOUNT_SESSION.lock().await;
-            if !current(&STATE.lock().unwrap(), &p) {
+            if !current(&state().lock().unwrap(), &p) {
                 return;
             }
             if recheck(&p).await.is_err() {
@@ -419,7 +438,7 @@ async fn watch(p: Plan) {
         if closing(&p, d).is_some() {
             update(&p, "Trigger observed · Rechecking position and quotes. No confirmed fill.".into(), false);
             let _lock = ACCOUNT_SESSION.lock().await;
-            if !current(&STATE.lock().unwrap(), &p) {
+            if !current(&state().lock().unwrap(), &p) {
                 return;
             }
             let result = trigger(&p).await;
@@ -457,7 +476,7 @@ async fn trigger(p: &Plan) -> Result<bool, String> {
         return Ok(false);
     };
     if p.take == 100 {
-        let s = STATE.lock().unwrap();
+        let s = state().lock().unwrap();
         let now = Utc::now().timestamp_millis();
         if !current(&s,p) || s.health["key"] != p.key ||
             !s.health["oldest"].as_i64().is_some_and(|t| (0..5000).contains(&now.saturating_sub(t))) {
@@ -489,7 +508,7 @@ async fn submit_close(
 ) -> Result<(), String> {
     let http = client()?;
     let order = {
-        let mut s = STATE.lock().unwrap();
+        let mut s = state().lock().unwrap();
         if !can_manage(&s, base, f, key) || !session() || f["day"] != today() {
             return Err(CHANGED.into());
         }
@@ -530,6 +549,8 @@ pub async fn manual_close(
 ) -> Result<(), String> {
     let submitted=crate::execution::Stamp::now();
     let _lock = ACCOUNT_SESSION.lock().await;
+    let index=recovery::for_fill(&fill,key.as_deref())?;
+    SLOT.scope(index, async {
     if limit < 5
         || limit % 5 != 0
         || limit >= fill["width"].as_i64().ok_or(CHANGED)?
@@ -556,6 +577,7 @@ pub async fn manual_close(
         key.as_deref(),submitted,market,label,until,
     )
     .await
+    }).await
 }
 
 fn valid_close_request(f: &V, n: i64, suffix: &str, limit: i64, confirmation: &str) -> bool {
@@ -639,6 +661,8 @@ pub async fn arm_live(
     confirmation: String,
 ) -> Result<(), String> {
     let _lock = ACCOUNT_SESSION.lock().await;
+    let index=recovery::for_fill(&fill,key.as_deref())?;
+    SLOT.scope(index, async {
     if fill["kind"].is_string(){return Err("Use the four-leg exit editor for condors.".into())}
     let verb = if key.is_some() { "UPDATE" } else { "ARM" };
     if confirmation != format!("{verb} {suffix}") || !session() {
@@ -655,6 +679,7 @@ pub async fn arm_live(
         return Err("Trigger already crossed. Manage directly at Schwab.".into());
     }
     let p = Plan {
+        stop_limit: Some(if cap==stop {StopLimit::Buffer(0)} else {StopLimit::Fixed}),
         package: None,
         schedule,
         take,
@@ -667,7 +692,7 @@ pub async fn arm_live(
         key: uuid::Uuid::new_v4().to_string(),
     };
     {
-        let mut s = STATE.lock().unwrap();
+        let mut s = state().lock().unwrap();
         if !can_manage(&s, &p.base, &p.fill, key.as_deref()) || !session() {
             return Err(CHANGED.into());
         }
@@ -675,27 +700,52 @@ pub async fn arm_live(
         s.plan = Some(p.clone());
         s.message = "Armed · Checking quotes locally.".into();
     }
-    tauri::async_runtime::spawn(watch(p));
+    tauri::async_runtime::spawn(SLOT.scope(slot(),watch(p)));
     Ok(())
+    }).await
 }
 #[tauri::command]
 pub fn monitor_status() -> V {
-    let s = STATE.lock().unwrap();
+    let slots:Vec<V>=(0..SLOTS).map(|i|SLOT.sync_scope(i,slot_status)).collect();
+    let mut all=json!({});
+    for field in ["armed","busy","tracking","attempted","waiting"] {
+        all[field]=json!(slots.iter().any(|s|s[field]==true));
+    }
+    all["slots"]=json!(slots);
+    all
+}
+fn slot_status()->V {
+    let s = state().lock().unwrap();
     let health = s.plan.as_ref().filter(|p| s.health["key"] == p.key).map(|_| &s.health);
-    json!({"health":health,"tracking":recovery::running(),"rules":s.plan.as_ref().map(|p|json!({"package":p.package.as_ref().map(|a|&a.levels),"day":p.fill["day"],"id":p.fill["id"],"take":p.take,"multiple":p.multiple,"cap":p.cap,"schedule":p.schedule})),"key":s.plan.as_ref().map(|p|&p.key),"attempted":s.attempted,"armed":s.waiting||s.plan.is_some(),"waiting":s.waiting,"busy":s.busy,"message":s.message})
+    json!({"slot":slot(),"claim":s.claim,"health":health,"tracking":recovery::running(),"rules":s.plan.as_ref().map(|p|json!({"package":p.package.as_ref().map(|a|&a.levels),"day":p.fill["day"],"id":p.fill["id"],"take":p.take,"multiple":p.multiple,"cap":p.cap,"schedule":p.schedule})),"key":s.plan.as_ref().map(|p|&p.key),"attempted":s.attempted,"armed":s.waiting||s.plan.is_some(),"waiting":s.waiting,"busy":s.busy,"message":s.message})
 }
 #[tauri::command]
-pub async fn disarm_live() -> Result<(), String> {
+pub async fn disarm_live(index:usize, key:Option<String>, claim:Option<String>) -> Result<(), String> {
     let _guard = ACCOUNT_SESSION.lock().await;
-    disarm_locked()
+    if index>=SLOTS{return Err(CHANGED.into())}
+    SLOT.sync_scope(index,||{
+        let status=slot_status();
+        if status["key"]!=json!(key) || status["claim"]!=json!(claim) || (key.is_none()&&claim.is_none()) {return Err(CHANGED.into())}
+        disarm_one()
+    })
 }
-pub(super) fn disarm_locked() -> Result<(), String> {
-    let mut s = STATE.lock().unwrap();
+pub(super) fn disarm_locked()->Result<(),String>{
+    for i in 0..SLOTS {
+        SLOT.sync_scope(i,||{
+            if slot_status()["armed"]==true {disarm_one()?}
+            Ok::<(),String>(())
+        })?;
+    }
+    Ok(())
+}
+fn disarm_one() -> Result<(), String> {
+    let mut s = state().lock().unwrap();
     if s.busy || (!s.waiting && s.plan.is_none()) {
         return Err("Check Schwab for any submitted order.".into());
     }
     recovery::disarm()?;
     s.plan = None;
+    s.claim=None;
     s.waiting = false;
     s.message = "Disarmed. No pending order was canceled.".into();
     Ok(())
@@ -717,6 +767,56 @@ mod tests {
                 json!({"symbol":long,"qty":1}),
             ],
         )
+    }
+    #[test]
+    fn independent_groups_scale_and_reconcile_daily_risk(){
+        let (mut first,mut pos)=fixture();
+        first["enteredTime"]=json!("2026-12-16T15:00:00Z");
+        let mut second=first.clone();
+        second["orderId"]=json!(1002);
+        for (i,s) in ["SPXW  261216C07000000","SPXW  261216C07010000"].iter().enumerate(){
+            second["orderLegCollection"][i]["instrument"]["symbol"]=json!(s);
+            pos.push(json!({"symbol":s,"qty":if i==0{-1}else{1}}));
+        }
+        let mut add=first.clone();
+        add["orderId"]=json!(1003);
+        add["enteredTime"]=json!("2026-12-16T15:01:00Z");
+        add["orderActivityCollection"][0]["executionLegs"][1]["price"]=json!(1.11);
+        pos[0]["qty"]=json!(-2);
+        pos[1]["qty"]=json!(2);
+        let rows=vec![second.clone(),add.clone(),first.clone()];
+        let m=actions(&rows,&pos,"261216");
+        let fs=m["fills"].as_array().unwrap();
+        assert_eq!(fs.len(),2);
+        let f=fs.iter().find(|v|v["id"]=="1003").unwrap();
+        assert_eq!(size(f),2);
+        assert_eq!(gross(f),151);
+        let mut d=super::super::limits::summarize(&rows,"261216").unwrap();
+        super::super::limits::reconcile(&mut d,&pos,&m).unwrap();
+        assert_eq!(d["pnl"],0);
+        assert_eq!(d["trades"],3);
+        assert_eq!(d["reserved"],477900);
+        let mut a=json!({"management":m,"daily":d,"complete":true,"orders":[]});
+        assert_eq!(positions::entry_check(&a,&add,600000,193000,0).unwrap(),Some(f.clone()));
+        assert!(positions::entry_check(&a,&add,500000,193000,0).is_err());
+        add["orderLegCollection"][1]["instrument"]["symbol"]=json!("SPXW  261216P06850000");
+        assert!(positions::entry_check(&a,&add,600000,193000,0).is_err());
+        a["orders"]=json!([{"status":"WORKING","local":true,"symbols":positions::symbols(&fs[0])}]);
+        assert_ne!(eligible(&a,&fs[0]),eligible(&a,&fs[1]));
+        a["orders"][0]["local"]=json!(false);
+        assert!(!eligible(&a,&fs[1]));
+        pos[0]["qty"]=json!(-1);
+        assert!(actions(&rows,&pos,"261216")["fills"].is_null());
+        assert!(super::super::limits::reconcile(&mut d,&pos,&m).is_none());
+    }
+    #[test]
+    fn slot_state_is_isolated_and_nested_scopes_restore_identity(){
+        SLOT.sync_scope(1,||{
+            assert_eq!(slot(),1);
+            SLOT.sync_scope(2,||assert_eq!(slot(),2));
+            assert_eq!(slot(),1);
+        });
+        assert!(SLOT.try_with(|n|*n).is_err());
     }
     #[test]
     fn larger_positions_require_both_legs_and_close_full_size() {
@@ -856,6 +956,7 @@ mod tests {
         assert_eq!(thresholds(&f, 75, 20, 150).unwrap(), (20, 140));
         assert!(thresholds(&f, 50, 20, 135).is_err());
         let p = Plan {
+            stop_limit: None,
             package: None,
             schedule: None,
             take: 50,
@@ -942,8 +1043,12 @@ impl Rules {
     }
 }
 pub(super) fn ready() -> Result<(), String> {
+    for i in 0..SLOTS {SLOT.sync_scope(i,ready_one)?;}
+    Ok(())
+}
+fn ready_one()->Result<(),String>{
     recovery::empty()?;
-    let s = STATE.lock().unwrap();
+    let s = state().lock().unwrap();
     if s.waiting || s.plan.is_some() || s.busy || s.attempted {
         return Err("Check existing monitor or prior exit before another entry.".into());
     }
@@ -1019,6 +1124,7 @@ mod close_tests {
     fn stale_edits_and_second_attempts_are_blocked() {
         let f = json!({"id":"1"});
         let p = Plan {
+            stop_limit: None,
             package: None,
             schedule: None,
             take: 50,
@@ -1031,6 +1137,7 @@ mod close_tests {
             key: "current".into(),
         };
         let mut s = State {
+            claim:None,
             health: V::Null,
             waiting: false,
             busy: false,
@@ -1074,6 +1181,7 @@ fn scheduled_live_limit_is_single_capped_and_restorable() {
     let fill = json!({"credit":100,"width":1000,"quantity":3,"short":"S","long":"L","day":"261224"});
     assert_eq!(thresholds(&fill,100,20,215).unwrap(),(0,200));
     let mut p = Plan {
+            stop_limit: None,
         package: None,
         schedule: Some(serde_json::from_value(json!({"day":"261224","minutes":20,"cap":155})).unwrap()),
         take:100, multiple:20, fill, base:String::new(), target:0, stop:200, cap:215,key:"demo".into()

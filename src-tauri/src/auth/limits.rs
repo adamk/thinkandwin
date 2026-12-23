@@ -192,7 +192,8 @@ pub(super) fn summarize(rows: &[V], day: &str) -> Option<V> {
             instructions.push(action);
             let sign = if action.starts_with("SELL_") { 1 } else { -1 };
             cash += sign * leg_total(o, l, q)? * 100;
-            *net.entry(symbol.to_string()).or_default() += sign * q;
+            // Selling generates cash but reduces the signed contract balance.
+            *net.entry(symbol.to_string()).or_default() -= sign * q;
         }
         instructions.sort();
         match instructions.as_slice() {
@@ -203,7 +204,28 @@ pub(super) fn summarize(rows: &[V], day: &str) -> Option<V> {
             _ => return None,
         }
     }
-    Some(json!({"day":day,"trades":trades,"pnl":cash,"flat":net.values().all(|v|*v==0)}))
+    net.retain(|_,v|*v!=0);
+    Some(json!({"day":day,"trades":trades,"pnl":cash,"flat":net.is_empty(),"contracts":net}))
+}
+
+// Only the independent broker position snapshot can confirm the daily ledger.
+// Remove open premium from cash flow before charging the remaining max loss.
+pub(super) fn reconcile(d:&mut V, pos:&[V], management:&V)->Option<()> {
+    let contracts=d["contracts"].as_object()?;
+    if contracts.len()!=pos.len() || !pos.iter().all(|p|
+        p["symbol"].as_str().and_then(|s|contracts.get(s)).and_then(V::as_f64)
+            .is_some_and(|q|Some(q)==p["qty"].as_f64())) {return None}
+    let mut realized=d["pnl"].as_i64()?;
+    let mut reserved=0i64;
+    for f in management["fills"].as_array()? {
+        let (basis,loss)=super::manage::positions::reserve(f)?;
+        realized=realized.checked_sub(basis)?;
+        reserved=reserved.checked_add(loss)?;
+    }
+    d["pnl"]=json!(realized);
+    d["reserved"]=json!(reserved);
+    d["reconciled"]=json!(true);
+    Some(())
 }
 fn check(s: &Settings, a: &V, risk: u64, day: &str) -> Result<(), String> {
     if s.paused {
@@ -213,14 +235,15 @@ fn check(s: &Settings, a: &V, risk: u64, day: &str) -> Result<(), String> {
         return Err("Set daily risk limits before live entry.".into());
     }
     let d = &a["daily"];
-    if a["complete"] != true || d["day"] != day || d["flat"] != true {
+    if a["complete"] != true || d["day"] != day || (d["flat"] != true && d["reconciled"]!=true) {
         return Err(INCOMPLETE.into());
     }
     if d["trades"].as_u64().ok_or(INCOMPLETE)? >= s.trades {
         return Err("Daily trade limit reached.".into());
     }
     let used = d["pnl"].as_i64().ok_or(INCOMPLETE)?.min(0).unsigned_abs();
-    if risk > s.loss.saturating_sub(used) {
+    let reserve=if d["flat"]==true {0}else{d["reserved"].as_u64().ok_or(INCOMPLETE)?};
+    if risk > s.loss.saturating_sub(used).saturating_sub(reserve) {
         return Err("Maximum spread loss exceeds remaining daily risk budget.".into());
     }
     Ok(())
@@ -297,6 +320,18 @@ mod tests {
         assert!(summarize(&[x.clone(), x.clone()], "261216").is_none());
         x["orderActivityCollection"][0]["executionLegs"][2]["quantity"] = json!(1);
         assert!(summarize(&[x], "261216").is_none());
+    }
+    #[test]
+    fn open_exposure_consumes_budget_even_after_a_profit(){
+        let s=Settings{loss:100000,trades:3,paused:false};
+        let mut a=json!({"complete":true,"daily":{"flat":false,"reconciled":true,"reserved":60000,
+            "day":"261216","trades":1,"pnl":5000}});
+        assert!(check(&s,&a,40000,"261216").is_ok());
+        assert!(check(&s,&a,40001,"261216").is_err());
+        a["daily"]["pnl"]=json!(-20000);
+        assert!(check(&s,&a,20001,"261216").is_err());
+        a["daily"]["reconciled"]=json!(false);
+        assert!(check(&s,&a,1,"261216").is_err());
     }
     #[test]
     fn gross_profit_does_not_expand_budget() {

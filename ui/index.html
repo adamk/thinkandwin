@@ -12,7 +12,7 @@
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.1-beta.5.33 · Public</p>
+<p id="aboutVersion">Version 0.1.1-beta.5.34 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>
@@ -42,6 +42,7 @@
 </details>
 <main id="shadow" hidden>
 <div class="feedBar"><h2>Paper · Real quotes, simulated DAY limits</h2><button id="shFetch">Fetch quotes</button></div>
+<section id="shPositions" hidden aria-label="Paper strategies"></section><div id="shChecks" role="status" hidden></div>
 <div class="entryRefresh"><label><input type="checkbox" id="shAuto" checked> Auto-refresh · <span id="shCadence">5s</span></label><small id="shAge"></small></div>
 <div class="markGrid" id="paperBalances">
 <div>Paper equity<strong id="shEquity">—</strong></div>
@@ -53,6 +54,7 @@
 <progress id="shBudgetBar" aria-label="Daily loss budget used" hidden></progress>
 <strong id="shBudgetStatus">—</strong>
 </div>
+<small id="shOpenRisk"></small>
 <small id="shIntro">Paper continues while you view Live. Paper condors can use local simulated exits. Live condors require separate authorization for automatic exits. Only Live can send real orders. Fills use natural prices on fresh snapshots (2s between vertical checks, 5s for condors, plus request time). Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
 <div id="shTicket" class="ticketGrid">
 <details open class="drawer riskSettings"><summary>Risk Settings</summary><label>Max risk per trade ($)<input id="shCap" type="number" step=".01" value="2000"></label><label id="shLinkRow"><input type="checkbox" id="shLinkBudget" checked> Use per-trade amount as daily budget</label>
@@ -79,7 +81,7 @@
 <label id="shPriceRow"><span id="shPremium">Limit credit (pts)</span><input id="shPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
 
 <div class="icFields" id="shVerticalRules">
-<label>Capture % (0 manual · 100 timed exit or hold with stop)<input id="shTake" type="number" value="60" min="0" max="100" required></label>
+<label>Capture % (0 manual or inherit on add · 100 timed exit or hold with stop)<input id="shTake" type="number" value="60" min="0" max="100" required></label>
 <label id="shScheduleRow" hidden>Scheduled exit<select id="shSchedule">
 <option value="30">3:30 PM ET</option><option value="20" selected>3:40 PM ET</option><option value="15">3:45 PM ET</option><option value="10">3:50 PM ET</option><option value="0">Hold through expiration</option></select></label>
 <label id="shTimeCapRow" hidden>Scheduled max debit (pts, optional)<input type="number" min="0.05" step="0.05" id="shTimeCap" placeholder="Auto" autocomplete="off"><small>Blank uses the fresh short ask minus long bid, rounded up to a nickel and kept below spread width. Stops take priority. Keep the app awake.</small></label>
@@ -279,7 +281,7 @@
 <div class="ticketGrid"><label>Max risk per trade ($)<input id="ltCap" type="number" min="1" step=".01" value="2000"></label><label>Daily loss budget ($)<input id="dayLoss" type="number" min=".01" step=".01"></label><label>Max entries per day<input id="dayTrades" type="number" min="1" step="1"></label>
 <label id="resumeLabel" hidden>Type RESUME to unlock<input id="resumeCode" autocomplete="off"></label><button id="saveLimits">Save limits</button></div>
 <small>Applies to this computer. Pausing blocks new entries and entry replacements. Existing orders and exit monitors remain active.</small></details>
-<div id="liveReceipt" role="alert"></div><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
+<div id="liveReceipt" role="alert"></div><section id="livePositions" hidden aria-label="Live strategies"></section><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
 <details id="liveTicket" hidden><summary>New SPXW spread · DAY</summary>
 <div class="entryRefresh"><label><input type="checkbox" id="ltAuto" checked> Auto-refresh · <span id="ltCadence">5s</span></label><small id="ltAge"></small></div>
 <small>Real account · Optional exits run locally after a confirmed fill. Keep this app open and your computer awake.</small>

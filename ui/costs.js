@@ -253,6 +253,8 @@ function requestEntryChain(strikes=null){
   if(pending)return pending;
   const flight=window.__TAURI__.core.invoke('schwab_snapshot',{strikes}).then(data=>{
     if(entryFlights.get(key)!==flight)throw 'Snapshot discarded after disconnect.';
+    // Defer optional analytics until after the ticket receives its snapshot.
+    if(!data?.targeted&&window.observePremium)setTimeout(()=>window.observePremium(data),0);
     return data;
   },error=>{
     entryPause(error);

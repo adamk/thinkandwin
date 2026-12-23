@@ -245,3 +245,65 @@ for(const [reason,wait] of [['Rate limited. Schwab. Retry in 75 seconds.',75],
     assert.equal(writes,0);
   });
 }
+
+test('only standard Paper IC accepts 1501–3000 ms, independent of shared snapshot or ticket fields',()=>{
+  for(const kind of ['IC','RIC'])for(const gap of [1500,1501,1960,3000,3001]){
+    const snap=snapshot(),o=ticket(kind);
+    snap.targeted=true;
+    snap.quotes[1].time-=gap;
+    const before=structuredClone(snap);
+    const paper=()=>c.paperQuote(o,snap,now);
+    const strict=()=>c.quote({...o,paper:true,maxGap:3000},snap,now);
+    const allowed=kind==='IC'?3000:1500;
+    if(gap<=allowed)assert.equal(paper().entry,kind==='IC'?19000:21000);
+    else assert.throws(paper,new RegExp('Maximum gap is '+allowed+' ms'));
+    if(gap<=1500)assert.doesNotThrow(strict);
+    else assert.throws(strict,/Maximum gap is 1500 ms/);
+    assert.deepEqual(snap,before);
+  }
+});
+
+test('Paper and Live review the same 1960 ms IC snapshot with separate limits',()=>{
+  const s=snapshot();
+  s.quotes[1].time-=1960;
+  const f=k=>({value:({Side:'IC',Rule:'manual',Put:'7000',Call:'7100',PW:'25',CW:'30',
+    Pricing:'Natural',Timer:'0'})[k]??''});
+  const paper=v.read(f,s,now,{qty:1},false);
+  assert.equal(paper.o.limit,19000);
+  assert.match(v.summary(paper.o,paper.p),/1960 ms.*Live.*1500 ms/);
+  assert.throws(()=>v.read(f,s,now,{qty:1},true),/1500 ms/);
+  assert.throws(()=>v.read(f,s,now,{qty:1}),/1500 ms/);
+  s.quotes[1].time=now-3001;
+  assert.throws(()=>v.read(f,s,now,{qty:1},false),/3001 ms.*3000 ms/);
+});
+
+test('Paper IC still requires fresh, complete, same-response quotes',()=>{
+  const o=ticket(),s=snapshot();
+  for(const q of s.quotes)q.time=now-1999;
+  s.quotes[1].time=now-4999;
+  assert.doesNotThrow(()=>c.paperQuote(o,s,now));
+  s.quotes[1].time--;
+  assert.throws(()=>c.paperQuote(o,s,now),/5000 ms old/);
+  s.quotes[1].time=now+1;
+  assert.throws(()=>c.paperQuote(o,s,now),/ahead/);
+  s.quotes.splice(1,1);
+  assert.throws(()=>c.paperQuote(o,s,now),/Missing/);
+});
+
+test('Paper IC fills and closes at 3000 ms only on new ticks after the order is ready',()=>{
+  const o=ticket();
+  function tick(t,gap){
+    const s=snapshot(t);s.quotes[1].time-=gap;
+    const p=c.paperQuote(o,s,t);
+    c.tick(o,p,t);
+    return p;
+  }
+  tick(now+2500,3000);assert.equal(o.filled,0);
+  assert.throws(()=>tick(now+4000,3001),/3000 ms/);
+  const mark=tick(now+5000,3000);
+  assert.equal(o.phase,'Open');
+  c.close(o,mark,o.qty,mark.exit,now+5000);
+  tick(now+5000,3000);assert.equal(o.closed,0);
+  assert.throws(()=>tick(now+10000,3001),/3000 ms/);
+  tick(now+10000,3000);assert.equal(o.phase,'Closed');
+});

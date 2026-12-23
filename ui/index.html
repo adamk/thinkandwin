@@ -53,22 +53,32 @@
 <progress id="shBudgetBar" aria-label="Daily loss budget used" hidden></progress>
 <strong id="shBudgetStatus">—</strong>
 </div>
-<small id="shIntro">Paper uses the same order types as Live and continues while you view Live. Only Live can send real orders. Fills use natural prices on fresh snapshots (2s between checks plus request time). Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
+<small id="shIntro">Paper continues while you view Live. Iron condors are Paper only. Only Live can send real orders. Fills use natural prices on fresh snapshots (2s between vertical checks, 5s for condors, plus request time). Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
 <div id="shTicket" class="ticketGrid">
 <details open class="drawer riskSettings"><summary>Risk Settings</summary><label>Max risk per trade ($)<input id="shCap" type="number" step=".01" value="2000"></label><label id="shLinkRow"><input type="checkbox" id="shLinkBudget" checked> Use per-trade amount as daily budget</label>
 <small id="shBudgetHint"></small>
 <label id="shLossRow">Paper daily loss budget ($)<input id="shDayLoss" type="number" step=".01" min=".01" placeholder="Required"></label>
 <label id="shTradesRow">Paper entries per day<input id="shDayTrades" type="number" min="1" max="10000" placeholder="Required"></label>
-</details><label>Strategy<select id="shSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>
+</details><label id="shStrategy">Strategy<select id="shSide"><option value="P">Bull put</option><option value="C">Bear call</option><option value="IC">Iron condor</option><option value="RIC">Reverse iron condor</option></select></label>
+<div class="icFields" id="shVertical">
 <label>Width (pts)<input id="shWidth" type="number" value="10" min="1"></label>
 <label>Short delta<select id="shDelta"><option>10</option><option>5</option><option>15</option><option>20</option><option value="">Manual</option></select></label>
 <label>Short strike<input id="shStrike" type="number" min="1"></label>
 <label>Long strike<input id="shLongStrike" readonly placeholder="From width"></label>
+</div>
+<div class="icFields" id="shCondor" hidden>
+<label>Select inner strikes<select id="shRule"><option value="manual">Manual</option><option value="delta">Absolute delta</option><option value="em">ATM straddle ×</option></select></label>
+<label><span id="shPutLabel">Inner put</span><input id="shPut" type="number" min="0" step="any" placeholder="Strike"></label>
+<label>Put wing (pts)<input id="shPW" type="number" min="1" value="25"></label>
+<label><span id="shCallLabel">Inner call</span><input id="shCall" type="number" min="0" step="any" placeholder="Strike"></label>
+<label>Call wing (pts)<input id="shCW" type="number" min="1" value="25"></label>
+</div>
 <div id="shPicker" class="strikePicker" hidden></div>
 <label>Spreads<input id="shQty" type="number" value="1" min="1" max="30"></label>
 <label id="shPricingRow">Entry pricing<select id="shPricing"><option value="Mid">Midpoint</option><option value="Natural">Natural</option><option value="Custom">Custom</option></select></label>
-<label id="shPriceRow">Limit credit (pts)<input id="shPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
+<label id="shPriceRow"><span id="shPremium">Limit credit (pts)</span><input id="shPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
 
+<div class="icFields" id="shVerticalRules">
 <label>Capture % (0 manual · 100 timed exit or hold with stop)<input id="shTake" type="number" value="60" min="0" max="100" required></label>
 <label id="shScheduleRow" hidden>Scheduled exit<select id="shSchedule">
 <option value="30">3:30 PM ET</option><option value="20" selected>3:40 PM ET</option><option value="15">3:45 PM ET</option><option value="10">3:50 PM ET</option><option value="0">Hold through expiration</option></select></label>
@@ -77,7 +87,16 @@
 <label id="shStopCustomRow" hidden>Custom multiple (× credit)<input id="shStopCustom" type="number" min="1.01" step="0.01" placeholder="e.g. 2.25"></label>
 <label id="shTriggerRow">Stop trigger price<select id="shTrigger" autocomplete="off"><option value="Mid" selected>Midpoint</option><option value="Confirmed">Confirmed midpoint · 2 checks</option><option value="Natural">Natural debit</option></select></label>
 <label id="shExecutionRow">Local stop execution<select id="shExecution"><option value="Limit">Limit</option><option value="Buffered">Buffered Limit</option></select></label>
-<label id="shBufferRow" hidden>Extra debit (pts)<input id="shBuffer" type="number" min=".05" step=".05" value="0.05"></label><section class="tradeRisk"><div class="riskGrid"><div>Max Profit<strong id="shProfit">—</strong></div><div>Max Loss<strong id="shLoss">—</strong></div><div>Estimated Stop Loss<strong id="shEstimate">—</strong></div><div>Return on Risk<strong id="shReturn">—</strong></div><div>Maximum Allowable Spreads<strong id="shMaximum">—</strong></div></div><small id="shEstimateNote"></small><div class="riskError" role="alert" id="shViolation"></div></section><section hidden class="spreadVisual" id="shVisual"></section>
+<label id="shBufferRow" hidden>Extra debit (pts)<input id="shBuffer" type="number" min=".05" step=".05" value="0.05"></label>
+</div>
+<div class="icFields" id="shPlan" hidden>
+<label><span id="shGoalLabel">Target debit</span> (pts)<input id="shGoal" type="number" step=".05" min=".05" placeholder="Optional"></label>
+<label><span id="shBarrierLabel">Stop debit</span> (pts)<input id="shBarrier" type="number" step=".05" min=".05" placeholder="Optional"></label>
+<label id="shWingRow">Either side stop (pts)<input id="shWingStop" type="number" step=".05" min=".05" placeholder="Optional debit"></label>
+<label>Scheduled exit<select id="shTimer"><option value="30"></option><option value="20" selected></option><option value="15"></option><option value="10"></option><option value="0"></option></select></label>
+<small>Natural prices trigger a limit for all four legs. Target and stop levels are absolute package prices. A side stop watches each vertical’s debit. Timed and side exits use the current package price rounded outward to a nickel. Limits can remain unfilled.</small>
+</div>
+<section id="shRisk" class="tradeRisk"><div class="riskGrid"><div>Max Profit<strong id="shProfit">—</strong></div><div>Max Loss<strong id="shLoss">—</strong></div><div>Estimated Stop Loss<strong id="shEstimate">—</strong></div><div>Return on Risk<strong id="shReturn">—</strong></div><div>Maximum Allowable Spreads<strong id="shMaximum">—</strong></div></div><small id="shEstimateNote"></small><div class="riskError" role="alert" id="shViolation"></div></section><section hidden class="spreadVisual" id="shVisual"></section>
 <details class="drawer" id="shModel"><summary>Paper execution &amp; fees</summary>
 <label>Starting funds ($)<input id="shFunds" type="number" value="100000" step=".01"></label>
 <label>Max spreads per fill<input id="shBatch" type="number" value="5" min="1" max="30"></label>
@@ -93,7 +112,12 @@
 <div class="creditChoice"><button type="button" id="shSaveDefaults">Save Paper defaults</button><small role="status" id="shDefaultsNote"></small></div>
 </div>
 <div id="shEntryWarning" role="status" hidden></div>
+<section id="shCondorChart" hidden aria-label="Condor expiration payoff"></section>
 <section id="shPosition" aria-label="Paper position" hidden></section>
+<details id="shCondorEdit" hidden><summary>Edit condor exits · Paper</summary>
+<div class="ticketGrid" id="shPlanEditor"></div>
+<button id="shPlanSave">Save condor exits</button><small id="shPlanNote" role="status"></small>
+</details>
 <details id="shExits" hidden><summary>Edit SL / TP · Paper</summary>
 <div class="ticketGrid">
 <label>Capture % (0 manual · 100 timed exit or hold with stop)<input id="shExitTake" type="number" min="0" max="100" required></label>
@@ -114,7 +138,7 @@
 <small id="shLimitContext"></small></label><button id="shReplace" hidden>Replace paper limit</button>
 <button id="shCancel" hidden>Cancel remainder</button><div id="shClosePanel" hidden><div class="ticketGrid">
 <label>Spreads to close<input id="shCloseQty" type="number" min="1"></label>
-<label id="shDebitRow">Max debit (pts)<input id="shDebit" type="number" step=".05" placeholder="Natural rounded up"></label>
+<label id="shDebitRow"><span id="shCloseLabel">Max debit (pts)</span><input id="shDebit" type="number" step=".05" placeholder="Natural rounded up"></label>
 </div><small>A manual close turns off automatic exits for this position.</small>
 <button id="shClose">Simulate close</button></div>
 <div id="shSettlement" hidden>
@@ -285,4 +309,4 @@
 <details id="brokerPast"><summary>Order history · Last 60 days</summary><div id="brokerHistory"></div></details>
 </div></main>
 <script src="common.js"></script><script src="market.js"></script><script src="benchmark.js"></script><script src="auth.js"></script><script src="targets.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script>
-<script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="simulated.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="gex.js"></script><script src="disclosure.js"></script><script src="execution.js"></script><script src="tabs.js"></script><script src="edition.js"></script></body></html>
+<script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="simulated.js"></script><script src="condor.js"></script><script src="condor-view.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="gex.js"></script><script src="disclosure.js"></script><script src="execution.js"></script><script src="tabs.js"></script><script src="edition.js"></script></body></html>

@@ -27,7 +27,7 @@
       if(window.paperJournalMatches?.(raw)===false)return 'unavailable';
       if(o===null||(['Closed','Canceled'].includes(o.phase)&&Number.isSafeInteger(o.filled)&&o.closed===o.filled))return 'idle';
       if(o.phase==='Open'&&o.filled>o.closed&&window.paperRestartReady?.(raw))
-        return JSON.stringify([o.date,o.short,o.long,o.filled,o.closed,o.gross,o.take,o.stop]);
+        return o.kind?raw:JSON.stringify([o.date,o.short,o.long,o.filled,o.closed,o.gross,o.take,o.stop]);
     }catch{}
     return 'unavailable';
   }

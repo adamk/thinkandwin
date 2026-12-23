@@ -1,0 +1,132 @@
+'use strict';
+const condorView=(()=>{
+  const pts=n=>(n/10000).toFixed(4).replace(/00$/,'');
+  const name=o=>o.kind==='IC'?'Iron condor':'Reverse iron condor';
+  const entry=o=>o.kind==='IC'?'credit':'debit';
+  const exit=o=>o.kind==='IC'?'debit':'credit';
+  const legs=o=>o.strikes.map((k,i)=>(condor.buys(o,i)?'Long ':'Short ')+k+(i<2?'P':'C'));
+  function fields(f,o){
+    const kind=o?.kind??f('Side').value,ic=['IC','RIC'].includes(kind),reverse=kind==='RIC';
+    f('Vertical').hidden=f('VerticalRules').hidden=ic;
+    f('Condor').hidden=f('Plan').hidden=!ic;
+    f('Premium').textContent=reverse?'Max debit (pts)':'Limit credit (pts)';
+    f('CloseLabel').textContent=reverse?'Min credit (pts)':'Max debit (pts)';
+    f('Debit').placeholder=reverse?'Natural rounded down':'Natural rounded up';
+    if(!ic)return;
+    f('WingRow').hidden=reverse;
+    f('GoalLabel').textContent=reverse?'Target credit':'Target debit';
+    f('BarrierLabel').textContent=reverse?'Stop credit':'Stop debit';
+    const mode=f('Rule').value;
+    for(const k of ['Put','Call']){
+      f(k+'Label').textContent=k+(mode==='em'?' EM multiple':mode==='delta'?' delta (1–50)':reverse?' long strike':' short strike');
+      f(k).placeholder=mode==='manual'?'Strike':mode==='delta'?'e.g. 10':'e.g. 3';
+    }
+    for(const opt of f('Timer').options)opt.textContent=exitTime(exchangeClock().day,Number(opt.value));
+  }
+  function optional(f,k){
+      const input=f(k);
+      if(input.validity?.badInput||input.value&&!/^(?:\d+|\d*\.\d{1,2})$/.test(input.value))
+        throw Error('Use positive limits in nickel steps.');
+      return input.value?Math.round(Number(input.value)*10000):null;
+  }
+  function readPlan(f,kind){
+    return {target:optional(f,'Goal'),stop:optional(f,'Barrier'),minutes:Number(f('Timer').value),
+      sideStop:kind==='IC'?optional(f,'WingStop'):null};
+  }
+  function editor(f,o,expired){
+    const edit=f('CondorEdit'),plan=f('Plan');
+    const show=o?.kind&&o.phase==='Open'&&!expired;
+    if(show&&edit.hidden){
+      f('PlanEditor').append(plan);
+      f('PlanNote').textContent='Changes apply on the next fresh snapshot after saving.';
+      f('Goal').value=o.plan.target?pts(o.plan.target):'';
+      f('Barrier').value=o.plan.stop?pts(o.plan.stop):'';
+      f('WingStop').value=o.plan.sideStop?pts(o.plan.sideStop):'';
+      f('Timer').value=String(o.plan.minutes);
+    }else if(!show&&!edit.hidden){
+      f('Ticket').insertBefore(plan,f('Risk'));
+      edit.open=false;
+      for(const k of ['Goal','Barrier','WingStop'])f(k).value='';
+      f('Timer').value='20';
+    }
+    edit.hidden=!show;
+  }
+  function read(f,chain,now,settings){
+    const kind=f('Side').value,number=k=>Number(f(k).value);
+    const o={...condor.select(kind,chain,{mode:f('Rule').value,put:number('Put'),call:number('Call'),
+      pw:number('PW'),cw:number('CW')},now),...settings,phase:'Working',filled:0,closed:0,gross:0,
+      paid:0,slip:0,entryFees:0,exitFees:0,log:[],plan:readPlan(f,kind)};
+    const p=condor.quote(o,chain,now),mode=f('Pricing').value;
+    o.times=p.times;
+    o.limit=condor.limit(o,mode==='Custom'?optional(f,'Price'):mode==='Natural'?condor.natural(o,p.entry,true):Math.round(p.mid/500)*500);
+    if(mode!=='Custom')f('Price').value=pts(o.limit);
+    return {o,p};
+  }
+  function rules(o){
+    const {target,stop,sideStop,minutes}=o.plan;
+    return [target&&'Target '+pts(target),stop&&'Stop '+pts(stop),sideStop&&'Either side ≥ '+pts(sideStop),
+      exitTime(condor.plan(o).day,minutes)].filter(Boolean).join(' · ');
+  }
+  function summary(o,p){
+    return o.qty+' × SPXW '+name(o)+' · '+legs(o).join(' / ')+
+      '\nLimit '+entry(o)+' '+pts(o.limit)+' · Total '+entry(o)+' '+dollars(o.limit*o.qty)+' · Natural '+pts(p.entry)+' · Mid '+pts(p.mid)+
+      ' · Closing '+exit(o)+' '+pts(p.exit)+(o.em?' · '+o.atm+' ATM straddle '+o.em.toFixed(2):'')+
+      '\n'+rules(o);
+  }
+  function history(o){
+    const t=paperTotals(o);
+    return [o.date+' · '+name(o)+' · '+o.phase+' · '+(o.reason||''),
+      o.legs.map((id,i)=>(condor.buys(o,i)?'Buy ':'Sell ')+id).join(' / '),
+      o.filled+' of '+o.qty+' filled · '+o.closed+' closed · Limit '+entry(o)+' '+pts(o.limit),
+      'Realized gross '+dollars(t.realized)+' · Net '+dollars(t.realizedNet)+' · Fees '+dollars(t.fees)+
+      ' · Slippage vs fill mid '+dollars(o.slip),
+      ...o.log.map(row=>new Date(row.time).toISOString()+' '+row.action+' × '+row.n+' @ '+pts(row.price)+' · Mid '+pts(row.mid)+
+        ' · Bid/ask '+row.quotes.map(q=>q.join('/')).join(' | '))].join('\n');
+  }
+  function card(box,o,p,t,end,add){
+    const open=o.filled-o.closed;
+    add(box,'strong','SPXW · '+name(o)+' · '+o.strikes.join(' / '),'posHeading');
+    add(box,'div',(end?'Expired':o.phase)+' · '+open+' open · '+o.closed+' closed · '+o.filled+' of '+o.qty+' entered','posState');
+    add(box,'div',legs(o).join(' · '));
+    if(o.reason)add(box,'div',o.reason,'posOrder');
+    if(!end&&o.phase==='Working')add(box,'div','Entry '+entry(o)+' limit '+pts(o.limit)+' · Exits wait for entry completion or cancellation of the remainder.','posWarning');
+    if(!end&&o.phase==='Closing')add(box,'div','Closing '+exit(o)+' limit '+pts(o.closeLimit)+' · '+(o.closeTo-o.closed)+' remaining','posWarning');
+    if(open&&!end&&o.phase==='Open')add(box,'div',rules(o),'posOrder');
+    if(o.filled){
+      const grid=add(box,'div','','posGrid');
+      for(const [label,value] of [['Trade net P&L',t.net==null?'—':dollars(t.net)],['Realized net',dollars(t.realizedNet)],
+        ['Avg entry '+entry(o),pts(Math.abs(o.gross/o.filled))],['Closing '+exit(o),p&&open?pts(p.exit):'—'],
+        ['Fees',dollars(t.fees)],['Slippage vs mid',dollars(o.slip)],['Avg exit / settlement',o.closed?pts(Math.abs(o.paid/o.closed)):'—'],
+        ['Open after entry fees',open&&t.unrealizedNet!=null?dollars(t.unrealizedNet):'—']]){
+        const cell=add(grid,'div','');add(cell,'small',label);add(cell,'strong',value);
+      }
+    }
+    if(p&&open)add(box,'small','Put '+exit(o)+' '+pts(o.kind==='IC'?p.put.ask:p.put.bid)+' · Call '+exit(o)+' '+pts(o.kind==='IC'?p.call.ask:p.call.bid));
+    const details=add(box,'details','');
+    add(details,'summary','Contracts and execution details');add(details,'pre',history(o));
+  }
+  function chart(box,o){
+    box.hidden=true;box.replaceChildren();
+    if(!o||o.phase==='Canceled'||o.filled&&o.closed===o.filled)return;
+    const n=o.filled?o.filled-o.closed:o.qty,v=o.filled?Math.abs(o.gross/o.filled):o.limit;
+    const [a,b,c,d]=o.strikes,pad=(d-a)*.08;
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 600 132');svg.setAttribute('aria-hidden','true');
+    const y=amount=>12+100*(o.kind==='IC'?amount/o.width:1-amount/o.width);
+    const line=(points,color,size)=>{
+      const path=document.createElementNS(svg.namespaceURI,'polyline');
+      path.setAttribute('points',points);path.setAttribute('fill','none');path.setAttribute('stroke',color);
+      path.setAttribute('stroke-width',size);svg.append(path);
+    };
+    line('6,'+y(v)+' 594,'+y(v),'#889fb4',1);
+    line([a-pad,a,b,c,d,d+pad].map(k=>(6+588*(k-a+pad)/(d-a+2*pad))+','+y(condor.payoff(o,k*100))).join(' '),'#64e3bf',3);
+    const caption=document.createElement('small'),list=document.createElement('div');
+    list.className='icLegs';
+    for(const label of legs(o)){const item=document.createElement('strong');item.textContent=label;list.append(item);}
+    const be=[v<=(b-a)*10000&&(b-v/10000).toFixed(2),v<=(d-c)*10000&&(c+v/10000).toFixed(2)].filter(Boolean);
+    caption.textContent='Expiration P&L × '+n+' before fees · Break-even '+be.join(' / ')+
+      ' · Put tail / center / call tail '+[a,b,d].map(k=>dollars(condor.sign(o)*(v-condor.payoff(o,k*100))*n)).join(' / ');
+    box.append(list,svg,caption);box.hidden=false;
+  }
+  return {fields,editor,readPlan,read,summary,history,card,chart};
+})();

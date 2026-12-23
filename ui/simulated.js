@@ -50,6 +50,10 @@ function paperTotals(o,mark){
   const entryFees=o.entryFees??o.filled*2*(o.fee??0);
   const exitFees=o.exitFees??o.closed*2*(o.fee??0);
   const ledger=spreadLedger({...o,entryFees,exitFees},mark);
+  if(o.kind==='RIC'){
+    const pending=o.phase==='Working'?(o.qty-o.filled)*o.limit:0;
+    return {...ledger,reserve:pending-ledger.basis};
+  }
   const reserve=n*o.width-ledger.basis+(o.phase==='Working'?
     (o.qty-o.filled)*(o.width-(o.market?0:o.limit)):0);
   return {...ledger,reserve};

@@ -221,9 +221,14 @@ for(const [reason,wait] of [['Rate limited. Schwab. Retry in 75 seconds.',75],
     await f('Fetch').onclick();
     const chart=f('CondorChart');
     assert.equal(f('Submit').hidden,false,f('Violation').textContent);
-    const expire=[...timers].find(([,ms])=>ms===5000)[0];
-    at+=5000;timers.delete(expire);expire();
-    assert.equal(f('Submit').hidden,true);
+    const expire=[...timers].find(([,ms])=>ms===8000)[0];
+    const profit=f('Profit').textContent,summary=f('Summary').textContent;
+    at+=8000;timers.delete(expire);expire();
+    assert.equal(f('Submit').disabled,true);
+    assert.equal(f('Review').disabled,true);
+    assert.equal(f('Price').value,'1.90');
+    assert.equal(f('Summary').textContent,summary);
+    assert.match(f('PreviewNote').textContent,/reference only/i);
     assert.doesNotMatch(f('Age').textContent,/Live/);
     assert.equal(chart.hidden,false);
     assert.match(chart.children[0].textContent,/For reference only/);
@@ -234,9 +239,11 @@ for(const [reason,wait] of [['Rate limited. Schwab. Retry in 75 seconds.',75],
     at+=wait*1000-1;
     await f('Fetch').onclick();f('Submit').onclick();
     assert.equal(calls,2);assert.equal(writes,0);
-    assert.equal(f('Profit').textContent,'—');
+    assert.equal(f('Profit').textContent,profit);
+    assert.equal(f('Submit').disabled,true);
     at++;await f('Fetch').onclick();
     assert.equal(calls,3);
+    assert.equal(f('Submit').disabled,false);
     assert.equal(f('Submit').hidden,false);
     assert.doesNotMatch(chart.children[0].textContent,/For reference only/);
     assert.equal(f('Cadence').textContent,wait===75?'10s':'5s');
@@ -246,19 +253,20 @@ for(const [reason,wait] of [['Rate limited. Schwab. Retry in 75 seconds.',75],
   });
 }
 
-test('only standard Paper IC accepts 1501–3000 ms, independent of shared snapshot or ticket fields',()=>{
-  for(const kind of ['IC','RIC'])for(const gap of [1500,1501,1960,3000,3001]){
+test('only standard Paper IC accepts 1501–5000 ms, independent of shared snapshot or ticket fields',()=>{
+  for(const kind of ['IC','RIC'])for(const gap of [1500,1501,1960,3000,3001,3638,4999,5000,5001]){
     const snap=snapshot(),o=ticket(kind);
     snap.targeted=true;
     snap.quotes[1].time-=gap;
     const before=structuredClone(snap);
     const paper=()=>c.paperQuote(o,snap,now);
     const strict=()=>c.quote({...o,paper:true,maxGap:3000},snap,now);
-    const allowed=kind==='IC'?3000:1500;
+    const allowed=kind==='IC'?5000:1500;
     if(gap<=allowed)assert.equal(paper().entry,kind==='IC'?19000:21000);
+    else if(kind==='RIC'&&gap>=5000)assert.throws(paper,/5000 ms old|5001 ms old/);
     else assert.throws(paper,new RegExp('Maximum gap is '+allowed+' ms'));
     if(gap<=1500)assert.doesNotThrow(strict);
-    else assert.throws(strict,/Maximum gap is 1500 ms/);
+    else assert.throws(strict,gap>=5000?/Need under 5000 ms/:/Maximum gap is 1500 ms/);
     assert.deepEqual(snap,before);
   }
 });
@@ -273,24 +281,24 @@ test('Paper and Live review the same 1960 ms IC snapshot with separate limits',(
   assert.match(v.summary(paper.o,paper.p),/1960 ms.*Live.*1500 ms/);
   assert.throws(()=>v.read(f,s,now,{qty:1},true),/1500 ms/);
   assert.throws(()=>v.read(f,s,now,{qty:1}),/1500 ms/);
-  s.quotes[1].time=now-3001;
-  assert.throws(()=>v.read(f,s,now,{qty:1},false),/3001 ms.*3000 ms/);
+  s.quotes[1].time=now-5001;
+  assert.throws(()=>v.read(f,s,now,{qty:1},false),/5001 ms.*5000 ms/);
 });
 
 test('Paper IC still requires fresh, complete, same-response quotes',()=>{
   const o=ticket(),s=snapshot();
-  for(const q of s.quotes)q.time=now-1999;
-  s.quotes[1].time=now-4999;
+  for(const q of s.quotes)q.time=now-2999;
+  s.quotes[1].time=now-7999;
   assert.doesNotThrow(()=>c.paperQuote(o,s,now));
   s.quotes[1].time--;
-  assert.throws(()=>c.paperQuote(o,s,now),/5000 ms old/);
+  assert.throws(()=>c.paperQuote(o,s,now),/8000 ms old/);
   s.quotes[1].time=now+1;
   assert.throws(()=>c.paperQuote(o,s,now),/ahead/);
   s.quotes.splice(1,1);
   assert.throws(()=>c.paperQuote(o,s,now),/Missing/);
 });
 
-test('Paper IC fills and closes at 3000 ms only on new ticks after the order is ready',()=>{
+test('Paper IC fills and closes at 5000 ms only on new ticks after the order is ready',()=>{
   const o=ticket();
   function tick(t,gap){
     const s=snapshot(t);s.quotes[1].time-=gap;
@@ -298,12 +306,29 @@ test('Paper IC fills and closes at 3000 ms only on new ticks after the order is 
     c.tick(o,p,t);
     return p;
   }
-  tick(now+2500,3000);assert.equal(o.filled,0);
-  assert.throws(()=>tick(now+4000,3001),/3000 ms/);
-  const mark=tick(now+5000,3000);
+  tick(now+2500,5000);assert.equal(o.filled,0);
+  assert.throws(()=>tick(now+6000,5001),/5000 ms/);
+  const mark=tick(now+7000,5000);
   assert.equal(o.phase,'Open');
-  c.close(o,mark,o.qty,mark.exit,now+5000);
-  tick(now+5000,3000);assert.equal(o.closed,0);
-  assert.throws(()=>tick(now+10000,3001),/3000 ms/);
-  tick(now+10000,3000);assert.equal(o.phase,'Closed');
+  c.close(o,mark,o.qty,mark.exit,now+7000);
+  tick(now+7000,5000);assert.equal(o.closed,0);
+  assert.throws(()=>tick(now+14000,5001),/5000 ms/);
+  tick(now+14000,5000);assert.equal(o.phase,'Closed');
+});
+
+test('Paper IC accepts a 5014 ms wing and a 3638 ms gap without changing Live or reverse limits',()=>{
+  const ic=ticket(),reverse=ticket('RIC');
+  for(const ages of [[5014,500,200,500],[3838,500,200,500],[5000,5000,5000,5000],[7999,4000,2999,4000]]){
+    const s=snapshot();
+    s.quotes.forEach((q,i)=>q.time=now-ages[i]);
+    const p=c.paperQuote(ic,s,now);
+    assert.equal(p.entry,19000);
+    assert.match(v.summary(ic,p),/Paper only.*Live/);
+    assert.throws(()=>c.quote(ic,s,now));
+    assert.throws(()=>c.paperQuote(reverse,s,now));
+  }
+  const s=snapshot(now-7999);
+  assert.doesNotThrow(()=>c.paperQuote(ic,s,now));
+  assert.throws(()=>c.paperQuote(ic,s,now+1));
+  assert.throws(()=>c.paperQuote(ic,snapshot(now+1),now));
 });

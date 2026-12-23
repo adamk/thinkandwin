@@ -245,3 +245,9 @@ section.tradeRisk,section#shPosition{display:block}
 :is(#shadow #shPositions,#portfolio #livePositions) button:not([aria-pressed]):disabled{opacity:.62}
 #exitState>div+div{margin-top:8px;border-top:1px solid #745836;padding-top:8px}
 #shOpenRisk:not(:empty){display:block;margin:.4rem 0;color:#ffce91}
+
+/* Keep the last Paper IC preview readable while its order is unavailable. */
+#shadow #shTicket[data-reference] #shPreviewNote{color:#ffcd87;font-weight:600}
+#shTicket[data-reference] :is(.riskGrid,.riskGrid strong,#shEstimateNote,#shPrice:read-only),
+#shadow #shSummary[data-reference]{color:#9caec0}
+#shadow #shSubmit:disabled{background:#314150;color:#b9cad7;cursor:default}

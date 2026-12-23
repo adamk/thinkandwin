@@ -22,7 +22,7 @@
     if(frame)timer=setTimeout(draw,Math.max(1,(fresh?Math.min(first+5000,frame.end):frame.end)-now));
     panel.toggleAttribute('data-expired',Boolean(first&&!fresh));
     const brief=el('premiumBrief');
-    brief.textContent=frame?(fresh?'':first?'Expired · ':'No matches · ')+stamp:'Waiting for a current full chain';
+    brief.textContent=frame?(fresh?'':first?'Last full chain · ':'No matches · ')+stamp:'Waiting for a current full chain';
     el('premiumStamp').textContent=' · 20-point wings'+(frame?' · SPX '+frame.spot.toFixed(2):'');
     const info=el('premiumInfo');
     info.textContent=!frame?'Uses existing full-chain snapshots only. Targeted quotes do not refresh this panel.':
@@ -30,7 +30,7 @@
       failure?'Local history unavailable · Current observations only.':
       'P75 = 75th percentile. Same five-minute ET window over the last 60 regular sessions, with at least 20 matches.';
     if(frame&&!first)info.textContent='No fresh matching spreads. '+info.textContent;
-    if(first&&!fresh)info.textContent='Last full chain · Quotes expired. '+info.textContent;
+    if(first&&!fresh)info.textContent='Full chain expired · Reference only. Four-contract updates refresh the ticket separately. '+info.textContent;
     const short=[];
     cards.replaceChildren();
     for(const [side,title] of Object.entries(names)){

@@ -22,7 +22,9 @@ Use `https://127.0.0.1:8182` as the callback URL for each app you create. Includ
 
 ---
 
-**Beta 5.36 source (0.1.1-beta.5.36)** adds [Premium conditions](#premium-conditions) in Paper and Live.
+**Beta 5.37 source (0.1.1-beta.5.37)** keeps the last standard Paper iron condor preview visible between quotes. It uses wider timing limits for that simulation. Live quote validation is unchanged.
+
+**Beta 5.36 source** adds [Premium conditions](#premium-conditions) in Paper and Live.
 
 **Beta 5.35 source** labels the four condor strikes, keeps a reference payoff in Paper during quote gaps and reduces redundant quote requests. See [Paper quote behavior](#paper).
 
@@ -121,7 +123,7 @@ Paper and the expanded Live entry ticket refresh quotes automatically while visi
 
 The app shares simultaneous requests for the same set of strikes. An in-flight full chain can serve a narrower request. While other Paper positions need a shared snapshot, automatic entry previews can join that request. These changes reduce duplicate calls and data volume. Schwab can still limit requests, especially when several applications share market data.
 
-**Paper condor preview.** Each tick on the horizontal axis marks a strike. When quotes expire or the feed pauses, the chart turns gray and shows the last valid preview with its Eastern time and limit. It is for reference only. The ticket needs fresh prices to submit, and editing the ticket clears the old preview. If quotes disagree, the warning identifies the delayed leg and the time gap.
+**Paper condor preview.** Each tick on the horizontal axis marks a strike. When quotes expire or the feed pauses, the chart turns gray and shows the last valid preview with its Eastern time and limit. For standard iron condors, the last automatic credit, risk estimates and summary stay visible in gray for reference. Review and entry are disabled until a valid snapshot arrives. A custom price remains your own input. Refreshing indicates a request in progress. A full-chain timestamp on Premium conditions is independent of the four-contract ticket. The ticket needs fresh prices to submit, and editing the ticket clears the old preview. If quotes disagree, the warning identifies the delayed leg and the time gap.
 
 **Nearby OTM spreads** shows fresh out-of-the-money pairs at the selected width, with natural credit and closing debit. Selecting a pair previews its strikes without submitting an order. The ticket still checks risk limits. Paper uses DAY limits for new entries and debit limits for exits. Saved orders retain their existing terms.
 
@@ -160,7 +162,7 @@ Choose **Iron condor** for a net credit or **Reverse iron condor** for a net deb
 4. Optionally enter absolute package target and stop prices in points. For a credit entry, set a lower target debit and higher stop debit. For a debit entry, set a higher target credit and lower stop credit. The optional conventional **Either side stop** watches the natural debit of each vertical and closes the entire condor. Change an open plan under **Edit condor exits**.
 5. The default timed exit is 20 minutes before the scheduled close. Choose **Hold through expiration** to disable the timer. Stops take priority. Target and stop levels become limits. Side and timed exits use the current package price rounded outward to a nickel within the width. A trigger always waits for another eligible snapshot to fill. Manual closing disables automatic exits for the remaining packages. Entry remainders pause exits until filled or canceled.
 
-Paper condor checks normally use one four-contract or chain snapshot every five seconds plus request time, subject to provider cooldowns. Active checks reject requests taking four seconds or more and quotes five seconds old or older. In Beta 5.36, standard Paper iron condors allow up to 3,000 ms between the oldest and newest of the four legs for previews, simulated fills and exits. Paper reviews flag gaps above 1,500 ms because those snapshots would fail Live validation. Live and reverse iron condors retain the 1,500 ms limit. The ATM pair used for strike selection and the premium panel also retain their original 1,500 ms limit. Missing wings, zero bids, stale markets and nonpositive combined bids can prevent entries and exits. There is no simulated legging or market fallback. Remaining packages use the same expiration settlement process as verticals. Fill simulation cannot establish broker execution quality or strategy profitability.
+Paper condor checks normally use one four-contract or chain snapshot every five seconds plus request time, subject to provider cooldowns. Active checks reject requests taking four seconds or more. Standard Paper iron condors require all four quotes to be under 8,000 ms old and no more than 5,000 ms apart for previews, simulated fills and exits. Live, reverse iron condors, the ATM selection pair and the premium panel still require quotes under 5,000 ms old and no more than 1,500 ms apart. The wider Paper window can allow simulated prices and fills that Live would reject. Missing wings, zero bids, stale markets and nonpositive combined bids can prevent entries and exits. There is no simulated legging or market fallback. Remaining packages use the same expiration settlement process as verticals. Fill simulation cannot establish broker execution quality or strategy profitability.
 
 ### Managing multiple positions
 

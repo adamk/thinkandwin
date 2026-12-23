@@ -506,7 +506,7 @@ function portfolioTick(o,p,now){
     note.textContent='Paper account reset to '+dollars(amount)+'.';
   };
   function pair(o,data=chain,strict=!!book.order){
-    if(o.kind)return condor.quote(o,data,Date.now());
+    if(o.kind)return condor.paperQuote(o,data,Date.now());
     if(!data||data.date!==o.date||!shadowSession(o.date,Date.now()))throw Error('Use fresh same-day quotes during the regular session.');
     const p=paperPair(data,o.short,o.long,Date.now());
     if(strict&&(Date.now()-Math.min(p.shortTime,p.longTime)>=5000||Math.abs(p.shortTime-p.longTime)>1500))
@@ -961,7 +961,7 @@ function portfolioTick(o,p,now){
       fee:contractCost(field('Fee').value),waive:field('Waive').value!=='Off',
       exchange:rate('Exchange',1e6,99000000),regulatory:rate('Regulatory',1e6,99000000),
       saleFee:rate('SaleFee',1e6,99000000)
-    });
+    },false);
     const preview=condor.risk(o,exposure(o.date),buyingPower(o.date));
     refresh.mark(p.shortTime);
     riskView(field,preview);

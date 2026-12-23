@@ -75,12 +75,13 @@ const condorView=(()=>{
     }
     edit.hidden=!show;
   }
-  function read(f,chain,now,settings,live=false){
+  function read(f,chain,now,settings,live=true){
     const kind=f('Side').value,number=k=>Number(f(k).value);
     const o={...condor.select(kind,chain,{mode:f('Rule').value,put:number('Put'),call:number('Call'),
       pw:number('PW'),cw:number('CW')},now),...settings,phase:'Working',filled:0,closed:0,gross:0,
       paid:0,slip:0,entryFees:0,exitFees:0,log:[],plan:live?null:readPlan(f,kind)};
-    const p=condor.quote(o,chain,now),mode=f('Pricing').value;
+    const getQuote=live===false?condor.paperQuote:condor.quote;
+    const p=getQuote(o,chain,now),mode=f('Pricing').value;
     o.times=p.times;
     o.limit=condor.limit(o,mode==='Custom'?optional(f,'Price'):mode==='Natural'?condor.natural(o,p.entry,true):Math.round(p.mid/500)*500);
     if(mode!=='Custom')f('Price').value=pts(o.limit);
@@ -92,9 +93,11 @@ const condorView=(()=>{
       exitTime(condor.plan(o).day,minutes)].filter(Boolean).join(' · ');
   }
   function summary(o,p){
+    const gap=p.longTime-p.shortTime;
     return o.qty+' × SPXW '+name(o)+' · '+legs(o).join(' / ')+
       '\nLimit '+entry(o)+' '+pts(o.limit)+' · Total '+entry(o)+' '+dollars(o.limit*o.qty)+' · Natural '+pts(p.entry)+' · Mid '+pts(p.mid)+
       ' · Closing '+exit(o)+' '+pts(p.exit)+(o.em?' · '+o.atm+' ATM straddle '+o.em.toFixed(2):'')+
+      (gap>condor.strictGap?'\nPaper only · Quote gap '+gap+' ms exceeds the Live limit of '+condor.strictGap+' ms.':'')+
       (o.plan?'\n'+rules(o):'');
   }
   function history(o){

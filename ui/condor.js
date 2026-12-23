@@ -19,7 +19,8 @@ const condor = (() => {
     if(!valid(o))throw Error('Choose four increasing SPXW strikes with a common trading date.');
     return o;
   }
-  function fresh(rows,now){
+  const strictGap=1500, paperICGap=3000;
+  function fresh(rows,now,maxGap=strictGap){
     const times=rows.map(q=>q.time);
     const leg=i=>rows[i].strike+rows[i].side;
     const invalid=times.findIndex(t=>!Number.isSafeInteger(t));
@@ -28,7 +29,7 @@ const condor = (() => {
     if(newest>now)throw Error(leg(times.indexOf(newest))+' quote is ahead of the local clock.');
     const first=leg(times.indexOf(oldest));
     if(now-oldest>=5000)throw Error(first+' quote is '+(now-oldest)+' ms old. Need under 5000 ms.');
-    if(newest-oldest>1500)throw Error(first+' trails '+leg(times.indexOf(newest))+' by '+(newest-oldest)+' ms. Maximum gap is 1500 ms.');
+    if(newest-oldest>maxGap)throw Error(first+' trails '+leg(times.indexOf(newest))+' by '+(newest-oldest)+' ms. Maximum gap is '+maxGap+' ms.');
     for(const q of rows){
       if(![q.bid,q.ask].every(x=>Number.isFinite(x)&&x>0&&x<=99999&&Math.abs(x*100-Math.round(x*100))<1e-6)||
         q.bid>q.ask||[q.bidSize,q.askSize].some(v=>v!=null&&!inRange(v,0,1000000)))
@@ -75,12 +76,20 @@ const condor = (() => {
     }
     return {...contracts(kind,chain.date,[put-pw,put,call,call+cw]),em,atm};
   }
+  // Only the Paper desk can opt into the wider IC gap. Never infer the
+  // policy from the visible tab, shared snapshot, or a saved ticket flag.
   function quote(o,chain,now){
+    return pricePackage(o,chain,now,strictGap);
+  }
+  function paperQuote(o,chain,now){
+    return pricePackage(o,chain,now,o.kind==='IC'?paperICGap:strictGap);
+  }
+  function pricePackage(o,chain,now,maxGap){
     const clock=exchangeClock(now);
     if(!valid(o)||chain?.date!==o.date||clock.day!==day(o.date)||clock.minute<570||clock.minute>=spxwClose(clock.day)||
        !inRange(chain.received,now-4999,now))throw Error('Use fresh same-day SPXW quotes during the regular session.');
     const rows=o.strikes.map((k,i)=>find(chain,k,i));
-    const times=fresh(rows,now);
+    const times=fresh(rows,now,maxGap);
     const px=(i,key)=>Math.round(rows[i][key]*100)*100;
     const side=(a,b)=>({bid:px(a,'bid')-px(b,'ask'),ask:px(a,'ask')-px(b,'bid')});
     const put=side(1,0),call=side(2,3);
@@ -194,5 +203,5 @@ const condor = (() => {
       if(!inRange(o.closeTo,o.closed+1,o.filled))throw Error('Invalid closing quantity.');
     }
   }
-  return {sign,buys,valid,select,quote,limit,natural,plan,fees,risk,close,tick,payoff,settle,restore};
+  return {sign,buys,valid,select,quote,paperQuote,strictGap,limit,natural,plan,fees,risk,close,tick,payoff,settle,restore};
 })();

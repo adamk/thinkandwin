@@ -4,6 +4,7 @@
 <link rel="stylesheet" href="dashboard.css">
 <link rel="stylesheet" href="desk.css">
 <link rel="stylesheet" href="brand.css">
+<link rel="stylesheet" href="premium.css">
 <body>
 <header><button type="button" id="brandButton" title="About thinkandwin" aria-label="About thinkandwin" aria-haspopup="dialog"><img src="fox.png" alt="" width="36" height="36"><strong>thinkandwin</strong><span id="updateBadge" hidden>Update available</span></button><nav aria-label="Trading mode">
 <button id="paperTab" aria-pressed="true" aria-controls="shadow">Paper</button>
@@ -12,7 +13,7 @@
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.1-beta.5.35 · Public</p>
+<p id="aboutVersion">Version 0.1.1-beta.5.36 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>
@@ -39,6 +40,19 @@
 <tbody id="gexRows"></tbody></table>
 <small>Unverified local source · Scaled shares per $ move · Calculation time only. Underlying quote freshness is unverified. Display only in Paper; hidden in Live.</small>
 </div>
+</details>
+<details class="drawer" id="premiumPanel">
+<summary>Premium conditions <span id="premiumBrief">SPXW · Waiting for a full chain</span></summary>
+<div class="pcHead">
+<div><strong>SPXW · 0DTE</strong> <span id="premiumStamp">20-point wings</span></div>
+<label>Short delta <select id="premiumDelta"><option value="5">5Δ</option><option value="10" selected>10Δ</option><option value="15">15Δ</option></select></label>
+</div>
+<div id="premiumCards"></div>
+<div class="pcTable"><table aria-label="SPXW natural credits by short delta">
+<thead><tr><th>Target</th><th>Put credit</th><th>OTM pts</th><th>Call credit</th><th>OTM pts</th><th>Condor</th></tr></thead>
+<tbody id="premiumRows"></tbody></table></div>
+<small id="premiumInfo"></small>
+<small>Natural credits in points, before fees. Richer premium can reflect higher risk. Quotes and ranks are for reference only.</small>
 </details>
 <main id="shadow" hidden>
 <div class="feedBar"><h2>Paper · Real quotes, simulated DAY limits</h2><button id="shFetch">Fetch quotes</button></div>
@@ -336,4 +350,4 @@
 <details id="brokerPast"><summary>Order history · Last 60 days</summary><div id="brokerHistory"></div></details>
 </div></main>
 <script src="common.js"></script><script src="market.js"></script><script src="benchmark.js"></script><script src="auth.js"></script><script src="targets.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script>
-<script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="simulated.js"></script><script src="condor.js"></script><script src="condor-view.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="gex.js"></script><script src="disclosure.js"></script><script src="execution.js"></script><script src="tabs.js"></script><script src="edition.js"></script></body></html>
+<script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="premium.js"></script><script src="premium-view.js"></script><script src="simulated.js"></script><script src="condor.js"></script><script src="condor-view.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="gex.js"></script><script src="disclosure.js"></script><script src="execution.js"></script><script src="tabs.js"></script><script src="edition.js"></script></body></html>

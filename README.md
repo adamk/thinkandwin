@@ -22,7 +22,9 @@ Use `https://127.0.0.1:8182` as the callback URL for each app you create. Includ
 
 ---
 
-**Beta 5.35 source (0.1.1-beta.5.35)** labels the four condor strikes, keeps a reference payoff in Paper during quote gaps and reduces redundant quote requests. See [Paper quote behavior](#paper).
+**Beta 5.36 source (0.1.1-beta.5.36)** adds [Premium conditions](#premium-conditions) in Paper and Live.
+
+**Beta 5.35 source** labels the four condor strikes, keeps a reference payoff in Paper during quote gaps and reduces redundant quote requests. See [Paper quote behavior](#paper).
 
 **Beta 5.34 source** supports [multiple SPXW positions and scale-ins](#managing-multiple-positions) in Paper and Live. The desktop source version may be newer than the downloadable release.
 
@@ -77,6 +79,18 @@ The [free self-hosted foxchase-gex dashboard](https://github.com/adamk/foxchase-
 While expanded and visible, the panel requests `/api/gex/SPX` and `/api/gex/NDX` sequentially, then waits 30 seconds. **Refresh GEX** requests another check. The dashboard may fetch new option chains or return cached calculations. Only a random session ID and the requested index are supplied by the app. No account information, credentials or trades are shared.
 
 **Top +GEX** and **Top −GEX** show the strikes with the largest positive and most negative exposure in Paper. Net GEX uses the dashboard’s scaled units. Computation time is Eastern and does not verify provider quote age. Calculations expire after 90 seconds or at the Eastern date change. If a row is unavailable, check that index in the local dashboard. Live remains usable while the unverified local values are hidden.
+
+## Premium conditions
+
+Open **Premium conditions** above the Paper or Live desk. Choose 5Δ, 10Δ or 15Δ to compare SPXW put spreads, call spreads and iron condors. The selector is independent of the order ticket. Each vertical is 20 points wide. The table shows the short strike’s distance from spot in points. Hover over its credit for the actual strikes and absolute delta.
+
+The nearest eligible OTM short must be within two delta points of the target. Ties favor the farther strike. Credits are short bid minus long ask before fees, in index points. A condor combines both sides at the selected delta from the same snapshot. Quotes must be under five seconds old and within 1,500 ms of each other. A dash means the required data or a positive credit was unavailable. Natural prices do not guarantee fills.
+
+**P75** means a credit ranks at the 75th percentile. Equal credits count half toward the rank. Rounded ranks below 10 are very thin, 10–24 thin, 25–74 normal, 75–89 rich and 90–100 very rich. A high rank may reflect greater risk. The display has no role in order selection, sizing, authorization or exits.
+
+The app records the first eligible credit per series per five-minute Eastern window, even with the panel closed. Each rank and median requires at least 20 matching days from the preceding 60 full sessions, excluding today. Each condor uses its own historical sample. Shortened sessions show credits only. The app stores only the benchmark credits and their time windows in local IndexedDB, separate from trading journals. A new installation starts with empty history. Unobserved windows remain missing. Clearing site storage deletes history.
+
+This panel never requests data. It reuses existing full chains. Targeted two- or four-contract responses cannot refresh the benchmarks. When a contributing leg expires, the panel marks the snapshot expired and mutes the meters. The reference clears at the end of that five-minute window.
 
 ## Checking for updates
 
@@ -146,7 +160,7 @@ Choose **Iron condor** for a net credit or **Reverse iron condor** for a net deb
 4. Optionally enter absolute package target and stop prices in points. For a credit entry, set a lower target debit and higher stop debit. For a debit entry, set a higher target credit and lower stop credit. The optional conventional **Either side stop** watches the natural debit of each vertical and closes the entire condor. Change an open plan under **Edit condor exits**.
 5. The default timed exit is 20 minutes before the scheduled close. Choose **Hold through expiration** to disable the timer. Stops take priority. Target and stop levels become limits. Side and timed exits use the current package price rounded outward to a nickel within the width. A trigger always waits for another eligible snapshot to fill. Manual closing disables automatic exits for the remaining packages. Entry remainders pause exits until filled or canceled.
 
-Paper condor checks normally use one four-contract or chain snapshot every five seconds plus request time, subject to provider cooldowns. Active checks reject requests taking four seconds or more, quotes five seconds old or older, and leg timestamps more than 1.5 seconds apart. Missing wings, zero bids, stale markets and nonpositive combined bids can prevent entries and exits. There is no simulated legging or market fallback. Remaining packages use the same expiration settlement process as verticals. Fill simulation cannot establish broker execution quality or strategy profitability.
+Paper condor checks normally use one four-contract or chain snapshot every five seconds plus request time, subject to provider cooldowns. Active checks reject requests taking four seconds or more and quotes five seconds old or older. In Beta 5.36, standard Paper iron condors allow up to 3,000 ms between the oldest and newest of the four legs for previews, simulated fills and exits. Paper reviews flag gaps above 1,500 ms because those snapshots would fail Live validation. Live and reverse iron condors retain the 1,500 ms limit. The ATM pair used for strike selection and the premium panel also retain their original 1,500 ms limit. Missing wings, zero bids, stale markets and nonpositive combined bids can prevent entries and exits. There is no simulated legging or market fallback. Remaining packages use the same expiration settlement process as verticals. Fill simulation cannot establish broker execution quality or strategy profitability.
 
 ### Managing multiple positions
 

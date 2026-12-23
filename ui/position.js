@@ -97,7 +97,7 @@
     async function mark(){
       try{
         const start=Date.now();
-        const chain=four?await requestEntryChain():await call('monitor_pair',{short,long});
+        const chain=four?await requestEntryChain(packageData.strikes):await call('monitor_pair',{short,long});
         if(request!==generation)return;
         let pair;
         if(four){

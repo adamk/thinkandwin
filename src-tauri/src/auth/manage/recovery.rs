@@ -805,7 +805,7 @@ pub async fn replace_live(
             return Err(CHANGED.into());
         }
         let chain =
-            serde_json::to_value(crate::market::schwab_snapshot().await?).map_err(|_| QUOTES)?;
+            serde_json::to_value(crate::market::order_snapshot().await?).map_err(|_| QUOTES)?;
         debit(&chain, f, Utc::now().timestamp_millis()).ok_or(QUOTES)?;
         market=crate::execution::Market::from_chain(&chain,f["short"].as_str().unwrap_or(""),f["long"].as_str().unwrap_or(""));
         deadline = chain["quotes"]
@@ -823,7 +823,7 @@ pub async fn replace_live(
         }
         let legs = &o.payload["orderLegCollection"];
         let chain =
-            serde_json::to_value(crate::market::schwab_snapshot().await?).map_err(|_| QUOTES)?;
+            serde_json::to_value(crate::market::order_snapshot().await?).map_err(|_| QUOTES)?;
         let (_, risk, expires) = crate::auth::ticket::build(
             &chain,
             legs[0]["instrument"]["symbol"].as_str().ok_or(CHANGED)?,

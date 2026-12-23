@@ -86,6 +86,9 @@ function quoteFailure(error){
     'Waiting for provider authorization renewal.',
     'Quote provider rejected authorization.',
     'Two-contract quote request timed out.',
+    'Four-contract quote request timed out.',
+    'Incomplete or invalid four-contract response.',
+    invalidCondorStrikes,
     'Quote provider connection lost.',
     'Quote provider returned a server error.',
     'Incomplete or invalid two-contract response.',
@@ -203,7 +206,9 @@ function riskView(field,r){
 
 // Only discretionary browsing shares an in-flight request. No completed
 // snapshot is cached. Active pairs, review and order paths stay independent.
-let entryRetryAt=0,entrySlowUntil=0,entryFlight=null;
+let entryRetryAt=0,entrySlowUntil=0,entryInterval=5000;
+const entryFlights=new Map();
+function entryCadence(){return Date.now()<entrySlowUntil?entryInterval:5000;}
 function entryWait(){return Math.max(0,entryRetryAt-Date.now());}
 function entryPause(error,record=true){
   const limit=quoteLimit(error);
@@ -213,8 +218,15 @@ function entryPause(error,record=true){
     reason==='Quote provider temporarily unavailable. Retry in 30 seconds.'?30:0;
   if(!seconds)return '';
   if(record||!entryWait()){
+    const prior=entryRetryAt;
     entryRetryAt=Math.max(entryRetryAt,Date.now()+seconds*1000);
-    if(rate)entrySlowUntil=Math.max(entrySlowUntil,entryRetryAt+300000);
+    if(rate){
+      // Slow discretionary polling further on a new refusal during recovery.
+      // A local countdown, or the same error observed by two callers, is not another refusal.
+      if(Date.now()>=entrySlowUntil)entryInterval=10000;
+      else if(!limit?.local&&Date.now()>=prior)entryInterval=Math.min(30000,entryInterval*2);
+      entrySlowUntil=Math.max(entrySlowUntil,entryRetryAt+300000);
+    }
   }
   return rate?(limit?.label||'Quote feed rate limited.'):'Quote provider temporarily unavailable.';
 }
@@ -223,19 +235,30 @@ function entryPause(error,record=true){
 function notePairLimit(error){
   if(quoteLimit(error)?.known)entryPause(error);
 }
-function clearEntryFlight(){entryFlight=null;}
-function requestEntryChain(){
+function clearEntryFlight(){entryFlights.clear();}
+const invalidCondorStrikes='Enter four increasing SPXW strikes and positive whole-point wings.';
+function manualStrikes(field){
+  if(!['IC','RIC'].includes(field('Side').value)||field('Rule').value!=='manual')return null;
+  const [p,c,pw,cw]=['Put','Call','PW','CW'].map(k=>Number(field(k).value));
+  const strikes=[p-pw,p,c,c+cw];
+  if(!strikes.every((k,i)=>Number.isSafeInteger(k)&&k>=1&&k<=99999&&(!i||k>strikes[i-1]))||
+     pw>9999||cw>9999)throw invalidCondorStrikes;
+  return strikes;
+}
+function requestEntryChain(strikes=null){
   if(entryWait())return Promise.reject('Local quote cooldown. Retry in '+Math.ceil(entryWait()/1000)+'s.');
-  if(entryFlight)return entryFlight;
-  const flight=window.__TAURI__.core.invoke('schwab_snapshot').then(data=>{
-    if(entryFlight!==flight)throw 'Snapshot discarded after disconnect.';
+  const key=strikes?strikes.join(','):'chain';
+  // A pending full chain can satisfy a narrower request, never the reverse.
+  const pending=entryFlights.get(key)||entryFlights.get('chain');
+  if(pending)return pending;
+  const flight=window.__TAURI__.core.invoke('schwab_snapshot',{strikes}).then(data=>{
+    if(entryFlights.get(key)!==flight)throw 'Snapshot discarded after disconnect.';
     return data;
   },error=>{
-    // Record a rejection even when the requesting ticket was closed meanwhile.
     entryPause(error);
     throw error;
-  }).finally(()=>{if(entryFlight===flight)entryFlight=null;});
-  entryFlight=flight;
+  }).finally(()=>{if(entryFlights.get(key)===flight)entryFlights.delete(key);});
+  entryFlights.set(key,flight);
   return flight;
 }
 function entryRefresh(field,available,fetch){
@@ -268,18 +291,18 @@ function entryRefresh(field,available,fetch){
   function schedule(){
     clearTimeout(timer);
     age();
-    const interval=Date.now()<entrySlowUntil?10000:5000;
+    const interval=entryCadence();
     const cadence=field('Cadence');
     if(cadence)cadence.textContent=(interval/1000)+'s';
     if(!busy&&!frozen&&toggle.checked&&available())
       timer=setTimeout(()=>run(true),Math.min(2147483647,remaining()||interval));
   }
-  async function run(auto=false){
+  async function run(auto=false,shared=false){
     if(busy||frozen||!available()||(auto&&!toggle.checked))return;
     if(remaining()){schedule();return;}
     busy=true;
     clearTimeout(timer);
-    try{await fetch(auto);}
+    try{await fetch(auto,shared);}
     finally{busy=false;schedule();}
   }
   toggle.onchange=()=>{schedule();if(toggle.checked)run(true);};

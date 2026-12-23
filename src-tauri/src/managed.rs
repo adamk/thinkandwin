@@ -77,9 +77,14 @@ async fn request(
         .build()
         .map_err(|_| FAILED)?;
     let request = match symbols {
-        Some(ids) => client
-            .get("http://localhost/pair")
-            .header("X-Contracts", ids),
+        Some(ids) => {
+            let url = match ids.split(',').count() {
+                2 => "http://localhost/pair",
+                4 => "http://localhost/condor",
+                _ => return Err(FAILED.into()),
+            };
+            client.get(url).header("X-Contracts", ids)
+        }
         None => client.get("http://localhost/spxw"),
     };
     request.send().await.map_err(|_| FAILED.into())
@@ -139,7 +144,7 @@ pub async fn install(version: String) -> Result<(), String> {
 #[test]
 fn missing_provider_never_uses_direct_credentials() {
     tauri::async_runtime::block_on(async {
-        assert_eq!(crate::market::schwab_snapshot().await.unwrap_err(), FAILED);
+        assert_eq!(crate::market::schwab_snapshot(None).await.unwrap_err(), FAILED);
         assert_eq!(
             quotes(Some("A,B".into()), Duration::from_secs(4))
                 .await
@@ -157,7 +162,7 @@ fn socket_routes_only_exact_contracts_and_no_account_headers() {
     let path = PathBuf::from(format!("/tmp/{}.sock", uuid::Uuid::new_v4()));
     let listener = UnixListener::bind(&path).unwrap();
     let worker = std::thread::spawn(move || {
-        for route in ["spxw", "pair"] {
+        for route in ["spxw", "pair", "condor"] {
             let (mut stream, _) = listener.accept().unwrap();
             let lines = BufReader::new(&stream)
                 .lines()
@@ -168,14 +173,19 @@ fn socket_routes_only_exact_contracts_and_no_account_headers() {
             let headers = lines[1..].join("\n").to_lowercase();
             assert!(headers.contains("host: localhost"));
             assert!(!headers.contains("authorization"));
-            assert_eq!(headers.contains("x-contracts: a,b"), route == "pair");
+            let contracts = headers.lines().find_map(|l| l.strip_prefix("x-contracts: "));
+            assert_eq!(contracts, match route {
+                "pair" => Some("a,b"),
+                "condor" => Some("a,b,c,d"),
+                _ => None,
+            });
             stream
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
                 .unwrap();
         }
     });
     tauri::async_runtime::block_on(async {
-        for ids in [None, Some("A,B".into())] {
+        for ids in [None, Some("A,B".into()), Some("A,B,C,D".into())] {
             assert_eq!(
                 request(&path, ids, Duration::from_secs(4))
                     .await

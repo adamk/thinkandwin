@@ -132,8 +132,15 @@ function portfolioTick(o,p,now){
   const key='thinkandwin.shadow.v1',pts=v=>(v/10000).toFixed(4).replace(/00$/,'');
   const status=v=>field('Status').textContent=v;
   let book,raw,chain,draft,poll,expiry,version=0,visible=false;
+  // Only the inputs needed to draw a payoff. Never a quote, draft or journal record.
+  let lastChart=null;
   let locked=false;
-  const refresh=entryRefresh(field,()=>visible&&book&&!book.order,auto=>fetchQuotes(false,auto));
+  const refresh=entryRefresh(field,()=>visible&&book&&!book.order,(auto,shared)=>{
+    // While other positions need the chain, attach automatic previews to their
+    // current request. Explicit Fetch still works independently.
+    if(auto&&!shared&&others().some(livePaper))return;
+    return fetchQuotes(false,auto);
+  });
   const four=()=>['IC','RIC'].includes(field('Side').value);
   const active=()=>['Working','Open','Closing'].includes(book?.order?.phase);
   const settings=['Cap','Execution','Buffer','DayLoss','DayTrades','Funds','Fee','Batch','Delay','Impact','Exchange','Regulatory','SaleFee','Waive'];
@@ -217,7 +224,7 @@ function portfolioTick(o,p,now){
     if(!target&&parked.some(o=>o.phase==='Working'||o.phase==='Closing'))throw Error('Resolve working orders first.');
     persist({...book,order:target,others:parked});
     version++;clearTimeout(poll);clearTimeout(expiry);clearTimeout(closeRetry);checkingClose=null;
-    draft=chain=null;editing=locked=false;lastGood=lastRequest='';
+    lastChart=null;draft=chain=null;editing=locked=false;lastGood=lastRequest='';
     for(const k of ['Limit','Debit','Level','Price','Strike','Put','Call'])field(k).value='';
     field('CloseQty').max='';
     if(typeof condorView!=='undefined')condorView.editor(field,null,null);
@@ -241,6 +248,7 @@ function portfolioTick(o,p,now){
     }
     refresh.reset();riskView(field,null);window.spreadVisual?.(field);render();
     startBackground();
+    if(!target&&field('Auto').checked&&others().some(livePaper))return;
     if(!target||active())fetchQuotes();
     else status('Select Archive simulation to move this result to history.');
   }
@@ -270,8 +278,11 @@ function portfolioTick(o,p,now){
         if(data?.date!==open[0].date||!Number.isSafeInteger(data?.hundredths)||data.hundredths<1||data.hundredths>9999999)
           throw Error('Official SPX close pending.');
       }else{
-        data=await requestEntryChain();
-        if(Date.now()-started>4000)throw Error('Background quotes timed out.');
+        const preview=visible&&!book.order&&field('Auto').checked;
+        const task=requestEntryChain(!preview&&open.length===1&&open[0].kind?open[0].strikes:null);
+        if(preview)refresh.run(true,true);
+        data=await task;
+        if(Date.now()-started>=4000)throw Error('Background quotes timed out.');
       }
       if(token!==backgroundEpoch||!book)return;
       const updated=others().map(old=>{
@@ -487,7 +498,7 @@ function portfolioTick(o,p,now){
       note.textContent='Reset failed. Check storage and reopen Paper to reload the journal.';
       return;
     }
-    version++;clearTimeout(poll);clearTimeout(expiry);chain=draft=null;locked=false;
+    version++;clearTimeout(poll);clearTimeout(expiry);lastChart=null;chain=draft=null;locked=false;
     if(o)restoreDefaults();else syncStartingFunds();
     cancelReset();showArchives();
     window.spreadVisual?.(field);riskView(field,null);render();refresh.reset();
@@ -715,7 +726,9 @@ function portfolioTick(o,p,now){
     if(typeof condorView!=='undefined'){
       condorView.fields(field,o);
       condorView.editor(field,o,o?.kind&&paperExpiry(o.date));
-      condorView.chart(field('CondorChart'),o?.kind?o:draft?.order.kind?draft.order:null);
+      if(o||!four()||lastChart&&!shadowSession(lastChart.date,Date.now()))lastChart=null;
+      const current=o?.kind?o:draft?.order.kind?draft.order:null;
+      condorView.chart(field('CondorChart'),current??lastChart,lastChart?.time,!current);
       field('SaveDefaults').hidden=four();
     }
     field('Ticket').hidden=field('Review').hidden=!!o;
@@ -780,7 +793,16 @@ function portfolioTick(o,p,now){
     field('Summary').textContent=o?'':draft?.summary||'';
     resetControls();
     field('History').textContent=book.history.join('\n\n')||'No archived simulations.';
-    if(p)expiry=setTimeout(()=>{if(book?.order)delete book.order.pendingStop;window.spreadVisual?.(field);draft=null;riskView(field,null);render();status('Quotes expired.');if(active())alarm('Checks suspended · Stale quotes.');},Math.max(0,Math.min(p.shortTime,p.longTime)+(active()||draft?.order.kind?5000:15000)-Date.now()));
+    if(p)expiry=setTimeout(()=>{
+      if(book?.order)delete book.order.pendingStop;
+      if(!book?.order&&draft?.order.kind){
+        chain=null;
+        refresh.mark();
+      }
+      window.spreadVisual?.(field);draft=null;riskView(field,null);render();
+      status('Quotes expired.');
+      if(active())alarm('Checks suspended · Stale quotes.');
+    },Math.max(0,Math.min(p.shortTime,p.longTime)+(active()||draft?.order.kind?5000:15000)-Date.now()));
   }
   function run(action,onError){
     if(!visible||!book)return;
@@ -863,15 +885,15 @@ function portfolioTick(o,p,now){
     if(!auto&&!active()){refresh.mark();window.spreadVisual?.(field);chain=draft=null;render();status('Fetching quotes…');}
     try{
       const data=book.order&&!book.order.kind?await window.__TAURI__.core.invoke('monitor_pair',{short:book.order.short,long:book.order.long}):
-        await requestEntryChain();
+        await requestEntryChain(book.order?.kind?book.order.strikes:manualStrikes(field));
       if(token!==version||(!visible&&!active())||(auto&&!field('Auto').checked))return;
       if(endSession())return;
       received=true;chain=data;refresh.mark();
-      status('Received '+new Date().toLocaleTimeString());
+      status((data.targeted?'Four contracts · ':'Received ')+new Date().toLocaleTimeString());
       if(book.order){
         const previous=book.order,o={...previous},p=pair(o);
         if(o.kind){
-          if(Date.now()-started>4000)throw Error('Four-leg request exceeded four seconds.');
+          if(Date.now()-started>=4000)throw Error('Four-leg request exceeded four seconds.');
         }
         portfolioTick(o,p,Date.now());save(o);render(p,previous);
         lastGood=new Date(Date.now()).toLocaleTimeString();
@@ -894,7 +916,10 @@ function portfolioTick(o,p,now){
       }
       const pause=!book.order&&!received?refresh.pause(e):'';
       const message=chain||received&&book.order?.kind?e.message:(pause||quoteFailure(e))+' No simulated fills.'+(active()?' Retrying…':'');
-      if(!book.order)field('Violation').textContent=message;
+      if(!book.order){
+        field('Violation').textContent=pause&&entryWait()&&four()?
+          pause+' Wait for the retry countdown. No simulated fills.':message;
+      }
       status(book.order?message:'');}}
     finally{clearTimeout(slow);if(token===version&&active()&&today()===book.order.date){
         const cadence=Date.now()<entrySlowUntil?10000:5000;
@@ -944,6 +969,8 @@ function portfolioTick(o,p,now){
       ' · Stop estimate uses only the package stop. Limits may not fill.';
     draft={order:o,summary:additionText(o)+condorView.summary(o.addBasis?{...o,plan:null}:o,p),
       warning:scheduleDue(condor.plan(o),Date.now())?'The scheduled exit time has already arrived.':''};
+    const time=new Date(p.shortTime).toLocaleTimeString('en-US',{timeZone:'America/New_York'})+' ET';
+    lastChart={kind:o.kind,date:o.date,strikes:[...o.strikes],width:o.width,qty:o.qty,limit:o.limit,time};
     render(p);
   }
   function review(){
@@ -1055,6 +1082,7 @@ function portfolioTick(o,p,now){
   field('Pricing').value='Mid';setEntryMode(field);
   field('Ticket').oninput=e=>{
     if(!visible||!book)return;
+    lastChart=null;
     message('');
     if(['Side','Width','Delta','Strike'].some(k=>field(k)===e.target))locked=false;
     if(e.target===field('Side')){
@@ -1160,6 +1188,7 @@ function portfolioTick(o,p,now){
     book.order.date===today()&&book.order.filled>book.order.closed&&
     (book.order.kind?book.order.times:[book.order.st,book.order.lt]).every(Number.isSafeInteger);
   window.showShadow=on=>{
+    lastChart=null;
     visible=on;
     field('ResetPanel').hidden=true;
     field('ResetNote').textContent='';

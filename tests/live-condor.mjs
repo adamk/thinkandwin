@@ -26,7 +26,10 @@ for(const kind of ['IC','RIC']){
     let reason='Blocked',bad=false;
     const sent=[];
     const {el,window,expire}=desk('ticket',async(cmd,args)=>{
-      if(cmd==='schwab_snapshot')return {quotes,date:'2026-12-23',received:time};
+      if(cmd==='schwab_snapshot'){
+        assert.deepEqual([...args.strikes],[6975,7000,7100,7130]);
+        return {quotes,date:'2026-12-23',received:time};
+      }
       if(cmd==='review_condor'){
         assert.equal(args.kind,kind);assert.equal(args.limit,200);
         assert.deepEqual([...args.legs],legs);assert.equal(args.exits,undefined);
@@ -67,7 +70,10 @@ for(const kind of ['IC','RIC']){
   test(kind+' Live close shows four inverse instructions, limits and signed P&L',async()=>{
     const sent=[];
     const {el,window,expire}=desk('position',async(cmd,args)=>{
-      if(cmd==='schwab_snapshot')return {quotes,date:'2026-12-23',received:time};
+      if(cmd==='schwab_snapshot'){
+        assert.deepEqual([...args.strikes],[6975,7000,7100,7130]);
+        return {quotes,date:'2026-12-23',received:time};
+      }
       sent.push([cmd,args]);
     });
     const fill={kind,legs,day:'261223',gross:400,width:3000,quantity:2};
@@ -111,7 +117,10 @@ for(const kind of ['IC','RIC']){
     const calls=[];
     let changed=true;
     const {el,window}=desk('ticket',async(cmd,args)=>{
-      if(cmd==='schwab_snapshot')return {quotes,date:'2026-12-23',received:time};
+      if(cmd==='schwab_snapshot'){
+        assert.deepEqual([...args.strikes],[6975,7000,7100,7130]);
+        return {quotes,date:'2026-12-23',received:time};
+      }
       if(cmd==='review_condor'){
         assert.deepEqual({...args.exits},expected);
         return {...args,exits:changed?{...args.exits,stop:150}:args.exits,

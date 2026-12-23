@@ -227,10 +227,10 @@
     }
     const v=version;
     try{
-      const data=await requestEntryChain();
+      const data=await requestEntryChain(manualStrikes(field));
       if(v!==version||(auto&&!field('Auto').checked))return;
       chain=data;
-      const stamp='Snapshot '+new Date(data.received).toLocaleTimeString();
+      const stamp=(data.targeted?'Four contracts · ':'Snapshot ')+new Date(data.received).toLocaleTimeString();
       function showContext(){
         if(chain!==data)return;
         const now=Date.now();

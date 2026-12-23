@@ -53,7 +53,7 @@
 <progress id="shBudgetBar" aria-label="Daily loss budget used" hidden></progress>
 <strong id="shBudgetStatus">—</strong>
 </div>
-<small id="shIntro">Paper continues while you view Live. Paper condors can use local simulated exits. Live condors require manual closes. Only Live can send real orders. Fills use natural prices on fresh snapshots (2s between vertical checks, 5s for condors, plus request time). Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
+<small id="shIntro">Paper continues while you view Live. Paper condors can use local simulated exits. Live condors require separate authorization for automatic exits. Only Live can send real orders. Fills use natural prices on fresh snapshots (2s between vertical checks, 5s for condors, plus request time). Displayed size limits fills when available. Otherwise the simulated batch cap applies.</small>
 <div id="shTicket" class="ticketGrid">
 <details open class="drawer riskSettings"><summary>Risk Settings</summary><label>Max risk per trade ($)<input id="shCap" type="number" step=".01" value="2000"></label><label id="shLinkRow"><input type="checkbox" id="shLinkBudget" checked> Use per-trade amount as daily budget</label>
 <small id="shBudgetHint"></small>
@@ -282,7 +282,7 @@
 <div id="liveReceipt" role="alert"></div><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
 <details id="liveTicket" hidden><summary>New SPXW spread · DAY</summary>
 <div class="entryRefresh"><label><input type="checkbox" id="ltAuto" checked> Auto-refresh · <span id="ltCadence">5s</span></label><small id="ltAge"></small></div>
-<small>Real account · Optional vertical exits run locally after a confirmed fill. Keep this app open and your computer awake.</small>
+<small>Real account · Optional exits run locally after a confirmed fill. Keep this app open and your computer awake.</small>
 <div class="ticketGrid">
 <label id="ltStrategy">Strategy<select id="ltSide"><option value="P">Bull put</option><option value="C">Bear call</option><option value="IC">Iron condor</option><option value="RIC">Reverse iron condor</option></select></label>
 <div class="icFields" id="ltCondor" hidden>
@@ -305,7 +305,16 @@
 <button id="ltQuote">Fetch quotes</button><button id="ltReview" disabled>Review order</button>
 </div>
 <section id="ltCondorChart" hidden aria-label="Live condor expiration payoff"></section>
-<strong id="ltManual" hidden>Real four-leg DAY order · Manual exits only. No local stop, profit target or timed exit. Check orders and remaining exposure at Schwab.</strong>
+<section id="ltManual" hidden>
+<div class="ticketGrid">
+<label>After fill<select id="ltAfter"><option value="manual">Manual exits</option><option value="auto">Automatic condor exits</option></select></label>
+<div class="icFields" id="ltPlan" hidden>
+<label><span id="ltGoalLabel">Target debit</span> (pts)<input id="ltGoal" type="number" step=".05" min=".05" placeholder="Optional"></label>
+<label><span id="ltBarrierLabel">Stop debit</span> (pts)<input id="ltBarrier" type="number" step=".05" min=".05" placeholder="Optional"></label>
+<label id="ltWingRow">Either side stop (pts)<input id="ltWingStop" type="number" step=".05" min=".05" placeholder="Optional debit"></label>
+<label>Scheduled exit<select id="ltTimer"><option value="30"></option><option value="20" selected></option><option value="15"></option><option value="10"></option><option value="0"></option></select></label>
+<small>Use absolute package prices. A stop or target sends its stated limit. Timed and side exits use the fresh package price rounded outward to a nickel. Each trigger closes all four legs together. A limit may remain unfilled.</small>
+</div></div></section>
 <section hidden class="spreadVisual" id="ltVisual"></section>
 <div class="creditChoice"><small id="ltMoney">Minimum credit before fees. A limit may not fill.</small></div>
 <div id="ltVerticalRules"><div class="creditChoice"><label>After fill<select id="ltTake"><option value="0">Manual exits</option><option value="25">Capture 25%</option><option value="50">Capture 50%</option><option value="60">Capture 60%</option><option value="75">Capture 75%</option><option value="100">Capture 100% · timed exit or hold</option></select></label><label id="ltScheduleRow" hidden>Scheduled exit<select id="ltSchedule">

@@ -10,24 +10,22 @@ const condorView=(()=>{
     f('Vertical').hidden=f('VerticalRules').hidden=ic;
     f('Condor').hidden=!ic;
     if(live)f('Manual').hidden=!ic;
-    else f('Plan').hidden=!ic;
+    f('Plan').hidden=!ic||(live&&f('After').value!=='auto');
     f('Premium').textContent=reverse?'Max debit (pts)':'Limit credit (pts)';
     if(!live){
       f('CloseLabel').textContent=reverse?'Min credit (pts)':'Max debit (pts)';
       f('Debit').placeholder=reverse?'Natural rounded down':'Natural rounded up';
     }
     if(!ic)return;
-    if(!live){
-      f('WingRow').hidden=reverse;
-      f('GoalLabel').textContent=reverse?'Target credit':'Target debit';
-      f('BarrierLabel').textContent=reverse?'Stop credit':'Stop debit';
-    }
+    f('WingRow').hidden=reverse;
+    f('GoalLabel').textContent=reverse?'Target credit':'Target debit';
+    f('BarrierLabel').textContent=reverse?'Stop credit':'Stop debit';
     const mode=f('Rule').value;
     for(const k of ['Put','Call']){
       f(k+'Label').textContent=k+(mode==='em'?' EM multiple':mode==='delta'?' delta (1–50)':reverse?' long strike':' short strike');
       f(k).placeholder=mode==='manual'?'Strike':mode==='delta'?'e.g. 10':'e.g. 3';
     }
-    if(!live)for(const opt of f('Timer').options)opt.textContent=exitTime(exchangeClock().day,Number(opt.value));
+    for(const opt of f('Timer').options??[])opt.textContent=exitTime(exchangeClock().day,Number(opt.value));
   }
   function optional(f,k){
       const input=f(k);
@@ -38,6 +36,26 @@ const condorView=(()=>{
   function readPlan(f,kind){
     return {target:optional(f,'Goal'),stop:optional(f,'Barrier'),minutes:Number(f('Timer').value),
       sideStop:kind==='IC'?optional(f,'WingStop'):null};
+  }
+  // Paper prices use account cents. Native Live orders use hundredths of a point.
+  function livePlan(f,kind,day,width,limit){
+    const plan=readPlan(f,kind);
+    if(!spxwClose(day)||!['30','20','15','10','0'].includes(f('Timer').value))throw Error('Check the expiration session and exit time.');
+    if(!plan.minutes&&!plan.stop&&!plan.target&&!plan.sideStop)
+      throw Error('Choose a target, stop or scheduled exit, or select manual exits.');
+    const date='20'+day.slice(0,2)+'-'+day.slice(2,4)+'-'+day.slice(4);
+    condor.plan({kind,date,width:width*100,limit:limit*100,plan});
+    const points=x=>x===null?null:x/100;
+    return {target:points(plan.target),stop:points(plan.stop),sideStop:points(plan.sideStop),minutes:plan.minutes};
+  }
+  function liveSummary(kind,day,levels){
+    if(!levels)return 'Manual exits';
+    const {target,stop,sideStop,minutes}=levels;
+    const reverse=kind==='RIC',unit=reverse?'credit':'debit';
+    const value=n=>(n/100).toFixed(2);
+    return [target&&'Target '+unit+(reverse?' ≥ ':' ≤ ')+value(target),
+      stop&&'Stop '+unit+(reverse?' ≤ ':' ≥ ')+value(stop),
+      sideStop&&'Either side debit ≥ '+value(sideStop),exitTime(day,minutes)].filter(Boolean).join(' · ');
   }
   function editor(f,o,expired){
     const edit=f('CondorEdit'),plan=f('Plan');
@@ -134,5 +152,5 @@ const condorView=(()=>{
       ' · Put tail / center / call tail '+[a,b,d].map(k=>dollars(condor.sign(o)*(v-condor.payoff(o,k*100))*n)).join(' / ');
     box.append(list,svg,caption);box.hidden=false;
   }
-  return {fields,editor,readPlan,read,summary,history,card,chart};
+  return {fields,editor,readPlan,livePlan,liveSummary,read,summary,history,card,chart};
 })();

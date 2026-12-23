@@ -5,7 +5,8 @@ function monitorHealth(status,now){
   const age=h?.oldest!=null?now-h.oldest:null;
   const stale=age!==null&&(age>=5000||age<0);
   const unfilled=status.busy||/Exit (unfilled|partially filled)|No fill|Close #.*(REJECTED|EXPIRED|CANCELED)/i.test(text);
-  const due=status.rules?.take===100&&scheduleDue(status.rules.schedule,now);
+  const due=status.rules?.package?scheduleDue({day:status.rules.day,minutes:status.rules.package.minutes},now):
+    status.rules?.take===100&&scheduleDue(status.rules.schedule,now);
   const warning=!!(due||h?.error||stale||unfilled||/paused|disconnected|stopped|unconfirmed|unavailable|unknown|check Schwab|unresolved/i.test(text));
   const title=unfilled?'Exit fill unconfirmed · Check Schwab':h?.error?'Checks suspended · '+h.error:
     due?'Scheduled exit due · Verify closing order and fills':stale?'Stale quote · Waiting for fresh data':warning?'Check monitoring':h?.last?'Local monitoring':'';
@@ -77,7 +78,7 @@ function monitorHealth(status,now){
       try{
         const result=await call(command,{...args,confirmation:phrase});
         receipt.textContent=result||'';
-        if(command==='arm_live')active=true;
+        if(command==='arm_live'||command==='arm_condor')active=true;
       }catch(e){receipt.textContent=typeof e==='string'?e:'Action unconfirmed. Check Schwab before retrying.';}
       finally{
         busy=false;
@@ -92,6 +93,43 @@ function monitorHealth(status,now){
     const label=node('label',title),s=node('select');
     for(const [v,t] of options)s.append(new Option(t,v));
     label.append(s);box.append(label);return s;
+  }
+  function packageEditor(exits,fill,suffix){
+    const previous=monitor.rules?.package,key=monitor.key??null;
+    const {kind,day,quantity}=fill,reverse=kind==='RIC',unit=reverse?'credit':'debit';
+    const basis=fill.gross/(fill.opened??quantity);
+    const box=node('details'),grid=node('div'),summary=node('pre');
+    grid.className='ticketGrid';
+    box.open=true;
+    box.append(node('summary',(key?'Edit':'Set')+' automatic exits · Live '+kind+' · '+quantity+' remaining'),
+      node('small','Local checks require this app awake. One DAY limit for all remaining packages. Stop and target use the specified limit. Timed and side exits use the fresh natural price rounded '+(reverse?'down':'up')+' to a nickel within the wing width. Limits may remain unfilled.'),grid,summary);
+    exits.append(box);
+    function amount(title,value){
+      const label=node('label',title+' (pts)'),input=node('input');
+      input.type='number';input.min='0.05';input.step='0.05';input.placeholder='Optional';
+      input.value=value?pts(value):'';
+      label.append(input);grid.append(label);return input;
+    }
+    const controls={
+      Goal:amount('Target '+unit,previous?.target),
+      Barrier:amount('Stop '+unit,previous?.stop),
+      WingStop:reverse?null:amount('Either side stop',previous?.sideStop),
+      Timer:select(grid,'Scheduled exit',[30,20,15,10,0].map(n=>[String(n),exitTime(day,n)]))
+    };
+    controls.Timer.value=String(previous?.minutes??20);
+    function params(){
+      try{
+        const levels=condorView.livePlan(k=>controls[k],kind,day,fill.width,basis);
+        summary.textContent=condorView.liveSummary(kind,day,levels)+'\n'+fill.legs.map((id,i)=>
+          (condor.buys(fill,i)?'Sell':'Buy')+' to close '+quantity+' '+id).join('\n')+
+          '\nChanges apply only after confirmation. A manual close stops all local exits.';
+        return {fill,suffix,key,exits:levels};
+      }catch(e){summary.textContent=e.message;return null;}
+    }
+    const phrase=(key?'UPDATE ':'ARM ')+kind+' '+suffix+' '+quantity;
+    const reset=authorize(box,phrase,key?'Update real exits':'Arm real exits','arm_condor',params);
+    for(const input of Object.values(controls).filter(Boolean))input.oninput=()=>{reset();params();};
+    params();
   }
   window.manageOrders=data=>{
     const cancels=el('cancelPanel'),exits=el('exitPanel');
@@ -152,11 +190,12 @@ function monitorHealth(status,now){
       if(data.positions.length)exits.append(node('small','No supported position confirmed. Manage remaining exposure at Schwab.'));
       return;
     }
+    if(monitor.key&&monitor.rules?.id!==fill.id)return;
     if(fill.kind){
-      exits.append(node('small','Condor · Manual close only. Verify all four fills at Schwab. No automatic exits are armed.'));
+      if(!monitor.waiting&&!monitor.attempted&&!monitor.busy&&(!monitor.key||monitor.rules?.package)&&data.complete===true)
+        packageEditor(exits,fill,suffix);
       return;
     }
-    if(monitor.key&&monitor.rules?.id!==fill.id)return;
     const qty=fill.quantity??1,opened=fill.opened??qty;
     const basis=fill.gross??fill.credit*opened,gross=basis*qty/opened;
     const box=node('details'),grid=node('div'),summary=node('pre');

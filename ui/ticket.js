@@ -7,7 +7,7 @@
   let suffix,chain,version=0,timer,approved,sending=false;
   let locked=false;
   const four=()=>['IC','RIC'].includes(field('Side').value);
-  const phrase=()=>approved?.kind?'SEND '+approved.kind+' '+suffix:'SEND '+suffix;
+  const phrase=()=>approved?.kind?'SEND '+approved.kind+(approved.exits?' AUTO ':' ')+suffix:'SEND '+suffix;
   function packagePreview(){
     if(!chain)throw Error('Fetch same-day SPXW quotes.');
     const qty=count(),fee=contractCost(field('Fee').value);
@@ -19,16 +19,20 @@
     if(!Number.isSafeInteger(Math.round(cap))||Math.abs(cap-Math.round(cap))>1e-6||cap<1)
       throw Error('Enter a positive risk cap with up to two decimals.');
     const profit=o.kind==='IC'?o.limit:o.width-o.limit;
-    field('Money').textContent='One '+(o.kind==='IC'?'credit':'debit')+' limit · Four legs per package · Manual exits only.';
+    const day=o.legs[0].slice(6,12);
+    const exits=field('After').value==='auto'?condorView.livePlan(field,o.kind,day,o.width/100,o.limit/100):undefined;
+    field('Money').textContent='One '+(o.kind==='IC'?'credit':'debit')+' limit · '+condorView.liveSummary(o.kind,day,exits);
     field('Costs').textContent=8*qty+' contract sides including exit.';
     if(!window.ticketBudget)throw Error('Check options buying power, open exposure and daily limits.');
     const r=ticketRisk({...window.ticketBudget,qty,width:o.width,limit:profit,fees:8*fee,cap:Math.round(cap),trigger:0});
+    if(exits?.stop)r.stop=condor.sign(o)*(exits.stop*100-o.limit)*qty;
     riskView(field,r);
     field('EstimateNote').textContent='Estimated round-trip fees '+dollars(r.fees)+'.';
-    return {args:{legs:o.legs,kind:o.kind,suffix,quantity:qty,fee,limit:o.limit/100,cap:Math.round(cap)},oldest:p.shortTime};
+    return {args:{exits,legs:o.legs,kind:o.kind,suffix,quantity:qty,fee,limit:o.limit/100,cap:Math.round(cap)},oldest:p.shortTime};
   }
   function packageReview(r,args){
-    if(r.kind!==args.kind||r.suffix!==suffix||r.quantity!==args.quantity||Number(r.price)!==args.limit/100||
+    if(!!r.exits!==!!args.exits||args.exits&&['target','stop','sideStop','minutes'].some(k=>r.exits[k]!==args.exits[k])||
+       r.kind!==args.kind||r.suffix!==suffix||r.quantity!==args.quantity||Number(r.price)!==args.limit/100||
        !Array.isArray(r.legs)||r.legs.length!==4||r.legs.some((l,i)=>l!==args.legs[i])||
        r.fees!==8*args.quantity*args.fee||!Number.isSafeInteger(r.risk)||r.risk<=0||r.risk+r.fees>args.cap||
        !r.nonce||!Number.isSafeInteger(r.expires))throw 'Review mismatch. Fetch quotes again.';
@@ -53,10 +57,16 @@
       condorView.fields(field,null,true);
       condorView.chart(field('CondorChart'),null);
     }
-    field('Money').textContent=four()?'Four-leg DAY limit. Manual exits only.':'Minimum credit before fees. A limit may not fill.';
+    field('Money').textContent=four()?'Four-leg DAY limit. Review exit settings before sending.':'Minimum credit before fees. A limit may not fill.';
     note('');
   }
+  function resetPackage(){
+    field('After').value='manual';
+    field('Goal').value=field('Barrier').value=field('WingStop').value='';
+    field('Timer').value='20';
+  }
   window.resetTicket=id=>{
+    resetPackage();
     if(four())field('Side').value='P';
     field('Put').value=field('Call').value='';
     invalidate();
@@ -147,9 +157,10 @@
       timer=setTimeout(()=>{invalidate();note('Quotes expired. Fetch again.');},Math.max(0,Math.min(pair.shortTime,pair.longTime)+15000-Date.now()));
     }catch(e){if(chain)field('Violation').textContent=e.message;note(e.message.replace('Paper fills require','Use'));}
   }
-  for(const key of ['Rule','Put','Call','PW','CW','Side','Width','Delta','Strike','Pricing','Price','Cap','Qty','Take','Stop','Fee','Execution','Buffer','Schedule','TimeCap'])field(key).oninput=()=>{
+  for(const key of ['After','Goal','Barrier','WingStop','Timer','Rule','Put','Call','PW','CW','Side','Width','Delta','Strike','Pricing','Price','Cap','Qty','Take','Stop','Fee','Execution','Buffer','Schedule','TimeCap'])field(key).oninput=()=>{
     refresh.freeze(false);
     if(['Side','Width','Delta','Strike'].includes(key))locked=false;
+    if(key==='Side')resetPackage();
     if(key==='Rule')field('Put').value=field('Call').value='';
     if(key==='Strike')field('Delta').value='';
     if(['Pricing','Side','Width','Delta','Strike','Rule','Put','Call','PW','CW'].includes(key))setEntryMode(field);
@@ -224,7 +235,10 @@
       if(r.expires<=Date.now())throw 'Refresh expired quotes.';
       const summary=args.kind?packageReview(r,args):'Schwab •••• '+r.suffix+' · DAY · Net credit '+r.price+' pts\nSell to open '+args.quantity+' '+r.short+'\nBuy to open '+args.quantity+' '+r.long+
         '\nAt limit before fees · Max profit '+dollars(args.limit*100*args.quantity)+' · Max loss '+dollars(r.risk);
-      const plan=args.exits?'\nLocal after fill · Capture '+args.exits.take+'% · Stop '+args.exits.multiple/10+'× actual credit (rounded up to nickel) + '+(args.exits.buffer/100).toFixed(2)+' pts to the limit. '+(args.exits.take===100?scheduleText(args.exits.schedule)+' · No profit target. Stop remains active and has priority.':'Target uses nearest valid 0.05 based on fill. At limit '+(captureDebit(args.limit*100,1,args.exits.take)/10000).toFixed(2)+' pts ('+(100-captureDebit(args.limit*100,1,args.exits.take)/args.limit).toFixed(1)+'% captured).')+' Requires the app awake and fresh quotes. Limit may not fill.':'\nManual exits';
+      const plan=args.kind&&args.exits?
+        '\nAutomatic exits after confirmed entry · '+condorView.liveSummary(args.kind,args.legs[0].slice(6,12),args.exits)+
+        '\nOne DAY limit for all remaining packages. Priority is stop, '+(args.exits.sideStop?'side stop, ':'')+'target, then timer. Stop and target use their stated limits. Other triggers use the fresh closing '+(args.kind==='RIC'?'credit rounded down':'debit rounded up')+' to a nickel within the wing width. Keep the app awake. Limits may remain unfilled.':
+        args.exits?'\nLocal after fill · Capture '+args.exits.take+'% · Stop '+args.exits.multiple/10+'× actual credit (rounded up to nickel) + '+(args.exits.buffer/100).toFixed(2)+' pts to the limit. '+(args.exits.take===100?scheduleText(args.exits.schedule)+' · No profit target. Stop remains active and has priority.':'Target uses nearest valid 0.05 based on fill. At limit '+(captureDebit(args.limit*100,1,args.exits.take)/10000).toFixed(2)+' pts ('+(100-captureDebit(args.limit*100,1,args.exits.take)/args.limit).toFixed(1)+'% captured).')+' Requires the app awake and fresh quotes. Limit may not fill.':'\nManual exits';
       note(summary+'\n'+snapshot+(!args.kind&&costs?'\n'+costs:'')+plan+(args.quantity>1?'\nPartial entry · Cancel the remainder and verify fills before managing the position.':'')+'\nReview expires at '+new Date(r.expires).toLocaleTimeString()+(r.reason?'\nBlocked · '+r.reason:''));
       if(r.reason){field('Violation').textContent=r.reason;field('Quote').disabled=false;refresh.freeze(false);return;}
       approved=r;

@@ -37,7 +37,10 @@
       panel.append(node('strong',scheduleText(monitor.rules.schedule)));
     if(four){
       panel.append(node('small',fill.legs.map((id,i)=>(condor.buys(fill,i)?'Long ':'Short ')+id).join(' · ')));
-      panel.append(node('strong','Manual exits only · No automatic stop or scheduled exit.'));
+      const levels=monitor.rules?.id===fill.id&&monitor.key&&monitor.rules.package;
+      panel.append(node('strong',levels?'Local exits armed · '+condorView.liveSummary(fill.kind,fill.day,levels):
+        monitor.waiting?'Waiting for entry completion · Exits paused':
+        monitor.busy||monitor.attempted?'Verify closing fills at Schwab.':'No automatic exits armed.'));
     }else if(window.positionPayoff){
       const payoff=node('section');payoff.className='spreadVisual';
       window.positionPayoff(payoff,{short,long,qty:quantity,credit:original*100/opened});
@@ -60,7 +63,7 @@
     count.type='number';count.min='1';count.max=String(quantity);count.step='1';count.value=String(quantity);
     countLabel.append(count);
     form.append(node('summary',four?'Close condor':'Close spread'),node('small','Schwab •••• '+data.suffix+' · '+quantity+' open · DAY '+unit+' limit.'+
-      (four?' All four legs together. Verify execution at Schwab.':' Submitting stops all local exits, including for spreads left open.')));
+      (four?' All four legs together. A manual submission turns off local exits for the remainder. Verify execution at Schwab.':' Submitting stops all local exits, including for spreads left open.')));
     if(quantity>1)form.append(countLabel);
     form.append(label,use,summary,prompt,code,send);
     if(!locked)panel.append(form);

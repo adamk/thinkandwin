@@ -1,5 +1,5 @@
 'use strict';
-// Paper packages only. Strikes ascend [outer put, inner put, inner call, outer call].
+// Shared package math and Paper simulation. Strikes ascend [outer put, inner put, inner call, outer call].
 // Prices in account cents. Signed cash receipts let both directions share the ledger.
 const condor = (() => {
   const point=10000, nickel=500;

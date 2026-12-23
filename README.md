@@ -22,6 +22,8 @@ Use `https://127.0.0.1:8182` as the callback URL for each app you create. Includ
 
 ---
 
+**Beta 5.33 source (0.1.1-beta.5.33)** adds SPXW iron condors and reverse iron condors in Paper and Live. [Live condor exits](#live-condors) default to manual and require explicit authorization for automation. Paper now shows why a limit is waiting and lets you copy a price before replacing it.
+
 **Beta 5.31 source** adds automatic SPXW Paper settlement from Cboe’s published daily SPX close, with manual entry available if publication is delayed.
 
 **Beta 5.24 source** adds local [Schwab execution analytics](docs/execution-audit.md) to the Live desk.

@@ -1,3 +1,4 @@
+pub mod package;
 pub mod recovery;
 mod remainder;
 pub(crate) mod schedule;
@@ -197,6 +198,8 @@ pub async fn cancel_live(order: V, suffix: String, confirmation: String) -> Resu
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Plan {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    package: Option<package::Authorization>,
     #[serde(default)]
     schedule: Option<Schedule>,
     take: i64,
@@ -368,6 +371,10 @@ fn today() -> String {
         .to_string()
 }
 async fn watch(p: Plan) {
+    if p.package.is_some() || p.fill["kind"].is_string() {
+        package::watch(p).await;
+        return;
+    }
     let mut checked = std::time::Instant::now();
     loop {
         if !current(&STATE.lock().unwrap(), &p) {
@@ -457,7 +464,7 @@ async fn trigger(p: &Plan) -> Result<bool, String> {
             return Err(QUOTES.into());
         }
     }
-    submit_close(base, &token, &p.fill, payload, Some(&p.key),submitted,market,"Automated exit").await?;
+    submit_close(base, &token, &p.fill, payload, Some(&p.key),submitted,market,"Automated exit",None).await?;
     Ok(true)
 }
 
@@ -478,7 +485,7 @@ async fn submit_close(
     f: &V,
     payload: V,
     key: Option<&str>,
-    submitted:crate::execution::Stamp, market:Option<crate::execution::Market>,kind:&str,
+    submitted:crate::execution::Stamp, market:Option<crate::execution::Market>,kind:&str,deadline:Option<i64>,
 ) -> Result<(), String> {
     let http = client()?;
     let order = {
@@ -486,7 +493,16 @@ async fn submit_close(
         if !can_manage(&s, base, f, key) || !session() || f["day"] != today() {
             return Err(CHANGED.into());
         }
+        if deadline.is_some_and(|t| Utc::now().timestamp_millis()>=t){return Err(QUOTES.into())}
         let order = recovery::closing_order(base, &payload, f, key)?;
+        // A slow durable write can exhaust the quote lifetime. No HTTP attempt
+        // has happened yet, so restore the prior claim only on this path.
+        if let Some(t)=deadline {
+            if Utc::now().timestamp_millis()>=t || !condor::active(f["day"].as_str().unwrap_or("")) {
+                recovery::unsubmitted(&order,s.plan.as_ref())?;
+                return Err(QUOTES.into());
+            }
+        }
         s.plan = None;
         s.busy = true;
         s.attempted = true;
@@ -527,17 +543,17 @@ pub async fn manual_close(
     if a["suffix"] != suffix || !eligible(&a, &fill) {
         return Err(CHANGED.into());
     }
-    let (market,label)=if let Some(kind)=fill["kind"].as_str(){
+    let (market,label,until)=if let Some(kind)=fill["kind"].as_str(){
         let (market,deadline)=condor::quote(&fill["legs"],fill["day"].as_str().ok_or(CHANGED)?).await?;
         if Utc::now().timestamp_millis()>=deadline {return Err(QUOTES.into())}
-        (Some(market),if kind=="RIC"{"Manual close RIC"}else{"Manual close IC"})
-    }else{(probe(&fill,None).await.ok_or(QUOTES)?.1,"Manual close")};
+        (Some(market),if kind=="RIC"{"Manual close RIC"}else{"Manual close IC"},Some(deadline))
+    }else{(probe(&fill,None).await.ok_or(QUOTES)?.1,"Manual close",None)};
     submit_close(
         &base,
         &token,
         &fill,
         sized_close(&fill, limit, quantity),
-        key.as_deref(),submitted,market,label,
+        key.as_deref(),submitted,market,label,until,
     )
     .await
 }
@@ -623,7 +639,7 @@ pub async fn arm_live(
     confirmation: String,
 ) -> Result<(), String> {
     let _lock = ACCOUNT_SESSION.lock().await;
-    if fill["kind"].is_string(){return Err("Condors require manual exits.".into())}
+    if fill["kind"].is_string(){return Err("Use the four-leg exit editor for condors.".into())}
     let verb = if key.is_some() { "UPDATE" } else { "ARM" };
     if confirmation != format!("{verb} {suffix}") || !session() {
         return Err("Confirm during regular hours.".into());
@@ -639,6 +655,7 @@ pub async fn arm_live(
         return Err("Trigger already crossed. Manage directly at Schwab.".into());
     }
     let p = Plan {
+        package: None,
         schedule,
         take,
         multiple,
@@ -665,7 +682,7 @@ pub async fn arm_live(
 pub fn monitor_status() -> V {
     let s = STATE.lock().unwrap();
     let health = s.plan.as_ref().filter(|p| s.health["key"] == p.key).map(|_| &s.health);
-    json!({"health":health,"tracking":recovery::running(),"rules":s.plan.as_ref().map(|p|json!({"id":p.fill["id"],"take":p.take,"multiple":p.multiple,"cap":p.cap,"schedule":p.schedule})),"key":s.plan.as_ref().map(|p|&p.key),"attempted":s.attempted,"armed":s.waiting||s.plan.is_some(),"waiting":s.waiting,"busy":s.busy,"message":s.message})
+    json!({"health":health,"tracking":recovery::running(),"rules":s.plan.as_ref().map(|p|json!({"package":p.package.as_ref().map(|a|&a.levels),"day":p.fill["day"],"id":p.fill["id"],"take":p.take,"multiple":p.multiple,"cap":p.cap,"schedule":p.schedule})),"key":s.plan.as_ref().map(|p|&p.key),"attempted":s.attempted,"armed":s.waiting||s.plan.is_some(),"waiting":s.waiting,"busy":s.busy,"message":s.message})
 }
 #[tauri::command]
 pub async fn disarm_live() -> Result<(), String> {
@@ -839,6 +856,7 @@ mod tests {
         assert_eq!(thresholds(&f, 75, 20, 150).unwrap(), (20, 140));
         assert!(thresholds(&f, 50, 20, 135).is_err());
         let p = Plan {
+            package: None,
             schedule: None,
             take: 50,
             multiple: 20,
@@ -884,6 +902,8 @@ mod tests {
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Rules {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    package: Option<package::Levels>,
     #[serde(default)]
     schedule: Option<Schedule>,
     #[serde(default)]
@@ -908,7 +928,7 @@ impl Rules {
     }
     pub(super) fn levels(&self, credit: i64, width: i64) -> Result<(i64, i64), String> {
         schedule::validate(self.take,self.schedule.as_ref(),width,&today())?;
-        if !matches!(self.multiple, 15 | 20 | 30) {
+        if self.package.is_some() || !matches!(self.multiple, 15 | 20 | 30) {
             return Err(CHANGED.into());
         }
         let cap = (credit * self.multiple + 49) / 50 * 5;
@@ -952,6 +972,7 @@ fn matches_entry(f: &V, id: u64, payload: &V) -> bool {
 #[test]
 fn preconfigured_exits_bind_both_legs_and_order() {
     let rules = Rules {
+        package: None,
         schedule: None,
         nearest: true,
         buffer: 0,
@@ -998,6 +1019,7 @@ mod close_tests {
     fn stale_edits_and_second_attempts_are_blocked() {
         let f = json!({"id":"1"});
         let p = Plan {
+            package: None,
             schedule: None,
             take: 50,
             multiple: 20,
@@ -1052,6 +1074,7 @@ fn scheduled_live_limit_is_single_capped_and_restorable() {
     let fill = json!({"credit":100,"width":1000,"quantity":3,"short":"S","long":"L","day":"261224"});
     assert_eq!(thresholds(&fill,100,20,215).unwrap(),(0,200));
     let mut p = Plan {
+        package: None,
         schedule: Some(serde_json::from_value(json!({"day":"261224","minutes":20,"cap":155})).unwrap()),
         take:100, multiple:20, fill, base:String::new(), target:0, stop:200, cap:215,key:"demo".into()
     };

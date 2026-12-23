@@ -198,6 +198,13 @@ pub(super) fn closing_order(
     write(Journal::Order(o.clone()))?;
     Ok(o)
 }
+pub(super) fn unsubmitted(order:&Order, prior:Option<&Plan>)->Result<(),String>{
+    match read()? {
+        Some(Journal::Order(o)) if o.trace==order.trace && o.id.is_none() && o.fill.is_some() =>
+            match prior {Some(p)=>write(Journal::Armed(p.clone())),None=>clear()},
+        _=>Err(PENDING.into())
+    }
+}
 fn message(text: String) {
     STATE.lock().unwrap().message = text;
 }
@@ -367,7 +374,11 @@ fn flat(a: &V) -> bool {
         })
 }
 fn resume(mut p: Plan) -> Result<(), String> {
-    schedule::validate(p.take,p.schedule.as_ref(),p.fill["width"].as_i64().ok_or(CHANGED)?,&today())?;
+    if p.fill["kind"].is_string() || p.package.is_some() {
+        package::verify(&p)?;
+    } else {
+        schedule::validate(p.take,p.schedule.as_ref(),p.fill["width"].as_i64().ok_or(CHANGED)?,&today())?;
+    }
     if !session() || p.fill["day"] != today() {
         return Err("Outside session. No exits running.".into());
     }
@@ -575,11 +586,18 @@ async fn reconcile() -> Result<bool, String> {
                 }
                 if order.payload["complexOrderStrategyType"]==condor::STRATEGY {
                     let detail=fill(&broker,a["positions"].as_array().ok_or(CHANGED)?,&order.day);
-                    if detail.as_ref()!=Some(f) || order.exits.is_some(){return Err(CHANGED.into())}
+                    if detail.as_ref()!=Some(f){return Err(CHANGED.into())}
+                    if let Some(rules)=&order.exits {
+                        let plan=package::after_fill(rules,f,base,order.price().ok_or(CHANGED)?)?;
+                        resume(plan)?;
+                        return Ok(false);
+                    }
                 }
                 if let Some(rules) = order.exits {
+                    if rules.package.is_some() || f["kind"].is_string(){return Err(CHANGED.into())}
                     let (target, stop) = rules.filled_levels(f)?;
                     resume(Plan {
+                        package: None,
                         schedule: rules.schedule.clone(),
                         take: rules.take,
                         multiple: rules.multiple,
@@ -796,6 +814,7 @@ mod tests {
             payload.clone(),
             None,
             Some(Rules {
+                package: None,
                 schedule: None,
                 nearest: true,
                 buffer: 0,

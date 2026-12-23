@@ -142,6 +142,7 @@ fn interrupted_replacement_survives_journal_roundtrip_and_stays_fenced() {
     order.previous = Some(42);
     order.previous_trace = "prior-submission".into();
     order.exits = Some(Rules {
+        package: None,
         schedule: None,
         nearest: true,
         buffer: 0,

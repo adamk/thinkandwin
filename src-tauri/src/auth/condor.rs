@@ -73,11 +73,19 @@ pub(super) fn build(ids:&V,kind:&str,day:&str,n:u64,limit:u64,fee:u64,cap:u64)
 
 // One native snapshot, with a single age and skew bound across all contracts.
 // All prices until telemetry conversion are integer hundredths of a point.
-fn prices(chain:&V,ids:&V,day:&str,now:i64)->Option<(i64,i64,i64)> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Book {
+    pub bid:i64, pub ask:i64, pub wings:[i64;2], pub oldest:i64,
+}
+impl Book {
+    pub(super) fn market(self)->Market {Market::package(self.bid,self.ask,self.oldest)}
+}
+fn prices(chain:&V,ids:&V,day:&str,now:i64)->Option<Book> {
     let w=width(ids,day)?;
     let date=chain["date"].as_str()?;
     if date!=format!("20{}-{}-{}",&day[..2],&day[2..4],&day[4..]) {return None}
     let rows=chain["quotes"].as_array()?;
+    let mut wings=[0;2];
     let (mut bid,mut ask,mut oldest,mut newest)=(0,0,now,0);
     for (i,id) in ids.as_array()?.iter().enumerate(){
         let mut found=rows.iter().filter(|r|r["symbol"]==*id);
@@ -89,18 +97,23 @@ fn prices(chain:&V,ids:&V,day:&str,now:i64)->Option<(i64,i64,i64)> {
            q["strike"].as_i64()?!=strike(id.as_str()?,day)? ||
            q["side"]!=(if i<2 {"P"} else {"C"}) || b<=0 || a<b {return None}
         oldest=oldest.min(t);newest=newest.max(t);
+        wings[i/2]+=if matches!(i,1|2){a}else{-b};
         if matches!(i,1|2) {bid+=b;ask+=a;} else {bid-=a;ask-=b;}
     }
-    (newest-oldest<=1500 && bid>0 && ask<w).then_some((bid,ask,oldest))
+    (newest-oldest<=1500 && bid>0 && ask<w).then_some(Book{bid,ask,wings,oldest})
 }
 
 pub(super) async fn quote(ids:&V, day:&str)->Result<(Market,i64),String>{
+    let book=read_book(ids,day).await?;
+    Ok((book.market(),book.oldest+5000))
+}
+
+pub(super) async fn read_book(ids:&V,day:&str)->Result<Book,String>{
     if !active(day){return Err("Outside the verified expiration session.".into())}
     let snap=tokio::time::timeout(std::time::Duration::from_secs(4),crate::market::schwab_snapshot())
         .await.map_err(|_|STALE)??;
     let chain=serde_json::to_value(snap).map_err(|_|STALE)?;
-    let (bid,ask,oldest)=prices(&chain,ids,day,Utc::now().timestamp_millis()).ok_or(STALE)?;
-    Ok((Market::package(bid,ask,oldest),oldest+5000))
+    prices(&chain,ids,day,Utc::now().timestamp_millis()).ok_or_else(||STALE.to_string())
 }
 
 // Resolve direction from all four instructions independently of broker leg order.
@@ -221,7 +234,7 @@ mod tests {
                 "strike":strike(id.as_str().unwrap(),DAY),"bid":bid,"ask":bid+0.05})
         }).collect::<Vec<_>>();
         let mut chain=json!({"quotes":rows,"date":"2026-12-23"});
-        assert_eq!(prices(&chain,&ids(),DAY,10000),Some((190,210,10000)));
+        assert_eq!(prices(&chain,&ids(),DAY,10000),Some(Book{bid:190,ask:210,wings:[105,105],oldest:10000}));
         assert!(prices(&chain,&ids(),DAY,15000).is_none());
         for t in [10001,8499]{
             chain["quotes"][3]["time"]=json!(t);

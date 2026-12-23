@@ -194,6 +194,7 @@ pub async fn review_vertical(
 #[tauri::command]
 pub async fn review_condor(
     legs: Value, kind: String, limit:u64, cap:u64, quantity:u64, suffix:String, fee:u64,
+    exits: Option<super::manage::package::Levels>,
 ) -> Result<Value,String> {
     let _guard=ACCOUNT_SESSION.lock().await;
     *REVIEW.lock().await=None;
@@ -201,6 +202,7 @@ pub async fn review_condor(
     if a["suffix"]!=suffix {return Err("Refresh account first.".into())}
     let day=Utc::now().with_timezone(&New_York).format("%y%m%d").to_string();
     let (payload,loss,fee_reserve)=super::condor::build(&legs,&kind,&day,quantity,limit,fee,cap)?;
+    let rules=exits.as_ref().map(|levels|levels.for_entry(&kind,&legs,&day,limit as i64)).transpose()?;
     let risk=loss+fee_reserve;
     let (market,until)=super::condor::quote(&legs,&day).await?;
     let expires=until+10000; // Same 15s review lifetime. Send re-fetches all four legs.
@@ -208,11 +210,11 @@ pub async fn review_condor(
         .or_else(||blocked(&a,risk).map(String::from))
         .or_else(||super::limits::guard(&a,risk).err());
     let nonce=uuid::Uuid::new_v4().to_string();
-    let view=json!({"kind":kind,"legs":legs,"quantity":quantity,"nonce":nonce,"reason":reason,
+    let view=json!({"exits":exits,"kind":kind,"legs":legs,"quantity":quantity,"nonce":nonce,"reason":reason,
         "expires":expires,"risk":loss,"fees":fee_reserve,"suffix":suffix,"price":payload["price"]});
     if reason.is_none(){
         *REVIEW.lock().await=Some(Review {condor:Some((legs,kind,day)),market:Some(market),
-            fee_reserve,cap,nonce,base,payload,expires,risk,suffix,exits:None});
+            fee_reserve,cap,nonce,base,payload,expires,risk,suffix,exits:rules});
     }
     Ok(view)
 }
@@ -224,6 +226,7 @@ pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String
     let _guard = ACCOUNT_SESSION.lock().await;
     let r = REVIEW.lock().await.take().ok_or(EXPIRED)?;
     let phrase=match &r.condor {
+        Some((_,kind,_)) if r.exits.is_some()=>format!("SEND {kind} AUTO {}",r.suffix),
         Some((_,kind,_))=>format!("SEND {kind} {}",r.suffix),
         None=>format!("SEND {}",r.suffix),
     };

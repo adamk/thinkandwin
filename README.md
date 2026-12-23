@@ -213,14 +213,30 @@ Pause new entries blocks subsequent entries and opening replacements. It does no
 
 ### Live condors
 
-**Live sends real orders. Condor exits are manual only.** The Paper stop, target, timer and simulated expiration lookup do not manage a brokerage position. Check Schwab directly if quotes, orders or positions are unconfirmed.
+**Live sends real orders.** New Live condors default to manual exits. To authorize local automation, select **After fill → Automatic condor exits** and review the package prices and time. Existing manual trades stay manual. The app must be running, connected and awake. Check Schwab directly if orders, fills or positions are uncertain. Live never uses Paper settlement.
 
 Under **Live → New SPXW spread**, select **Iron condor** (credit) or **Reverse iron condor** (debit). Choose the inner strikes manually, by absolute delta or by ATM straddle multiple, and set both wing widths. Check the actual four symbols. Missing distant wings or a zero bid can make a package unavailable. Only same-day PM SPXW contracts on a known session are supported.
 
 - Review displays one DAY limit for 1–30 equal-ratio packages. The per-trade cap, remaining daily budget, equity and explicit options buying power must cover maximum loss plus estimated round-trip fees. One package incurs eight contract sides for a round trip. Existing entry pauses, disclosures and flat-account requirements apply.
 - Review and Send independently check the account and all four legs. The app rejects stale or unsynchronized quotes. Enter the displayed strategy-specific confirmation and select **Send real order** only after verifying the symbols, directions, size and net price. Acknowledgment alone does not establish a fill.
+- For automatic exits the confirmation adds **AUTO**. The app saves the reviewed plan with the entry. Monitoring starts after the broker confirms the complete entry or a terminal cancellation of the remainder with balanced fills. A missing acknowledgment disables automatic arming for that order. Use **Set automatic exits** or **Edit automatic exits** on a verified open position to confirm a plan for the remaining quantity. Disarming does not cancel a working order.
 - After a confirmed fill, **Close condor** uses a single inverse DAY limit for all four legs. Choose the package count and maximum debit (conventional) or minimum credit (reverse). The confirmation binds the strategy, account suffix, quantity and price. Gross P&L excludes fees.
 - Cancel a working remainder and verify its final status before further action. Condor limit replacement is unavailable. The app requires consistent execution and position quantities on all four legs. If the broker returns an unfamiliar strategy classification, unbalanced fills or conflicting records, verify and manage exposure directly at Schwab. An ambiguous submission is never automatically retried.
+
+#### Live condor exit rules
+
+| Trigger | Iron condor | Reverse iron condor |
+| --- | --- | --- |
+| Package stop | Closing debit at or above stop | Closing credit at or below stop |
+| Either side stop | Either vertical’s closing debit at or above the threshold | Unavailable |
+| Target | Closing debit at or below target | Closing credit at or above target |
+| Scheduled exit | 30, 20, 15 or 10 minutes before close, or hold | Same |
+
+Enter absolute prices in points in 0.05 increments below the wider wing. The default timer when enabling automation is 20 minutes before the scheduled close. Hold disables the timer while leaving entered targets and stops active. Triggers run in table order. The package stop and target use their stated limits. Side and timed exits round the fresh natural price up for a debit or down for a credit, bounded between 0.05 and one nickel below the wider wing.
+
+The local monitor checks all four quotes together, waits two seconds between checks and honors provider cooldowns. Each trigger requires another account, position, order and quote check. Stale or missing legs suspend decisions. A changed account or unconfirmed position can stop monitoring. On restart, the journal must reconcile with Schwab before an authorized monitor resumes.
+
+**One four-leg DAY limit closes the full remaining quantity.** This is a local trigger. A gap through the stop can leave the order unfilled. There is no market fallback, repricing or automatic resubmission. A manual submission replaces local monitoring. After a canceled or partially filled close, verify remaining exposure at Schwab and explicitly authorize new exits once reconciled.
 
 Live condor support is experimental. Offline fixtures test the single-order format and reconciliation. Broker acceptance and reporting can vary, including for asymmetric wings. No fallback sends separate legs.
 

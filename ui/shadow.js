@@ -48,10 +48,10 @@ function paperIncrease(o,prior){
   if(!prior)return o;
   return {...o,qty:prior.filled+o.qty,filled:prior.filled,gross:prior.gross,slip:prior.slip,
     entryFees:prior.entryFees??prior.filled*2*prior.fee,entries:strategyCount(prior),
-    addFrom:prior.filled,log:prior.log??[],quoteLog:prior.quoteLog??[],reason:'Scale-in · manual exits'};
+    addFrom:prior.filled,originalLimit:prior.limit,log:prior.log??[],quoteLog:prior.quoteLog??[],reason:'Scale-in · manual exits'};
 }
 function countAddition(o){
-  if(o.addFrom!=null&&o.filled>o.addFrom){o.entries++;delete o.addFrom;}
+  if(o.addFrom!=null&&o.filled>o.addFrom){o.entries++;delete o.addFrom;delete o.originalLimit;}
 }
 
 (() => {
@@ -120,15 +120,16 @@ function countAddition(o){
     const box=field('Positions'),list=allOrders();
     if(!box?.replaceChildren||typeof document==='undefined')return;
     box.replaceChildren();box.hidden=!list.length;
-    const button=(label,fn,disabled=false)=>{
+    const button=(label,fn,disabled=false,position=false)=>{
       const b=document.createElement('button');b.type='button';b.textContent=label;
+      if(position)b.setAttribute?.('aria-pressed',String(disabled));
       b.disabled=disabled;b.onclick=()=>run(fn);box.append(b);
     };
     for(const o of list){
       const t=marked(o);
       button(name(o)+' × '+(o.filled-o.closed)+' · '+o.phase+
         (t.net==null?' · —':' · '+dollars(t.net))+(strategyCount(o)>1?' · '+strategyCount(o)+' entries':''),
-        ()=>choose(o),book.order===o);
+        ()=>choose(o),book.order===o,true);
     }
     if(book.order?.phase==='Open'&&!paperExpiry(book.order.date)){
       button('New position',()=>choose(null),list.length>=5);
@@ -1049,7 +1050,8 @@ function countAddition(o){
     if(!['Working','Closing'].includes(o.phase)||endSession())return;
     if(o.kind&&o.phase==='Closing')o.plan={minutes:0,target:null,stop:null,sideStop:null};
     if(o.phase==='Closing'){o.take=0;delete o.schedule;}
-    delete o.addFrom;o.phase=o.filled?'Open':'Canceled';
+    if(o.addFrom!=null){o.limit=o.originalLimit;o.qty=o.filled;delete o.addFrom;delete o.originalLimit;}
+    o.phase=o.filled?'Open':'Canceled';
     o.reason=o.closed||o.maxDebit||o.closeLimit||o.closeMarket?'Close canceled · manual only':'Entry remainder canceled';
     save(o);render();fetchQuotes();
   });

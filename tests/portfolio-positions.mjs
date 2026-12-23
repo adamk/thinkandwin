@@ -92,3 +92,13 @@ test('Live switches the selected position without moving exit keys or changing o
   assert.equal(calls.length,1);assert.equal(calls[0][0],'disarm_live');
   assert.equal(calls[0][1].index,1);assert.equal(calls[0][1].key,'key22');
 });
+
+test('edited condor exits use weighted premium instead of the last add limit',()=>{
+  const api={};runInNewContext(read('condor')+'\nthis.plan=condor.plan;',api);
+  for(const kind of ['IC','RIC']){
+    const o={kind,date,entries:2,filled:3,gross:kind==='IC'?60000:-60000,limit:25000,width:100000,
+      plan:{minutes:0,sideStop:null,target:kind==='IC'?19000:21000,stop:kind==='IC'?21000:19000}};
+    assert.doesNotThrow(()=>api.plan(o));
+    assert.throws(()=>api.plan({...o,plan:{...o.plan,target:kind==='IC'?20500:19500}}));
+  }
+});

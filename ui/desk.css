@@ -234,6 +234,13 @@ section.tradeRisk,section#shPosition{display:block}
 
 #livePositions:not([hidden]),#shPositions:not([hidden]){display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
 #livePositions p,#livePositions small,#shPositions small{flex-basis:100%;margin:0}
-#livePositions button:disabled,#shPositions button:disabled{opacity:.75}
+#shadow #shPositions,#portfolio #livePositions{justify-content:flex-start}
+:is(#shadow #shPositions,#portfolio #livePositions) button{margin:0;border-radius:7px;padding:9px 12px;background:#183242;border:1px solid #476577;color:#e1f3ff;font:600 13px/1.45 system-ui;text-align:left;max-width:100%;white-space:normal;font-variant-numeric:tabular-nums}
+:is(#shadow #shPositions,#portfolio #livePositions) button:enabled:hover{border-color:#83e4cc;cursor:pointer}
+#shadow #shPositions button[aria-pressed=true]{color:#8cf2d7;background:#153e3d;border-color:#60cfb4;opacity:1}
+#portfolio #livePositions button[aria-pressed=true]{color:#ffd4ac;background:#402e23;border-color:#ffbd87;opacity:1}
+#shadow #shPositions button:not([aria-pressed]):enabled{color:#0f232b;background:#86e9d1}
+#portfolio #livePositions button:not([aria-pressed]):enabled{color:#0f232b;background:#ffbd87}
+:is(#shadow #shPositions,#portfolio #livePositions) button:not([aria-pressed]):disabled{opacity:.62}
 #exitState>div+div{margin-top:8px;border-top:1px solid #745836;padding-top:8px}
 #shOpenRisk:not(:empty){display:block;margin:.4rem 0;color:#ffce91}

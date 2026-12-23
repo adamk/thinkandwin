@@ -186,6 +186,7 @@ function monitorHealth(status,now){
         const button=node('button','#'+f.id+' · '+(f.kind??(f.short[12]==='P'?'Bull put':'Bear call'))+' '+
           legs.map(v=>Number(v.slice(13))/1000).join('/')+' × '+(f.quantity??1)+(f.entries?' · '+f.entries+' entries':''));
         button.disabled=f===fill;
+        button.setAttribute?.('aria-pressed',String(button.disabled));
         button.onclick=()=>{selected=f.id;window.manageOrders(data);};
         panel.append(button);
       }

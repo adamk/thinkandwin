@@ -344,6 +344,7 @@ fn account_projection() {
 
 pub mod portfolio;
 pub mod ticket;
+mod condor;
 
 pub mod manage;
 pub mod limits;

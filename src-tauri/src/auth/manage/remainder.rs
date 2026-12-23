@@ -26,11 +26,9 @@ fn has_execution(o: &V) -> bool {
 
 fn valid_ids(o: &V) -> Option<()> {
     let legs = o["orderLegCollection"].as_array()?;
-    if legs.len() != 2 {
-        return None;
-    }
-    let ids = [legs[0]["legId"].as_u64()?, legs[1]["legId"].as_u64()?];
-    if ids[0] == ids[1] {
+    let expected=if o["complexOrderStrategyType"]==condor::STRATEGY {4}else{2};
+    let ids=legs.iter().map(|l|l["legId"].as_u64()).collect::<Option<HashSet<_>>>()?;
+    if legs.len()!=expected || ids.len()!=expected {
         return None;
     }
     for a in o["orderActivityCollection"].as_array()? {
@@ -48,7 +46,7 @@ fn valid_ids(o: &V) -> Option<()> {
 // Reconstruct the position from executions, independently of the live journal.
 // Both broker position quantities must then agree with this reconstruction.
 pub(super) fn position(rows: &[V], pos: &[V], day: &str) -> Option<V> {
-    if pos.len() != 2 || rows.len() >= 3000 {
+    if !matches!(pos.len(),2|4) || rows.len() >= 3000 {
         return None;
     }
     let mut history = Vec::new();
@@ -97,7 +95,7 @@ pub(super) fn position(rows: &[V], pos: &[V], day: &str) -> Option<V> {
     matches_position(&f, pos).then_some(f)
 }
 
-fn reduce(f: &V, o: &V) -> Option<V> {
+pub(super) fn reduce(f: &V, o: &V) -> Option<V> {
     let (n, requested) = super::super::limits::executed(o, true)?;
     if !o["remainingQuantity"].is_null() {
         let left = o["remainingQuantity"].as_f64()?;
@@ -110,8 +108,8 @@ fn reduce(f: &V, o: &V) -> Option<V> {
     if f["working"] == true
         || requested > size(f)
         || !single(o)
-        || o["complexOrderStrategyType"] != "VERTICAL"
-        || o["orderType"] != "NET_DEBIT"
+        || (!f["kind"].is_string() && (o["complexOrderStrategyType"] != "VERTICAL"
+            || o["orderType"] != "NET_DEBIT"))
         || o["duration"] != "DAY"
     {
         return None;
@@ -125,7 +123,12 @@ fn reduce(f: &V, o: &V) -> Option<V> {
         })?;
         super::super::limits::leg_total(o, leg, n)
     };
-    let debit = price("BUY_TO_CLOSE", "short")? - price("SELL_TO_CLOSE", "long")?;
+    // closedDebit stores the absolute proceeds for a reverse condor.
+    let debit = if f["kind"].is_string(){
+        let (detail,opening)=condor::execution(o,f["day"].as_str()?,true)?;
+        if opening || detail["kind"]!=f["kind"] || detail["legs"]!=f["legs"] {return None}
+        gross(&detail)
+    }else{price("BUY_TO_CLOSE", "short")? - price("SELL_TO_CLOSE", "long")?};
     if debit < 0 || debit > f["width"].as_i64()? * n {
         return None;
     }
@@ -163,6 +166,7 @@ pub(super) fn reconcile(a: &V, prior: &V, o: &V) -> Option<(bool, String)> {
     }
     let n = f["closeFilled"].as_i64()?;
     let avg = f["closeDebit"].as_i64()? as f64 / (100. * n as f64);
+    let unit=if f["kind"]=="RIC"{"credit"}else{"debit"};
     let state = if working {
         "Close still working. No additional close allowed."
     } else {
@@ -171,7 +175,7 @@ pub(super) fn reconcile(a: &V, prior: &V, o: &V) -> Option<(bool, String)> {
     Some((
         working,
         format!(
-            "Close #{} · {} · {n} of {} closed at {avg:.4} avg debit · {} open · {state}",
+            "Close #{} · {} · {n} of {} closed at {avg:.4} avg {unit} · {} open · {state}",
             f["closeId"].as_str()?,
             f["closeStatus"].as_str()?,
             f["closeRequested"],

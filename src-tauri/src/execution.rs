@@ -71,6 +71,9 @@ pub struct Market {
     oldest: i64,
 }
 impl Market {
+    pub(crate) fn package(bid:i64,ask:i64,oldest:i64)->Self {
+        Self {bid:bid as f64/100.,ask:ask as f64/100.,oldest}
+    }
     pub fn from_chain(chain: &Value, short: &str, long: &str) -> Option<Self> {
         let rows = chain["quotes"].as_array()?;
         let leg = |symbol: &str| rows.iter().find(|v| v["symbol"] == symbol);

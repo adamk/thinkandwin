@@ -10,7 +10,7 @@ use std::{
 const STORAGE: &str = "Order journal unavailable. Keep live actions paused and verify at Schwab.";
 const PENDING: &str = "Unresolved order. Reconcile with Schwab before another submission.";
 const PARTIAL: &str =
-    "Partial or inconsistent execution. No new orders or exits. Check both legs at Schwab.";
+    "Partial or inconsistent execution. No new orders or exits. Check all legs at Schwab.";
 static OWNER: OnceLock<File> = OnceLock::new();
 fn owner() -> Result<(), String> {
     if OWNER.get().is_some() {
@@ -147,14 +147,17 @@ impl Order {
         let Some(expected) = self.payload["orderLegCollection"].as_array() else {
             return false;
         };
+        let four=self.payload["complexOrderStrategyType"]==condor::STRATEGY;
+        let count=if four{4}else{2};
         single(o)
             && o["orderType"] == self.payload["orderType"]
             && o["duration"] == "DAY"
-            && o["complexOrderStrategyType"] == "VERTICAL"
+            && (if four {o["complexOrderStrategyType"]==condor::STRATEGY && o["session"]=="NORMAL"}
+                else {o["complexOrderStrategyType"]=="VERTICAL"})
             && self.price().is_some()
             && cents(&o["price"]) == self.price()
-            && legs.len() == 2
-            && expected.len() == 2
+            && legs.len() == count
+            && expected.len() == count
             && expected.iter().all(|l| {
                 legs.iter().any(|r| {
                     r["instruction"] == l["instruction"]
@@ -303,8 +306,9 @@ fn phase(o: &V) -> Phase {
     });
     if status == "FILLED"
         && filled.is_some()
-        && filled == o["orderLegCollection"][0]["quantity"].as_f64()
-        && filled == o["orderLegCollection"][1]["quantity"].as_f64()
+        && o["orderLegCollection"].as_array().is_some_and(|legs|
+            (legs.len()==2 || (o["complexOrderStrategyType"]==condor::STRATEGY && legs.len()==4))
+                && legs.iter().all(|l|l["quantity"].as_f64()==filled))
         && filled.unwrap_or_default() > 0.
     {
         return Phase::Filled;
@@ -334,6 +338,11 @@ fn execution_price(o:&V)->Option<f64>{
     let q=o["filledQuantity"].as_f64()?;
     if q<=0. || q.fract()!=0. || q>i32::MAX as f64{return None}
     let legs=o["orderLegCollection"].as_array()?;
+    if o["complexOrderStrategyType"]==condor::STRATEGY{
+        let day=legs.first()?["instrument"]["symbol"].as_str()?.get(6..12)?;
+        let (f,_)=condor::execution(o,day,true)?;
+        return Some(gross(&f) as f64/(100.*q))
+    }
     let [a,b]=legs.as_slice() else{return None};
     if a["legId"]==b["legId"]{return None}
     let total=|leg|crate::auth::limits::leg_total(o,leg,q as i64);
@@ -505,10 +514,11 @@ async fn reconcile() -> Result<bool, String> {
             .and_then(|pos| fill(&broker, pos, &order.day));
         if detail.as_ref() == Some(f) && f["requested"].is_number() && f["id"] == id.to_string() {
             text.push_str(&format!(
-                " · {} of {} filled · {:.4} avg credit",
+                " · {} of {} filled · {:.4} avg {}",
                 size(f),
                 f["requested"],
-                gross(f) as f64 / size(f) as f64 / 100.
+                gross(f) as f64 / size(f) as f64 / 100.,
+                if f["kind"]=="RIC"{"debit"}else{"credit"}
             ));
             if f["working"] == true {
                 message(format!(
@@ -562,6 +572,10 @@ async fn reconcile() -> Result<bool, String> {
                     return Err(
                         "Entry filled. Matching position not confirmed. Exits inactive.".into(),
                     );
+                }
+                if order.payload["complexOrderStrategyType"]==condor::STRATEGY {
+                    let detail=fill(&broker,a["positions"].as_array().ok_or(CHANGED)?,&order.day);
+                    if detail.as_ref()!=Some(f) || order.exits.is_some(){return Err(CHANGED.into())}
                 }
                 if let Some(rules) = order.exits {
                     let (target, stop) = rules.filled_levels(f)?;
@@ -657,6 +671,9 @@ pub async fn replace_live(
     let Some(Journal::Order(mut o)) = read()? else {
         return Err(CHANGED.into());
     };
+    if o.payload["complexOrderStrategyType"]==condor::STRATEGY {
+        return Err("Condor replacements unavailable. Verify cancellation and all fills at Schwab.".into())
+    }
     // A tracked fill identifies a closing order. Leave exit management available.
     if o.fill.is_none() {
         crate::auth::disclosure::require_entry()?;
@@ -936,3 +953,26 @@ mod tests {
 
 #[cfg(test)]
 mod stress;
+
+#[test]
+fn condor_recovery_requires_all_four_exact_legs_and_direction(){
+    let ids=json!(["SPXW  261223P06975000","SPXW  261223P07000000",
+        "SPXW  261223C07100000","SPXW  261223C07130000"]);
+    for reverse in [true,false]{
+        for opening in [true,false]{
+            let payload=condor::payload(&ids,reverse,opening,2,200);
+            let mut broker=payload.clone();
+            broker["price"]=json!(2.0);
+            broker["orderLegCollection"].as_array_mut().unwrap().reverse();
+            let order=Order::new("test".into(),payload,None,None,999999);
+            assert!(order.matches(&broker));
+            for key in ["quantity","instrument","instruction"]{
+                let mut bad=broker.clone();
+                bad["orderLegCollection"][2][key]=V::Null;
+                assert!(!order.matches(&bad));
+            }
+            broker["orderLegCollection"].as_array_mut().unwrap().pop();
+            assert!(!order.matches(&broker));
+        }
+    }
+}

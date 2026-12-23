@@ -6,6 +6,7 @@ use crate::execution::{Market, Stamp};
 use tokio::sync::Mutex;
 
 struct Review {
+    condor: Option<(Value,String,String)>,
     market: Option<Market>,
     fee_reserve: u64,
     cap: u64,
@@ -18,7 +19,7 @@ struct Review {
     exits: Option<super::manage::Rules>,
 }
 static REVIEW: Mutex<Option<Review>> = Mutex::const_new(None);
-const EXPIRED: &str = "Review expired. Refresh both legs and review again.";
+const EXPIRED: &str = "Review expired. Refresh all legs and review again.";
 fn blocked(a: &Value, risk: u64) -> Option<&'static str> {
     if !a["power"].as_f64().is_some_and(|n| n >= risk as f64 / 100.)
         || !a["equity"]
@@ -173,6 +174,7 @@ pub async fn review_vertical(
     let view = json!({"quantity":quantity,"nonce":nonce,"reason":reason,"expires":expires,"risk":gross_risk,"suffix":suffix,"short":short,"long":long,"price":payload["price"]});
     if reason.is_none() {
         *REVIEW.lock().await = Some(Review {
+            condor: None,
             market: Market::from_chain(&chain,&short,&long),
             fee_reserve,
             cap,
@@ -188,14 +190,45 @@ pub async fn review_vertical(
     Ok(view)
 }
 
+// Use the same single-use review slot and guarded write path as verticals.
+#[tauri::command]
+pub async fn review_condor(
+    legs: Value, kind: String, limit:u64, cap:u64, quantity:u64, suffix:String, fee:u64,
+) -> Result<Value,String> {
+    let _guard=ACCOUNT_SESSION.lock().await;
+    *REVIEW.lock().await=None;
+    let (a,base)=snapshot(&account_token().await?).await?;
+    if a["suffix"]!=suffix {return Err("Refresh account first.".into())}
+    let day=Utc::now().with_timezone(&New_York).format("%y%m%d").to_string();
+    let (payload,loss,fee_reserve)=super::condor::build(&legs,&kind,&day,quantity,limit,fee,cap)?;
+    let risk=loss+fee_reserve;
+    let (market,until)=super::condor::quote(&legs,&day).await?;
+    let expires=until+10000; // Same 15s review lifetime. Send re-fetches all four legs.
+    let reason=super::manage::ready().err()
+        .or_else(||blocked(&a,risk).map(String::from))
+        .or_else(||super::limits::guard(&a,risk).err());
+    let nonce=uuid::Uuid::new_v4().to_string();
+    let view=json!({"kind":kind,"legs":legs,"quantity":quantity,"nonce":nonce,"reason":reason,
+        "expires":expires,"risk":loss,"fees":fee_reserve,"suffix":suffix,"price":payload["price"]});
+    if reason.is_none(){
+        *REVIEW.lock().await=Some(Review {condor:Some((legs,kind,day)),market:Some(market),
+            fee_reserve,cap,nonce,base,payload,expires,risk,suffix,exits:None});
+    }
+    Ok(view)
+}
+
 #[tauri::command]
 pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String, String> {
     super::disclosure::require_entry()?;
     let submitted = Stamp::now();
     let _guard = ACCOUNT_SESSION.lock().await;
     let r = REVIEW.lock().await.take().ok_or(EXPIRED)?;
+    let phrase=match &r.condor {
+        Some((_,kind,_))=>format!("SEND {kind} {}",r.suffix),
+        None=>format!("SEND {}",r.suffix),
+    };
     if nonce != r.nonce
-        || confirmation != format!("SEND {}", r.suffix)
+        || confirmation != phrase
         || Utc::now().timestamp_millis() >= r.expires
     {
         return Err(EXPIRED.into());
@@ -215,12 +248,17 @@ pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String
     super::manage::ready()?;
     let client = crate::http::pooled(true)
         .map_err(|_| EXPIRED)?;
+    let (market,deadline,label,age)=if let Some((ids,kind,day))=&r.condor{
+        let (fresh,until)=super::condor::quote(ids,day).await?;
+        let label=if kind=="RIC" {"Opening RIC"}else{"Opening IC"};
+        (Some(fresh),until.min(r.expires),label,5000)
+    }else{(r.market,r.expires,"Opening",15000)};
     super::limits::guard(&a, r.risk)?;
-    if Utc::now().timestamp_millis() >= r.expires {
+    if !session() || Utc::now().timestamp_millis() >= deadline {
         return Err(EXPIRED.into());
     }
     let order = super::manage::recovery::entry(base.clone(), r.payload.clone(), r.exits, r.cap, r.fee_reserve)?;
-    order.dispatch(submitted,"Opening",r.market,15000);
+    order.dispatch(submitted,label,market,age);
     let reply = client
         .post(format!("{base}/orders"))
         .bearer_auth(token)

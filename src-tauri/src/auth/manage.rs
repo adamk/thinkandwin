@@ -2,6 +2,7 @@ pub mod recovery;
 mod remainder;
 pub(crate) mod schedule;
 use schedule::Schedule;
+use super::condor;
 use super::{account_token, portfolio::snapshot, ticket::session, ACCOUNT_SESSION};
 use chrono::{Utc,Timelike};
 use chrono_tz::America::New_York;
@@ -12,11 +13,11 @@ use std::{sync::Mutex, time::Duration};
 const CHANGED: &str = "Account or order changed. Refresh and check Schwab.";
 const QUOTES: &str = "Local exits paused · Quotes stale or unavailable. Retrying snapshots. No exit sent.";
 const UNKNOWN: &str = "Outcome unknown. Verify at Schwab before further action.";
-fn cents(v: &V) -> Option<i64> {
+pub(super) fn cents(v: &V) -> Option<i64> {
     let n = v.as_f64()? * 100.;
     (n >= 0. && n < 10000000. && (n - n.round()).abs() < 1e-6).then_some(n.round() as i64)
 }
-fn single(o: &V) -> bool {
+pub(super) fn single(o: &V) -> bool {
     o["orderStrategyType"] == "SINGLE"
         && (o["childOrderStrategies"].is_null()
             || o["childOrderStrategies"]
@@ -36,6 +37,7 @@ fn fill(o: &V, pos: &[V], day: &str) -> Option<V> {
     matches_position(&f, pos).then_some(f)
 }
 fn matches_position(f: &V, pos: &[V]) -> bool {
+    if f["kind"].is_string(){return condor::matches_position(f,pos)}
     pos.len() == 2
         && [("short", -1.), ("long", 1.)].iter().all(|(key, sign)| {
             pos.iter()
@@ -43,6 +45,10 @@ fn matches_position(f: &V, pos: &[V]) -> bool {
         })
 }
 fn entry_execution(o: &V, day: &str) -> Option<V> {
+    if o["complexOrderStrategyType"]==condor::STRATEGY {
+        let (f,opening)=condor::execution(o,day,true)?;
+        return opening.then_some(f)
+    }
     let (count, requested) = super::limits::executed(o, true)?;
     if !single(o)
         || requested > 30
@@ -138,7 +144,7 @@ pub(super) fn actions(rows: &[V], pos: &[V], day: &str) -> V {
                 })
                 .collect::<Option<Vec<_>>>();
             if let Some(d) = detail.filter(|d| !d.is_empty()) {
-                cancel.push(json!({"id":id.to_string(),"legs":d.join(" · "),"editable":o["editable"]==true&&o["filledQuantity"].as_f64()==Some(0.),"kind":o["orderType"].as_str(),"status":o["status"].as_str(),"price":o["price"].as_f64().map(|v|v.to_string()),"remaining":o["remainingQuantity"].as_f64().map(|v|v.to_string())}));
+                cancel.push(json!({"id":id.to_string(),"legs":d.join(" · "),"editable":o["complexOrderStrategyType"]!=condor::STRATEGY&&o["editable"]==true&&o["filledQuantity"].as_f64()==Some(0.),"kind":o["orderType"].as_str(),"status":o["status"].as_str(),"price":o["price"].as_f64().map(|v|v.to_string()),"remaining":o["remainingQuantity"].as_f64().map(|v|v.to_string())}));
             }
         }
     }
@@ -333,6 +339,9 @@ fn close_payload(fill: &V, limit: i64) -> V {
     sized_close(fill, limit, size(fill))
 }
 fn sized_close(fill: &V, limit: i64, quantity: i64) -> V {
+    if fill["kind"].is_string(){
+        return condor::payload(&fill["legs"],fill["kind"]=="RIC",false,quantity,limit)
+    }
     let leg = |key: &str, action: &str| json!({"instruction":action,"quantity":quantity,"instrument":{"symbol":fill[key],"assetType":"OPTION"}});
 
     json!({"orderStrategyType":"SINGLE","complexOrderStrategyType":"VERTICAL","duration":"DAY","session":"NORMAL","orderType":"NET_DEBIT","price":format!("{}.{:02}",limit/100,limit%100),"orderLegCollection":[leg("short","BUY_TO_CLOSE"),leg("long","SELL_TO_CLOSE")]})
@@ -518,13 +527,17 @@ pub async fn manual_close(
     if a["suffix"] != suffix || !eligible(&a, &fill) {
         return Err(CHANGED.into());
     }
-    let (_,market)=probe(&fill,None).await.ok_or(QUOTES)?;
+    let (market,label)=if let Some(kind)=fill["kind"].as_str(){
+        let (market,deadline)=condor::quote(&fill["legs"],fill["day"].as_str().ok_or(CHANGED)?).await?;
+        if Utc::now().timestamp_millis()>=deadline {return Err(QUOTES.into())}
+        (Some(market),if kind=="RIC"{"Manual close RIC"}else{"Manual close IC"})
+    }else{(probe(&fill,None).await.ok_or(QUOTES)?.1,"Manual close")};
     submit_close(
         &base,
         &token,
         &fill,
         sized_close(&fill, limit, quantity),
-        key.as_deref(),submitted,market,"Manual close",
+        key.as_deref(),submitted,market,label,
     )
     .await
 }
@@ -538,9 +551,20 @@ fn valid_close_request(f: &V, n: i64, suffix: &str, limit: i64, confirmation: &s
     } else {
         String::new()
     };
+    if let Some(kind)=f["kind"].as_str(){
+        return confirmation==format!("CLOSE {kind} {suffix} {n} {}.{:02}",limit/100,limit%100)
+    }
     confirmation == format!("CLOSE {suffix}{qty} {}.{:02}", limit / 100, limit % 100)
 }
 fn close_status(o: &V, id: u64, f: &V) -> Option<(bool, String)> {
+    if f["kind"].is_string(){
+        if o["orderId"].as_u64()!=Some(id) || o["status"]!="FILLED" {return None}
+        let next=remainder::reduce(f,o)?;
+        if size(&next)!=0 {return None}
+        let value=gross(f)-next["closedDebit"].as_i64()?;
+        let pnl=if f["kind"]=="RIC"{-value}else{value};
+        return Some((true,format!("Close #{id} · FILLED · Four legs · Gross P&L ${pnl:+}")))
+    }
     if o["orderId"].as_u64() != Some(id) || o["orderType"] != "NET_DEBIT" || !single(o) {
         return None;
     }
@@ -599,6 +623,7 @@ pub async fn arm_live(
     confirmation: String,
 ) -> Result<(), String> {
     let _lock = ACCOUNT_SESSION.lock().await;
+    if fill["kind"].is_string(){return Err("Condors require manual exits.".into())}
     let verb = if key.is_some() { "UPDATE" } else { "ARM" };
     if confirmation != format!("{verb} {suffix}") || !session() {
         return Err("Confirm during regular hours.".into());
@@ -910,6 +935,12 @@ fn matches_entry(f: &V, id: u64, payload: &V) -> bool {
         return false;
     }
     let legs = &payload["orderLegCollection"];
+    if f["kind"].is_string(){
+        let n=f["requested"].as_i64().unwrap_or_else(||size(f));
+        return f["id"]==id.to_string() && f["working"]!=true &&
+            payload["complexOrderStrategyType"]==condor::STRATEGY &&
+            *legs==condor::payload(&f["legs"],f["kind"]=="RIC",true,n,5)["orderLegCollection"]
+    }
     f.is_object()
         && f["id"] == id.to_string()
         && f["short"] == legs[0]["instrument"]["symbol"]

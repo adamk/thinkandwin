@@ -246,3 +246,41 @@ function settlePaper(o,level,now){
   o.paid+=(o.filled-o.closed)*debit;
   o.closed=o.filled;o.phase='Closed';o.reason='Cash settlement at '+(level/100).toFixed(2);
 }
+
+// Information only. Work from the same snapshot and pre-tick timestamps as
+// the simulator. A suggested limit never consumes displayed size or fills.
+function paperFillInfo(o,p,previous=o){
+  const opening=o.phase==='Working';
+  const credit=opening!==(o.kind==='RIC');
+  const limit=opening?o.limit:o.kind?o.closeLimit:o.maxDebit;
+  const natural=o.kind?(opening?p.entry:p.exit):(opening?p.credit:p.debit);
+  const impact=o.impact??0;
+  const price=natural+(credit?-impact:impact);
+  const gap=credit?limit-price:price-limit;
+  const size=opening?p.entrySize:p.closeSize;
+  const remaining=opening?o.qty-o.filled:(o.closeTo??o.filled)-o.closed;
+  const batch=Math.min(remaining,o.batch,size??o.batch);
+  const times=o.kind?p.times:[p.shortTime,p.longTime];
+  const prior=o.kind?previous.times:[previous.st,previous.lt];
+  const unit=credit?'credit':'debit';
+  const pts=v=>(v/10000).toFixed(2);
+  const parts=['Natural '+unit+' '+pts(natural)];
+  if(!o.kind)parts.push(opening?'Short bid '+pts(p.shortBid)+' − long ask '+pts(p.longAsk):
+    'Short ask '+pts(p.shortAsk)+' − long bid '+pts(p.longBid));
+  if(impact)parts.push('After '+pts(impact)+' slippage '+pts(price));
+  let suggestion=null;
+  const valid=price>0&&price<o.width&&(o.kind||(p.debit>0&&p.debit<o.width&&p.credit<=p.debit));
+  if(!valid)parts.push('Price outside fill bounds');
+  else if(gap>0){
+    parts.push(pts(gap)+(credit?' below minimum':' above maximum'));
+    const nickel=(credit?Math.floor:Math.ceil)(price/500)*500;
+    if(nickel>=500&&nickel<o.width&&nickel!==limit&&batch>0)suggestion=nickel;
+    else if(nickel<500||nickel>=o.width)parts.push('No eligible nickel limit');
+  }else parts.push('Price meets limit');
+  if(size===0)parts.push('No displayed size');
+  else if(batch>0)parts.push('Up to '+batch+' per check'+(size==null?' · Modeled size':''));
+  if(previous.phase!==o.phase||times.some(t=>t<(o.ready??0)))parts.push('Waiting for quotes after the order delay');
+  else if(times.some((t,i)=>t<=prior[i]))parts.push('Waiting for newer quotes on '+(o.kind?'all four legs':'both legs'));
+  else if(valid&&gap<=0&&batch>0)parts.push('Waiting for the next eligible check');
+  return {text:parts.join(' · '),suggestion,unit};
+}

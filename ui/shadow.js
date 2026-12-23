@@ -396,7 +396,36 @@ function shadowSession(day,now){
     status('Paper exits saved.');
     fetchQuotes();
   };
-  function render(p){
+  function clearLimitError(){
+    field('LimitError').hidden=true;
+    field('LimitError').textContent='';
+  }
+  field('Limit').oninput=clearLimitError;
+  function showFillInfo(o,p,end,previous){
+    const info=field('FillInfo'),copy=field('UsePrice');
+    info.hidden=!!end||!(o?.phase==='Working'&&!o.market||o?.phase==='Closing'&&!o.closeMarket);
+    info.textContent='';
+    copy.hidden=copy.disabled=true;
+    copy.onclick=null;
+    field('LimitHelp').hidden=field('Edit').hidden;
+    if(field('Edit').hidden)clearLimitError();
+    if(info.hidden)return;
+    if(!p){info.textContent='Waiting for fresh quotes. No simulated fill price available.';return;}
+    const {text,suggestion,unit}=paperFillInfo(o,p,previous);
+    info.textContent=text;
+    if(suggestion===null||field('Edit').hidden)return;
+    copy.textContent='Copy price · '+pts(suggestion)+' '+unit;
+    copy.hidden=copy.disabled=false;
+    copy.onclick=()=>run(()=>{
+      if(copy.disabled||copy.hidden||book.order!==o||field('Edit').hidden)return;
+      const fresh=paperFillInfo(o,pair(o));
+      if(fresh.suggestion!==suggestion)throw Error('Price changed. Check the latest quote.');
+      clearLimitError();
+      field('Limit').value=pts(suggestion);
+      field('Limit').focus?.();
+    });
+  }
+  function render(p,previous=book.order){
     clearTimeout(expiry);
     const o=book.order;
     if(field("Auto").parentElement)field("Auto").parentElement.hidden=!!o;
@@ -417,6 +446,7 @@ function shadowSession(day,now){
     if(end)p=null;
     field('Edit').hidden=field('Replace').hidden=!!end||!(o?.phase==='Working'&&!o.filled&&!o.market||
       o?.phase==='Closing'&&o.closed===(o.closeStart??0)&&!o.closeMarket);
+    showFillInfo(o,p,end,previous);
     if(!field('Edit').hidden){
       const opening=o.phase==='Working';
       field('LimitLabel').textContent=opening!==(o.kind==='RIC')?'New minimum credit (pts)':'New maximum debit (pts)';
@@ -484,9 +514,15 @@ function shadowSession(day,now){
     field('History').textContent=book.history.join('\n\n')||'No archived simulations.';
     if(p)expiry=setTimeout(()=>{if(book?.order)delete book.order.pendingStop;window.spreadVisual?.(field);draft=null;riskView(field,null);render();status('Quotes expired.');if(active())alarm('Checks suspended · Stale quotes.');},Math.max(0,Math.min(p.shortTime,p.longTime)+(active()||draft?.order.kind?5000:15000)-Date.now()));
   }
-  function run(action){
+  function run(action,onError){
     if(!visible||!book)return;
-    try{action();}catch(e){draft=null;if(book)render();if(!book?.order)field('Violation').textContent=e.message;status(book&&!book.order?'':e.message||'Paper unavailable.');}
+    try{action();}catch(e){
+      draft=null;
+      if(book)render();
+      if(!book?.order)field('Violation').textContent=e.message;
+      status(book&&!book.order?'':e.message||'Paper unavailable.');
+      if(typeof onError==='function')onError(e);
+    }
   }
   // One lookup per saved Paper order. Manual settlement and archiving
   // replace the order object, invalidating even an already in-flight reply.
@@ -565,12 +601,12 @@ function shadowSession(day,now){
       received=true;chain=data;refresh.mark();
       status('Received '+new Date().toLocaleTimeString());
       if(book.order){
-        const o={...book.order},p=pair(o);
+        const previous=book.order,o={...previous},p=pair(o);
         if(o.kind){
           if(Date.now()-started>4000)throw Error('Four-leg request exceeded four seconds.');
           condor.tick(o,p,Date.now());
         }else shadowTick(o,p,Date.now());
-        save(o);render(p);
+        save(o);render(p,previous);
         lastGood=new Date(Date.now()).toLocaleTimeString();
         lastRequest=' · Quote request '+(data.requestMs??(Date.now()-started))+' ms';
         status('Local · Oldest quote '+((Date.now()-Math.min(p.shortTime,p.longTime))/1000).toFixed(1)+'s at check · Last good check '+lastGood+lastRequest);
@@ -758,6 +794,7 @@ function shadowSession(day,now){
     const o=draft.order;pair(o);o.ready=Date.now()+o.delay;save(o);draft=null;refresh.reset();fetchQuotes();
   });
   field('Replace').onclick=()=>run(()=>{
+    clearLimitError();
     const o={...book.order},p=pair(o),limit=Math.round(number('Limit')*10000);
     if(Math.abs(number('Limit')*10000-limit)>1e-6||!Number.isSafeInteger(limit)||limit<500||limit%500||limit>=o.width)throw Error('Choose a nickel limit below width.');
     if(o.kind){
@@ -782,6 +819,10 @@ function shadowSession(day,now){
     }else if(o.phase==='Closing'&&!o.closeMarket&&o.closed===(o.closeStart??0))o.maxDebit=limit;
     else throw Error('Only unfilled limits can be replaced.');
     save({...o,ready:Date.now()+(o.delay??0),st:p.shortTime,lt:p.longTime});field('Limit').value='';render(p);fetchQuotes();
+  },e=>{
+    if(!book||field('Edit').hidden)return;
+    field('LimitError').textContent='Replacement failed. '+(e.message||'Check the working limit.');
+    field('LimitError').hidden=false;
   });
   field('Cancel').onclick=()=>run(()=>{
     const o={...book.order};
@@ -860,7 +901,7 @@ function shadowSession(day,now){
       resetControls();field('PastHistory').textContent='';field('PastAccounts').hidden=true;
       field('BudgetBar').hidden=true;
       for(const k of ['Equity','Power','Net','Entries','BudgetStatus'])field(k).textContent='—';
-      for(const key of ['Ticket','Review','Submit','Edit','Replace','Cancel','ClosePanel','Settlement','Reset'])field(key).hidden=true;
+      for(const key of ['Ticket','Review','Submit','Edit','Replace','FillInfo','UsePrice','LimitHelp','LimitError','Cancel','ClosePanel','Settlement','Reset'])field(key).hidden=true;
       field('Fetch').disabled=true;
       field('Position').hidden=field('EntryWarning').hidden=true;
       field('Summary').textContent=field('History').textContent='';

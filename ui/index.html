@@ -132,11 +132,16 @@
 <small>Current rules remain active until saved. New rules apply on the next fresh quote.</small></details>
 <section id="shPayoff" class="spreadVisual" hidden></section>
 <pre id="shSummary"></pre><small id="shStatus" role="status"></small>
+<div id="shFillInfo" hidden></div>
 <div class="creditChoice"><button id="shReview">Review paper order</button><button id="shSubmit" hidden>Simulate entry</button>
 <label id="shEdit" hidden><span id="shLimitLabel">New minimum credit (pts)</span>
-<input id="shLimit" type="number" min=".05" step=".05" aria-labelledby="shLimitLabel" aria-describedby="shLimitContext">
-<small id="shLimitContext"></small></label><button id="shReplace" hidden>Replace paper limit</button>
-<button id="shCancel" hidden>Cancel remainder</button><div id="shClosePanel" hidden><div class="ticketGrid">
+<input id="shLimit" type="number" min=".05" step=".05" aria-labelledby="shLimitLabel" aria-describedby="shLimitContext shFillInfo shLimitHelp">
+<small id="shLimitContext"></small></label>
+<button type="button" id="shUsePrice" hidden></button>
+<button id="shReplace" hidden>Replace paper limit</button>
+<button id="shCancel" hidden>Cancel remainder</button>
+<small id="shLimitHelp" hidden>Copy price enters a rounded limit after slippage. Select Replace paper limit to apply it. Fills require newer quotes and may occur in batches.</small>
+<small id="shLimitError" role="alert" hidden></small><div id="shClosePanel" hidden><div class="ticketGrid">
 <label>Spreads to close<input id="shCloseQty" type="number" min="1"></label>
 <label id="shDebitRow"><span id="shCloseLabel">Max debit (pts)</span><input id="shDebit" type="number" step=".05" placeholder="Natural rounded up"></label>
 </div><small>A manual close turns off automatic exits for this position.</small>

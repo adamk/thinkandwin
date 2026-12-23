@@ -22,7 +22,9 @@ Use `https://127.0.0.1:8182` as the callback URL for each app you create. Includ
 
 ---
 
-**Beta 5.37 source (0.1.1-beta.5.37)** keeps the last standard Paper iron condor preview visible between quotes. It uses wider timing limits for that simulation. Live quote validation is unchanged.
+**Beta 5.38 source (0.1.1-beta.5.38)** keeps Premium conditions visible between updates. The panel shows its own age and flags readings as stale at two minutes.
+
+**Beta 5.37 source** keeps the last standard Paper iron condor preview visible between quotes. It uses wider timing limits for that simulation. Live quote validation is unchanged.
 
 **Beta 5.36 source** adds [Premium conditions](#premium-conditions) in Paper and Live.
 
@@ -92,7 +94,9 @@ The nearest eligible OTM short must be within two delta points of the target. Ti
 
 The app records the first eligible credit per series per five-minute Eastern window, even with the panel closed. Each rank and median requires at least 20 matching days from the preceding 60 full sessions, excluding today. Each condor uses its own historical sample. Shortened sessions show credits only. The app stores only the benchmark credits and their time windows in local IndexedDB, separate from trading journals. A new installation starts with empty history. Unobserved windows remain missing. Clearing site storage deletes history.
 
-This panel never requests data. It reuses existing full chains. Targeted two- or four-contract responses cannot refresh the benchmarks. When a contributing leg expires, the panel marks the snapshot expired and mutes the meters. The reference clears at the end of that five-minute window.
+The meter reuses full chains. With the app visible and Auto-refresh enabled on the displayed desk, a successful ticket snapshot starts the meter even when collapsed. If only targeted quotes arrive, the meter requests a full chain initially and then at most once per 60 seconds during the trading session. It yields to in-flight desk requests and pauses during provider cooldowns and rate-limit recovery. Targeted responses cannot update the benchmark or reset its age.
+
+The header shows time since the last usable full snapshot. At 120 seconds it marks the reading stale and mutes the meters. The last valid snapshot and its original time window remain visible until replaced or the session closes. The five-second and 1,500 ms checks still apply when measuring each new sample. No displayed benchmark can authorize a trade.
 
 ## Checking for updates
 

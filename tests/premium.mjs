@@ -103,3 +103,105 @@ test('observation is deferred, shared across concurrent callers and never reques
   assert.equal(tasks.length,0);
   assert.equal(calls,2);
 });
+
+test('a benchmark survives a five-minute boundary but clears at the session close',()=>{
+  for(const [date,time,end] of [['2026-12-23','20:54:59','21:00:00'],['2026-12-24','17:54:59','18:00:00']]){
+    const received=Date.parse(date+'T'+time+'Z');
+    const frame=bench.measure({...chain(),quotes:[],date,received},received);
+    assert.equal(frame.end,Date.parse(date+'T'+end+'Z'));
+  }
+});
+
+function polling(){
+  let at=now,allowed=true,refusal='',finish;
+  const calls=[];
+  const ctx={Date:class extends Date{static now(){return at;}},setTimeout:()=>{},
+    window:{__TAURI__:{core:{invoke:async(cmd,args)=>{
+      calls.push(args.strikes);
+      if(refusal)throw refusal;
+      return new Promise(resolve=>finish=()=>resolve({...chain(),received:at,targeted:!!args.strikes}));
+    }}}}};
+  const feed=runInNewContext(core+'\npremiumRefresh(()=>allowed())',{...ctx,allowed:()=>allowed});
+  ctx.window.premiumFeed=feed;
+  return {calls,feed,finish:()=>finish(),time:t=>at=now+t,
+    enable:x=>allowed=x,fail:x=>refusal=x};
+}
+test('meter waits for a feed, reuses recent chains and never overlaps its own request',async()=>{
+  const p=polling();
+  p.feed.tick();assert.equal(p.calls.length,0);
+  p.feed.seen(chain());
+  p.time(59999);p.feed.tick();assert.equal(p.calls.length,0);
+  p.time(60000);const read=p.feed.tick();
+  p.time(62000);p.feed.tick();assert.deepEqual(p.calls,[null]);
+  p.finish();await read;
+  p.time(121999);p.feed.tick();assert.equal(p.calls.length,1);
+  p.time(122000);p.enable(false);p.feed.tick();assert.equal(p.calls.length,1);
+  p.enable(true);p.feed.reset();p.feed.tick();assert.equal(p.calls.length,1);
+});
+test('targeted quotes start the meter but never renew its full-chain clock',async()=>{
+  const p=polling();
+  p.feed.seen({...chain(),targeted:true});
+  p.time(1000);const read=p.feed.tick();assert.equal(p.calls.length,1);p.finish();await read;
+  p.time(60000);p.feed.seen({...chain(),targeted:true});p.feed.tick();
+  assert.equal(p.calls.length,1);
+  p.time(61000);const next=p.feed.tick();assert.equal(p.calls.length,2);p.finish();await next;
+});
+test('premium polling respects shared 429 cooldown and recovery, and the trading session',async()=>{
+  const p=polling();
+  p.feed.seen(chain());p.fail('Rate limited. Schwab. Retry in 75 seconds.');
+  p.time(60000);await p.feed.tick();assert.equal(p.calls.length,1);
+  for(const t of [120000,134999,135000,434999]){p.time(t);p.feed.tick();assert.equal(p.calls.length,1);}
+  p.time(435000);await p.feed.tick();assert.equal(p.calls.length,2);
+  p.time(6*3600000);p.feed.tick();assert.equal(p.calls.length,2);
+});
+
+test('age label and retained values survive expiry, missing data and slot changes until close',async()=>{
+  let at=now,tick;
+  const nodes=new Map();
+  function node(){
+    return {dataset:{},children:[],setAttribute(){},toggleAttribute(k,on){this[k]=on;},
+      replaceChildren(){this.children=[];},append(...items){this.children.push(...items);}};
+  }
+  const el=id=>{
+    if(!nodes.has(id))nodes.set(id,node());
+    return nodes.get(id);
+  };
+  el('premiumDelta').value='10';
+  const window={};
+  runInNewContext(core+'\n'+read('premium-view'),{
+    window,el,document:{createElement:node,addEventListener(){}},clearTimeout(){},setTimeout:f=>tick=f,
+    Date:class extends Date{static now(){return at;}}
+  });
+  const brief=el('premiumBrief'),panel=el('premiumPanel'),cards=el('premiumCards');
+  await window.observePremium(chain());
+  const displayed=cards.children;
+  for(const age of [5000,42000,119999,120000,151000]){
+    at=now+age;tick();
+    assert.match(brief.textContent,new RegExp('Updated '+Math.floor(age/1000)+'s ago'));
+    assert.equal(panel['data-expired'],age>=120000);
+    await window.observePremium({...chain(),received:at,quotes:[]});
+    await window.observePremium({...chain(),received:at,targeted:true});
+    assert.equal(cards.children,displayed);
+  }
+  assert.match(brief.textContent,/Stale/);
+  await window.observePremium({...chain(),received:at,quotes:chain().quotes.map(q=>({...q,time:at-100}))});
+  assert.match(brief.textContent,/Updated 0s ago/);
+  assert.equal(panel['data-expired'],false);
+  at=Date.parse('2026-12-23T21:00:00Z');tick();
+  assert.match(brief.textContent,/Waiting/);
+  assert.equal(brief.textContent.includes('Updated'),false);
+});
+
+test('a pending meter chain cannot supply or delay a four-leg order request',async()=>{
+  const calls=[],resolve=[];
+  const window={__TAURI__:{core:{invoke:(cmd,args)=>new Promise(done=>{
+    calls.push(args.strikes);resolve.push(done);
+  })}}};
+  const request=runInNewContext(core+'\nrequestEntryChain',{
+    window,Date:class extends Date{static now(){return now;}}
+  });
+  const meter=request(null,true),strikes=[7220,7240,7360,7380],ticket=request(strikes);
+  assert.deepEqual(calls,[null,strikes]);
+  resolve[1]({targeted:true});assert.equal((await ticket).targeted,true);
+  resolve[0](chain());assert.equal((await meter).spot,7301.5);
+});

@@ -93,7 +93,9 @@ For updates from beta.9 onward, finish or cancel working Paper orders first. For
 
 ## Paper
 
-Paper and the expanded Live entry ticket refresh quotes automatically while visible. Each request starts five seconds after the previous one finishes. The age indicator uses the older leg. Delta selects the initial strike and the pair stays fixed until you change the selection. Midpoint and Natural update automatically. Custom keeps your price. Live review pauses refresh until you edit, cancel or the review expires. Switching off entry refresh leaves active position monitoring running.
+Paper and the expanded Live entry ticket refresh quotes automatically while visible. Normally each request starts five seconds after the previous one finishes. The age indicator uses the older leg. Delta selects the initial strike and the pair stays fixed until you change the selection. Midpoint and Natural update automatically. Custom keeps your price. Live review pauses refresh until you edit, cancel or the review expires. Switching off entry refresh leaves active position monitoring running.
+
+**Quote rate limits.** Entry tickets and the manual chain viewer share simultaneous chain requests. They discard the result after delivery. A rate limit pauses browsing for at least 60 seconds or a longer numeric Retry-After. An explicitly identified local cooldown uses its remaining seconds. For five minutes after the pause, automatic entry refresh slows to ten seconds. The read-only benchmark also waits for the pause to end before it can start. Active two-contract monitoring keeps its own schedule and freshness requirements. A rate limit can still interrupt quote checks. Paper requires fresh quotes to simulate fills.
 
 **Nearby OTM spreads** shows fresh out-of-the-money pairs at the selected width, with natural credit and closing debit. Selecting a pair previews its strikes without submitting an order. The ticket still checks risk limits. Paper uses DAY limits for new entries and debit limits for exits. Saved orders retain their existing terms.
 

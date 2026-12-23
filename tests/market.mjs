@@ -19,7 +19,7 @@ test('manual snapshot clears expired rows and failed refreshes', async () => {
       time:now-age, symbol:'SPXW  261216P06800000', bid:1, ask:1.1
     }))};
   };
-  runInNewContext(readFileSync('ui/market.js','utf8'),{
+  runInNewContext(readFileSync('ui/costs.js','utf8')+'\n'+readFileSync('ui/market.js','utf8'),{
     el:id=>elements[id], document:{createElement:node}, Date:{now:()=>now},
     setTimeout:fn=>{timer=fn;}, clearTimeout:()=>{}, window:{__TAURI__:{core:{invoke}}}
   });

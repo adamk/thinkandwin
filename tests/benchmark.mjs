@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-const src=readFileSync('ui/benchmark.js','utf8');
+const src=readFileSync('ui/costs.js','utf8')+'\n'+readFileSync('ui/benchmark.js','utf8');
 test('read-only connection benchmark renders explicit limits', async () => {
   const elements = {
     runMarketBenchmark:{disabled:false},
@@ -28,4 +28,18 @@ test('read-only connection benchmark renders explicit limits', async () => {
 });
 test('no order-command strings in read-only benchmark client',()=>{
   assert.doesNotMatch(src,/send_vertical|replace_live|manual_close|cancel_live|account_begin/);
+});
+
+test('diagnostic honors the shared entry pause and propagates a longer retry instruction',async()=>{
+  const nodes={runMarketBenchmark:{},marketBenchmarkOutput:{}};
+  let count=0;
+  const ctx={el:id=>nodes[id],Date:{now:()=>1000},window:{__TAURI__:{core:{invoke:async()=>{
+    count++;
+    return {kind:'read-only-schwab-spxw-chain-v1',errors:['Rate limited. Schwab. Retry in 120 seconds.']};
+  }}}}};
+  runInNewContext(src,ctx);
+  await nodes.runMarketBenchmark.onclick();
+  await nodes.runMarketBenchmark.onclick();
+  assert.equal(count,1);
+  assert.match(nodes.marketBenchmarkOutput.textContent,/Retry in 120s/);
 });

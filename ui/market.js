@@ -11,6 +11,7 @@
   let generation = 0;
   window.clearMarket = () => {
     generation++;
+    clearEntryFlight();
     window.stopPaperMonitor?.();
     clear();
     status.textContent = 'Disconnected';
@@ -53,13 +54,14 @@
     status.textContent = 'Requesting snapshot…';
     try {
       if (!window.__TAURI__) throw 'Open in the desktop app.';
-      const data = await window.__TAURI__.core.invoke('schwab_snapshot');
+      const data = await requestEntryChain();
       if (generation === request) paint(data);
     } catch (error) {
       if (generation !== request) return;
       clear();
       window.stopPaperMonitor?.();
-      status.textContent = typeof error === 'string' ? error : 'Snapshot unavailable.';
+      status.textContent = entryWait() ? 'Quote refresh paused. Retry in '+Math.ceil(entryWait()/1000)+'s.' :
+        typeof error === 'string' ? error : 'Snapshot unavailable.';
     } finally {
       button.disabled = false;
     }

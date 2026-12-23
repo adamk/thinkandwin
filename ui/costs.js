@@ -68,9 +68,20 @@ function scheduleDue(s,now){
   return s.day===day&&[10,15,20,30].includes(s.minutes)&&!!end&&minute>=end-s.minutes&&minute<end;
 }
 
-// Show only fixed, non-sensitive errors sent by the market-data commands.
+// Accept only the native allowlist. Never display arbitrary adapter text.
+function quoteLimit(error){
+  const value=typeof error==='string'?error:error?.message;
+  if(typeof value!=='string')return null;
+  const match=/^Rate limited\. (Schwab|Quote provider|Local cooldown)\. Retry in ([1-9]\d{0,9}) seconds\.$/.exec(value);
+  if(!match||Number(match[2])>4294967295)return null;
+  const local=match[1]==='Local cooldown',seconds=Number(match[2]);
+  return {local,seconds,known:match[1]!=='Quote provider',label:local?'Local quote cooldown.':match[1]+' rate limited.'};
+}
+
 function quoteFailure(error){
   const message=typeof error==='string'?error:error?.message;
+  const limit=quoteLimit(error);
+  if(limit)return limit.label+' Retry in '+limit.seconds+'s.';
   const safe=[
     'Waiting for provider authorization renewal.',
     'Quote provider rejected authorization.',
@@ -190,20 +201,51 @@ function riskView(field,r){
   if(r?.error)throw Error(r.error);
 }
 
-// Entry polling is separate from position monitoring. Only schedule after completion.
-// Shared by the two entry tickets only. Active exit checks keep their own schedule.
-let entryRetryAt=0;
-function entryRefresh(field,available,fetch){
-  const remaining=()=>Math.max(0,entryRetryAt-Date.now());
-  function pause(error){
-    const reason=quoteFailure(error);
-    const seconds=reason==='Rate limited. Wait before refreshing.'?60:
-      reason==='Quote provider temporarily unavailable. Retry in 30 seconds.'?30:0;
-    if(!seconds)return '';
+// Only discretionary browsing shares an in-flight request. No completed
+// snapshot is cached. Active pairs, review and order paths stay independent.
+let entryRetryAt=0,entrySlowUntil=0,entryFlight=null;
+function entryWait(){return Math.max(0,entryRetryAt-Date.now());}
+function entryPause(error,record=true){
+  const limit=quoteLimit(error);
+  const reason=quoteFailure(error);
+  const rate=!!limit||reason==='Rate limited. Wait before refreshing.';
+  const seconds=rate?(limit?.local?limit.seconds:Math.max(60,limit?.seconds||0)):
+    reason==='Quote provider temporarily unavailable. Retry in 30 seconds.'?30:0;
+  if(!seconds)return '';
+  if(record||!entryWait()){
     entryRetryAt=Math.max(entryRetryAt,Date.now()+seconds*1000);
+    if(rate)entrySlowUntil=Math.max(entrySlowUntil,entryRetryAt+300000);
+  }
+  return rate?(limit?.label||'Quote feed rate limited.'):'Quote provider temporarily unavailable.';
+}
+// Only a known upstream limit or an explicit remaining cooldown can
+// slow browsing from a pair rejection. Never delay the monitor itself.
+function notePairLimit(error){
+  if(quoteLimit(error)?.known)entryPause(error);
+}
+function clearEntryFlight(){entryFlight=null;}
+function requestEntryChain(){
+  if(entryWait())return Promise.reject('Local quote cooldown. Retry in '+Math.ceil(entryWait()/1000)+'s.');
+  if(entryFlight)return entryFlight;
+  const flight=window.__TAURI__.core.invoke('schwab_snapshot').then(data=>{
+    if(entryFlight!==flight)throw 'Snapshot discarded after disconnect.';
+    return data;
+  },error=>{
+    // Record a rejection even when the requesting ticket was closed meanwhile.
+    entryPause(error);
+    throw error;
+  }).finally(()=>{if(entryFlight===flight)entryFlight=null;});
+  entryFlight=flight;
+  return flight;
+}
+function entryRefresh(field,available,fetch){
+  const remaining=entryWait;
+  function pause(error){
+    const label=entryPause(error,false);
+    if(!label)return '';
     stamp=0;
     schedule();
-    return seconds===60?'Quote feed rate limited.':'Quote provider temporarily unavailable.';
+    return label;
   }
   const toggle=field('Auto'),badge=field('Age');
   let timer,clock,busy=false,frozen=false,stamp=0;
@@ -226,7 +268,11 @@ function entryRefresh(field,available,fetch){
   function schedule(){
     clearTimeout(timer);
     age();
-    if(!busy&&!frozen&&toggle.checked&&available())timer=setTimeout(()=>run(true),remaining()||5000);
+    const interval=Date.now()<entrySlowUntil?10000:5000;
+    const cadence=field('Cadence');
+    if(cadence)cadence.textContent=(interval/1000)+'s';
+    if(!busy&&!frozen&&toggle.checked&&available())
+      timer=setTimeout(()=>run(true),Math.min(2147483647,remaining()||interval));
   }
   async function run(auto=false){
     if(busy||frozen||!available()||(auto&&!toggle.checked))return;

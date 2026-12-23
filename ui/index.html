@@ -42,7 +42,7 @@
 </details>
 <main id="shadow" hidden>
 <div class="feedBar"><h2>Paper · Real quotes, simulated DAY limits</h2><button id="shFetch">Fetch quotes</button></div>
-<div class="entryRefresh"><label><input type="checkbox" id="shAuto" checked> Auto-refresh · 5s</label><small id="shAge"></small></div>
+<div class="entryRefresh"><label><input type="checkbox" id="shAuto" checked> Auto-refresh · <span id="shCadence">5s</span></label><small id="shAge"></small></div>
 <div class="markGrid" id="paperBalances">
 <div>Paper equity<strong id="shEquity">—</strong></div>
 <div>Est. buying power<strong id="shPower">—</strong></div>
@@ -252,7 +252,7 @@
 <small>Applies to this computer. Pausing blocks new entries and entry replacements. Existing orders and exit monitors remain active.</small></details>
 <div id="liveReceipt" role="alert"></div><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
 <details id="liveTicket" hidden><summary>New SPXW credit spread · DAY</summary>
-<div class="entryRefresh"><label><input type="checkbox" id="ltAuto" checked> Auto-refresh · 5s</label><small id="ltAge"></small></div>
+<div class="entryRefresh"><label><input type="checkbox" id="ltAuto" checked> Auto-refresh · <span id="ltCadence">5s</span></label><small id="ltAge"></small></div>
 <small>Real account · Optional exits run locally after a confirmed fill. Keep this app open and your computer awake.</small>
 <div class="ticketGrid">
 <label>Strategy<select id="ltSide"><option value="P">Bull put</option><option value="C">Bear call</option></select></label>

@@ -12,44 +12,55 @@
     const fill=data?.management?.fill;
     if(!fill||(monitor.waiting&&!fill.working))return;
     const {short,long,width,quantity=1}=fill;
+    const four=!!fill.kind,reverse=fill.kind==='RIC',sign=reverse?-1:1;
+    const unit=reverse?'credit':'debit';
+    const packageData=four?{...fill,date:'20'+fill.day.slice(0,2)+'-'+fill.day.slice(2,4)+'-'+fill.day.slice(4),
+      strikes:fill.legs.map(id=>Number(id.slice(13))/1000),width:width*100}:null;
+    if(four&&!condor.valid(packageData))return;
     const opened=fill.opened??quantity;
     const original=fill.gross??fill.credit*opened;
     const gross=original*quantity/opened;
     // Schwab execution totals use premium cents. Actual commissions are absent here.
-    const ledger=mark=>spreadLedger({gross:original*100,filled:opened,closed:opened-quantity,
-      paid:(fill.closedDebit??0)*100},mark);
+    const ledger=mark=>spreadLedger({gross:sign*original*100,filled:opened,closed:opened-quantity,
+      paid:sign*(fill.closedDebit??0)*100},mark==null?null:sign*mark);
     panel.hidden=false;
-    const header=node('h2','SPXW · '+(short[12]==='P'?'Bull put':'Bear call')+' '+Number(short.slice(13))/1000+' / '+Number(long.slice(13))/1000+' · '+quantity+' × '+(gross/quantity/100).toFixed(original%opened?4:2)+' avg credit');
+    const header=node('h2',four?'SPXW · '+(reverse?'Reverse iron condor':'Iron condor')+' · '+
+      packageData.strikes.join(' / ')+' · '+quantity+' × '+(original/opened/100).toFixed(4)+' avg '+(reverse?'debit':'credit'):
+      'SPXW · '+(short[12]==='P'?'Bull put':'Bear call')+' '+Number(short.slice(13))/1000+' / '+Number(long.slice(13))/1000+' · '+quantity+' × '+(gross/quantity/100).toFixed(original%opened?4:2)+' avg credit');
     const stats=node('div');stats.className='markGrid';
-    const [pnl,capture,debit]=['Open gross P&L','Premium captured','Closing debit (pts)'].map(title=>{
+    const [pnl,capture,debit]=['Open gross P&L',reverse?'Return on debit':'Premium captured','Closing '+unit+' (pts)'].map(title=>{
       const box=node('div',title),value=node('strong','—');box.append(value);stats.append(box);return value;
     });
     const stamp=node('small','Checking quotes…');
     panel.append(header,stats,stamp);
     if(monitor?.rules?.id===fill.id&&monitor?.rules?.take===100)
       panel.append(node('strong',scheduleText(monitor.rules.schedule)));
-    if(window.positionPayoff){
+    if(four){
+      panel.append(node('small',fill.legs.map((id,i)=>(condor.buys(fill,i)?'Long ':'Short ')+id).join(' · ')));
+      panel.append(node('strong','Manual exits only · No automatic stop or scheduled exit.'));
+    }else if(window.positionPayoff){
       const payoff=node('section');payoff.className='spreadVisual';
       window.positionPayoff(payoff,{short,long,qty:quantity,credit:original*100/opened});
       panel.append(payoff);
     }
     if(fill.opened){
       const closed=opened-quantity, realized=ledger().realized;
-      panel.append(node('small',closed+' of '+opened+' closed · '+quantity+' open · Avg debit '+
+      panel.append(node('small',closed+' of '+opened+' closed · '+quantity+ ' open · Avg '+unit+' '+
         (fill.closedDebit/closed/100).toFixed(4)+' · Est. realized gross P&L '+dollars(realized)));
       if(fill.working)panel.append(node('small','Closing order #'+fill.closeId+' · '+(fill.closeRequested-fill.closeFilled)+' still pending. Wait for a final status before closing again.'));
-      else if(!monitor.key&&!monitor.busy&&!monitor.attempted&&!data.management.tracked&&data.complete!==false)panel.append(node('small','Local exits off. Review remaining spreads or arm new exits.'));
+      else if(!four&&!monitor.key&&!monitor.busy&&!monitor.attempted&&!data.management.tracked&&data.complete!==false)panel.append(node('small','Local exits off. Review remaining spreads or arm new exits.'));
     }else if(fill.requested)panel.append(node('small',quantity+' of '+fill.requested+' filled · '+(fill.working?'Cancel remainder to resolve entry. Exits paused.':'Remainder ended.')));
     const locked=fill.working||monitor.busy||monitor.attempted||data.complete===false||data.management.unresolved||data.management.tracked;
     if(locked&&!fill.working)panel.append(node('small','Close pending reconciliation. Check remaining exposure at Schwab.'));
-    const form=node('details'),label=node('label','Maximum closing debit (pts)'),price=node('input');
+    const form=node('details'),label=node('label',reverse?'Minimum closing credit (pts)':'Maximum closing debit (pts)'),price=node('input');
     price.type='number';price.min='0.05';price.step='0.05';label.append(price);
     const use=node('button','Use natural'),summary=node('pre'),prompt=node('label'),code=node('input'),send=node('button','Send real close');
     code.autocomplete='off';code.spellcheck=false;
     const count=node('input'),countLabel=node('label','Spreads to close');
     count.type='number';count.min='1';count.max=String(quantity);count.step='1';count.value=String(quantity);
     countLabel.append(count);
-    form.append(node('summary','Close spread'),node('small','Schwab •••• '+data.suffix+' · '+quantity+' open · DAY debit limit. Submitting stops all local exits, including for spreads left open.'));
+    form.append(node('summary',four?'Close condor':'Close spread'),node('small','Schwab •••• '+data.suffix+' · '+quantity+' open · DAY '+unit+' limit.'+
+      (four?' All four legs together. Verify execution at Schwab.':' Submitting stops all local exits, including for spreads left open.')));
     if(quantity>1)form.append(countLabel);
     form.append(label,use,summary,prompt,code,send);
     if(!locked)panel.append(form);
@@ -59,12 +70,13 @@
       const qty=Number(count.value);
       const validSize=Number.isInteger(qty)&&qty>=1&&qty<=quantity;
       const valid=validSize&&Number.isSafeInteger(limit)&&limit>=5&&limit<width&&limit%5===0&&Math.abs(n*100-limit)<1e-6;
-      const phrase='CLOSE '+data.suffix+(quantity>1||fill.opened?' '+qty:'')+' '+pts(limit);
+      const phrase=four?'CLOSE '+fill.kind+' '+data.suffix+' '+qty+' '+pts(limit):'CLOSE '+data.suffix+(quantity>1||fill.opened?' '+qty:'')+' '+pts(limit);
       summary.textContent=!validSize?'Choose 1–'+quantity+' whole spreads.':valid?
-        'Buy to close '+qty+' '+short+'\nSell to close '+qty+' '+long+
-        '\nAt limit · Cost '+dollars(limit*qty*100)+' · Est. gross P&L '+dollars(Math.round((original/opened-limit)*qty*100))+
+        (four?fill.legs.map((id,i)=>(condor.buys(fill,i)?'Sell':'Buy')+' to close '+qty+' '+id).join('\n'):
+        'Buy to close '+qty+' '+short+'\nSell to close '+qty+' '+long)+
+        '\nAt limit · '+(reverse?'Proceeds ':'Cost ')+dollars(limit*qty*100)+' · Est. gross P&L '+dollars(Math.round(sign*(original/opened-limit)*qty*100))+
         '\nIf filled · '+(quantity-qty)+' still open · Local exits off':
-        'Enter a maximum debit in 0.05 increments below the width.';
+        'Enter a '+(reverse?'minimum credit':'maximum debit')+' in 0.05 increments below the width.';
       prompt.textContent=valid?'Type '+phrase+' to confirm':'';
       use.disabled=locked||sending||!natural||until<=Date.now();
       code.disabled=!valid||sending;
@@ -79,27 +91,33 @@
     }
     async function mark(){
       try{
-        const chain=await call('monitor_pair',{short,long});
+        const start=Date.now();
+        const chain=four?await requestEntryChain():await call('monitor_pair',{short,long});
         if(request!==generation)return;
-        const pair=paperPair(chain,short,long,Date.now());
+        let pair;
+        if(four){
+          if(Date.now()-start>4000)throw Error();
+          const p=condor.quote(packageData,chain,Date.now());
+          pair={debit:p.exit,width:packageData.width,shortTime:p.shortTime,longTime:p.longTime};
+        }else pair=paperPair(chain,short,long,Date.now());
         if(pair.debit<=0||pair.debit>=pair.width||pair.width!==width*100)throw Error();
         natural=pair.debit/100;
         const oldest=Math.min(pair.shortTime,pair.longTime);
         until=oldest+5000;
         if(until<=Date.now()||Math.abs(pair.shortTime-pair.longTime)>1500)throw Error();
         pnl.textContent=dollars(ledger(pair.debit).unrealized);
-        capture.textContent=((gross-natural*quantity)*100/gross).toFixed(1)+'%';
+        capture.textContent=(sign*(gross-natural*quantity)*100/gross).toFixed(1)+'%';
         debit.textContent=pts(natural);
-        stamp.textContent='Short ask − long bid · Before fees · '+new Date(oldest).toLocaleTimeString()+' · Quote age at check '+((Date.now()-oldest)/1000).toFixed(1)+'s · '+(chain.requestMs??'—')+' ms';
+        stamp.textContent=(four?'Four-leg natural '+unit:'Short ask − long bid')+' · Before fees · '+new Date(oldest).toLocaleTimeString()+' · Quote age at check '+((Date.now()-oldest)/1000).toFixed(1)+'s · '+(chain.requestMs??'—')+' ms';
         clearTimeout(expiry);
         expiry=setTimeout(stale,Math.max(0,until-Date.now()));
         validate();
-      }catch(error){notePairLimit(error);if(request===generation)stale();}
-      if(request===generation)poll=setTimeout(mark,4000);
+      }catch(error){if(!four)notePairLimit(error);if(request===generation)stale();}
+      if(request===generation)poll=setTimeout(mark,four?Math.max(5000,Math.min(60000,entryWait()),Date.now()<entrySlowUntil?10000:0):4000);
     }
     count.oninput=price.oninput=()=>{code.value='';validate();};
     code.oninput=validate;
-    use.onclick=()=>{if(!use.disabled){price.value=pts(Math.ceil(natural/5)*5);price.oninput();}};
+    use.onclick=()=>{if(!use.disabled){price.value=pts((reverse?Math.floor:Math.ceil)(natural/5)*5);price.oninput();}};
     send.onclick=async()=>{
       const limit=validate();
       if(el('portfolio').hidden||request!==generation||send.disabled)return;

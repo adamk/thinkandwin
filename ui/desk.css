@@ -212,14 +212,16 @@ section.tradeRisk,section#shPosition{display:block}
 #shExits{padding:12px;border:1px solid #365267;border-radius:10px;background:#101e2a;margin:12px 0}
 #shExits summary{cursor:pointer;color:#64e3bf;font-weight:600}
 #shExits small{display:block;margin-top:8px}
-#shadow .icFields{display:contents}
+#shadow .icFields,#portfolio .icFields{display:contents}
 #shPlan small{grid-column:1/-1;line-height:1.5}
-#shCondorChart{background:#101e2a;border:1px solid #304456;border-radius:12px;padding:16px;margin:12px 0}
-#shCondorChart svg{display:block;width:100%;max-width:680px;margin:auto}
-#shCondorChart small{display:block;text-align:center;color:#b4c8d7}
-#shCondorChart .icLegs{display:flex;flex-wrap:wrap;justify-content:space-around;gap:8px;font-variant-numeric:tabular-nums}
-#shStrategy{grid-column:span 2}
+:is(#shCondorChart,#ltCondorChart){background:#101e2a;border:1px solid #304456;border-radius:12px;padding:16px;margin:12px 0}
+:is(#shCondorChart,#ltCondorChart) svg{display:block;width:100%;max-width:680px;margin:auto}
+:is(#shCondorChart,#ltCondorChart) small{display:block;text-align:center;color:#b4c8d7}
+:is(#shCondorChart,#ltCondorChart) .icLegs{display:flex;flex-wrap:wrap;justify-content:space-around;gap:8px;font-variant-numeric:tabular-nums}
+#shStrategy,#ltStrategy{grid-column:span 2}
 #shCondorEdit{margin:12px 0}
 #shCondorEdit summary{cursor:pointer}
 #shPlanNote{margin-left:10px}
-@media(max-width:450px){#shStrategy{grid-column:1/-1}}
+@media(max-width:450px){#shStrategy,#ltStrategy{grid-column:1/-1}}
+
+#ltManual{display:block;color:#ffd18c;line-height:1.5;margin:12px 0}

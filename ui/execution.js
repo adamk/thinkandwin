@@ -15,7 +15,7 @@ function executionOrder(events) {
   const fill = states.find(e => e.data.status === 'FILLED' && e.data.complete);
   const price = latest?.data.price, market = sent.data.market;
   const at = sent.data.submitted;
-  const opening = sent.data.kind.startsWith('Opening');
+  const credit = sent.data.kind.startsWith('Opening') !== sent.data.kind.endsWith(' RIC');
   return {kind:sent.data.kind, at:at.wall, dispatch:executionDelay(at,sent.at),
     ack:executionDelay(sent.at,http?.at), update:executionDelay(http?.at,states[0]?.at),
     fill:executionDelay(at,fill?.at), final:executionDelay(at,final?.at),
@@ -23,7 +23,7 @@ function executionOrder(events) {
     status:latest?.data.status ?? (transport ? 'Unconfirmed · '+transport.data.reason :
       http ? 'HTTP '+http.data.code+' · awaiting order state' : 'Awaiting HTTP response'),
     observed:latest?.at.wall, quantity:latest?.data.filled, limit:sent.data.limit, price, market,
-    slip:Number.isFinite(price) && market ? (opening ? market.bid-price : price-market.ask) : null};
+    slip:Number.isFinite(price) && market ? (credit ? market.bid-price : price-market.ask) : null};
 }
 function latency(values) {
   const a=values.filter(Number.isFinite).sort((x,y)=>x-y);

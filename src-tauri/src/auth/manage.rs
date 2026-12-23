@@ -1088,3 +1088,21 @@ fn scheduled_live_limit_is_single_capped_and_restorable() {
     assert!(closing_at(&legacy,120,date,779).is_none());
     assert_eq!(closing_at(&legacy,50,date,779).unwrap()["price"],"0.50");
 }
+
+#[test]
+fn condor_close_requires_strategy_size_and_exact_price(){
+    for kind in ["IC","RIC"]{
+        let f=json!({"kind":kind,"quantity":2,"legs":["put1","put2","call1","call2"]});
+        let phrase=format!("CLOSE {kind} 1234 1 0.65");
+        assert!(valid_close_request(&f,1,"1234",65,&phrase));
+        assert!(!valid_close_request(&f,1,"1234",65,"CLOSE 1234 1 0.65"));
+        assert!(!valid_close_request(&f,1,"1234",70,&phrase));
+        assert!(!valid_close_request(&f,2,"1234",65,&phrase));
+        assert!(!valid_close_request(&f,1,"4321",65,&phrase));
+        let payload=sized_close(&f,65,1);
+        assert_eq!(payload["orderLegCollection"].as_array().unwrap().len(),4);
+        assert_eq!(payload["orderType"],if kind=="RIC"{"NET_CREDIT"}else{"NET_DEBIT"});
+        assert_eq!(payload["orderLegCollection"][0]["instruction"],
+                   if kind=="RIC"{"BUY_TO_CLOSE"}else{"SELL_TO_CLOSE"});
+    }
+}

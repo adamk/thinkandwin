@@ -5,23 +5,29 @@ const condorView=(()=>{
   const entry=o=>o.kind==='IC'?'credit':'debit';
   const exit=o=>o.kind==='IC'?'debit':'credit';
   const legs=o=>o.strikes.map((k,i)=>(condor.buys(o,i)?'Long ':'Short ')+k+(i<2?'P':'C'));
-  function fields(f,o){
+  function fields(f,o,live=false){
     const kind=o?.kind??f('Side').value,ic=['IC','RIC'].includes(kind),reverse=kind==='RIC';
     f('Vertical').hidden=f('VerticalRules').hidden=ic;
-    f('Condor').hidden=f('Plan').hidden=!ic;
+    f('Condor').hidden=!ic;
+    if(live)f('Manual').hidden=!ic;
+    else f('Plan').hidden=!ic;
     f('Premium').textContent=reverse?'Max debit (pts)':'Limit credit (pts)';
-    f('CloseLabel').textContent=reverse?'Min credit (pts)':'Max debit (pts)';
-    f('Debit').placeholder=reverse?'Natural rounded down':'Natural rounded up';
+    if(!live){
+      f('CloseLabel').textContent=reverse?'Min credit (pts)':'Max debit (pts)';
+      f('Debit').placeholder=reverse?'Natural rounded down':'Natural rounded up';
+    }
     if(!ic)return;
-    f('WingRow').hidden=reverse;
-    f('GoalLabel').textContent=reverse?'Target credit':'Target debit';
-    f('BarrierLabel').textContent=reverse?'Stop credit':'Stop debit';
+    if(!live){
+      f('WingRow').hidden=reverse;
+      f('GoalLabel').textContent=reverse?'Target credit':'Target debit';
+      f('BarrierLabel').textContent=reverse?'Stop credit':'Stop debit';
+    }
     const mode=f('Rule').value;
     for(const k of ['Put','Call']){
       f(k+'Label').textContent=k+(mode==='em'?' EM multiple':mode==='delta'?' delta (1–50)':reverse?' long strike':' short strike');
       f(k).placeholder=mode==='manual'?'Strike':mode==='delta'?'e.g. 10':'e.g. 3';
     }
-    for(const opt of f('Timer').options)opt.textContent=exitTime(exchangeClock().day,Number(opt.value));
+    if(!live)for(const opt of f('Timer').options)opt.textContent=exitTime(exchangeClock().day,Number(opt.value));
   }
   function optional(f,k){
       const input=f(k);
@@ -51,11 +57,11 @@ const condorView=(()=>{
     }
     edit.hidden=!show;
   }
-  function read(f,chain,now,settings){
+  function read(f,chain,now,settings,live=false){
     const kind=f('Side').value,number=k=>Number(f(k).value);
     const o={...condor.select(kind,chain,{mode:f('Rule').value,put:number('Put'),call:number('Call'),
       pw:number('PW'),cw:number('CW')},now),...settings,phase:'Working',filled:0,closed:0,gross:0,
-      paid:0,slip:0,entryFees:0,exitFees:0,log:[],plan:readPlan(f,kind)};
+      paid:0,slip:0,entryFees:0,exitFees:0,log:[],plan:live?null:readPlan(f,kind)};
     const p=condor.quote(o,chain,now),mode=f('Pricing').value;
     o.times=p.times;
     o.limit=condor.limit(o,mode==='Custom'?optional(f,'Price'):mode==='Natural'?condor.natural(o,p.entry,true):Math.round(p.mid/500)*500);
@@ -71,7 +77,7 @@ const condorView=(()=>{
     return o.qty+' × SPXW '+name(o)+' · '+legs(o).join(' / ')+
       '\nLimit '+entry(o)+' '+pts(o.limit)+' · Total '+entry(o)+' '+dollars(o.limit*o.qty)+' · Natural '+pts(p.entry)+' · Mid '+pts(p.mid)+
       ' · Closing '+exit(o)+' '+pts(p.exit)+(o.em?' · '+o.atm+' ATM straddle '+o.em.toFixed(2):'')+
-      '\n'+rules(o);
+      (o.plan?'\n'+rules(o):'');
   }
   function history(o){
     const t=paperTotals(o);

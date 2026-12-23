@@ -124,7 +124,7 @@ New vertical tickets use 10 points. Live and Paper use an editable illustrative 
 
 ### SPXW iron condors in Paper
 
-Choose **Iron condor** for a net credit or **Reverse iron condor** for a net debit. Both use four equal quantities with the same PM expiration today. The conventional trade sells the inner put and call and buys the outer wings. Reverse flips all four legs. Live accepts verticals only.
+Choose **Iron condor** for a net credit or **Reverse iron condor** for a net debit. Both use four equal quantities with the same PM expiration today. The conventional trade sells the inner put and call and buys the outer wings. Reverse flips all four legs. See [Live condors](#live-condors) for the differences when trading real orders.
 
 1. Pick the inner put and call manually, by absolute delta in percentage points, or by multiples of the nearest ATM straddle midpoint. For example, enter 3 on each side for a three-straddle distance. This is a pricing proxy. It carries no probability guarantee. Delta selection allows a tolerance of half the requested delta up to three percentage points. Distance selection rounds outward to available strikes.
 2. Set independent put and call widths. Check the four strikes and expiration payoff. Gross maximum loss per package is the wider width less credit for a conventional condor, or the debit for a reverse. Multiply points by $100. The risk check also reserves round-trip charges for four contracts each way. A condor shares the Paper balance, single active ticket, daily budget, entry count and journal with verticals.
@@ -205,13 +205,26 @@ OAuth tokens are stored per client ID. Linux uses the desktop Secret Service key
 
 Set a daily loss budget in dollars and a maximum count of filled opening orders in Live → Risk Settings. Limits are stored locally for this operating system user. Both are initially unset. Entry reviews may be previewed but cannot be confirmed without saved limits.
 
-The app uses completed SPXW vertical fills expiring on the current Eastern date in the linked account. One opening order counts once regardless of quantity. When flat, the remaining budget is the configured loss budget less any net realized loss before fees. Realized gains never increase it. New entries and opening replacements must fit the entire maximum loss of all spreads in that budget and the ticket cap. Missing or inconsistent fills can block entries. Other products, fees and overnight exposure are outside this calculation. This entry check cannot guarantee a maximum account loss.
+The app uses completed SPXW vertical and iron condor fills expiring on the current Eastern date in the linked account. One opening order counts once regardless of quantity. When flat, the remaining budget is the configured loss budget less any net realized loss before fees. Realized gains never increase it. New entries and opening replacements must fit the entire maximum loss of all spreads in that budget and the ticket cap. Missing or inconsistent fills can block entries. Other products, fees and overnight exposure are outside this calculation. This entry check cannot guarantee a maximum account loss.
 
 Pause new entries blocks subsequent entries and opening replacements. It does not stop a request already in flight, cancel working orders, liquidate positions or disarm previously authorized exits. The cancellation and close shortcuts open the existing confirmation controls. To resume, type RESUME in Risk Settings and save.
 
+### Live condors
+
+**Live sends real orders. Condor exits are manual only.** The Paper stop, target, timer and simulated expiration lookup do not manage a brokerage position. Check Schwab directly if quotes, orders or positions are unconfirmed.
+
+Under **Live → New SPXW spread**, select **Iron condor** (credit) or **Reverse iron condor** (debit). Choose the inner strikes manually, by absolute delta or by ATM straddle multiple, and set both wing widths. Check the actual four symbols. Missing distant wings or a zero bid can make a package unavailable. Only same-day PM SPXW contracts on a known session are supported.
+
+- Review displays one DAY limit for 1–30 equal-ratio packages. The per-trade cap, remaining daily budget, equity and explicit options buying power must cover maximum loss plus estimated round-trip fees. One package incurs eight contract sides for a round trip. Existing entry pauses, disclosures and flat-account requirements apply.
+- Review and Send independently check the account and all four legs. The app rejects stale or unsynchronized quotes. Enter the displayed strategy-specific confirmation and select **Send real order** only after verifying the symbols, directions, size and net price. Acknowledgment alone does not establish a fill.
+- After a confirmed fill, **Close condor** uses a single inverse DAY limit for all four legs. Choose the package count and maximum debit (conventional) or minimum credit (reverse). The confirmation binds the strategy, account suffix, quantity and price. Gross P&L excludes fees.
+- Cancel a working remainder and verify its final status before further action. Condor limit replacement is unavailable. The app requires consistent execution and position quantities on all four legs. If the broker returns an unfamiliar strategy classification, unbalanced fills or conflicting records, verify and manage exposure directly at Schwab. An ambiguous submission is never automatically retried.
+
+Live condor support is experimental. Offline fixtures test the single-order format and reconciliation. Broker acceptance and reporting can vary, including for asymmetric wings. No fallback sends separate legs.
+
 ### Live ticket
 
-Live → New SPXW credit spread uses 1–30 spreads of the same vertical, one DAY net-credit limit, and a per-trade limit including estimated fees. Set the short strike manually or use absolute delta in percentage points. Review refreshes the account and quotes. Review alone sends no order. A funded, flat account with no detected working orders can proceed by typing the displayed confirmation and clicking Send real order. Reviews expire 15 seconds after the older quote. One live operation may be outstanding. New attempts require a reconciled account. The app never automatically resends an order. The weekday time check does not model holidays or early closes. Account snapshots and recent orders cannot guarantee eligibility or exclude older orders.
+Live → New SPXW spread with Bull put or Bear call uses 1–30 spreads of the same vertical, one DAY net-credit limit, and a per-trade limit including estimated fees. Set the short strike manually or use absolute delta in percentage points. Review refreshes the account and quotes. Review alone sends no order. A funded, flat account with no detected working orders can proceed by typing the displayed confirmation and clicking Send real order. Reviews expire 15 seconds after the older quote. One live operation may be outstanding. New attempts require a reconciled account. The app never automatically resends an order. The weekday time check does not model holidays or early closes. Account snapshots and recent orders cannot guarantee eligibility or exclude older orders.
 
 Minimum credit is the minimum acceptable opening premium per spread in points, before fees. The natural price uses the short bid minus the long ask. Live and Shadow default to Midpoint. Midpoint and Natural round up to 0.05-point increments. Custom requires a limit in those increments. Check total credit before fees. Shadow simulates fills at natural prices, so a midpoint order may remain open.
 
@@ -309,7 +322,7 @@ The parser expects explicit undelayed status, PM settlement, standard whole-poin
 
 Paper updates after each close, including partial closes. On Live, select **Refresh account** to update the figures from Schwab. The bar appears when the same-day SPXW fill history is complete and shows no open exposure. An unavailable budget does not imply zero losses.
 
-Risk Settings keeps Paper and Live independent. The ticket sizes a new vertical against the per-trade cap, remaining daily loss budget, available funds and 30-spread ceiling. Live also checks account equity. Daily history remains gross. New tickets reserve estimated round-trip costs, including both legs. Estimates assume a fill at the displayed credit and no fee waiver. Paper market entries reserve full width. Actual costs can differ with partial fills.
+Risk Settings keeps Paper and Live independent. The ticket sizes a new spread against the per-trade cap, remaining daily loss budget, available funds and 30-spread ceiling. Live also checks account equity. Daily history remains gross. New tickets reserve estimated round-trip costs, including both legs. Estimates assume a fill at the displayed credit and no fee waiver. Paper market entries reserve full width. Actual costs can differ with partial fills.
 
 Local stops require the app awake and connected. Snapshot checks wait two seconds after each request, with stale or unsynchronized legs blocking execution. Account checks and a fresh trigger confirmation add latency. The interval is not a guaranteed response time. Gaps can leave either limit unfilled. Buffered Limit allows a worse debit without moving the trigger. No broker-hosted protection or streaming entitlement is assumed.
 

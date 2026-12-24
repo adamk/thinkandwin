@@ -4,7 +4,9 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
 const read=k=>readFileSync('ui/'+k+'.js','utf8');
-const ctx={};
+// Keep working scale-ins inside the fixture's session regardless of the machine date.
+const now=Date.parse('2026-12-23T15:00:00Z');
+const ctx={Date:class extends Date{static now(){return now;}}};
 runInNewContext([read('book'),read('costs'),read('simulated'),read('condor'),read('shadow').split('(() => {')[0]].join('\n'),ctx);
 const date='2026-12-23';
 const position=(f={})=>({date,qty:2,phase:'Open',short:'A',long:'B',filled:2,closed:0,
@@ -66,6 +68,8 @@ for(const kind of ['IC','RIC'])test(kind+' binds all four legs, risk direction a
   const next=ctx.paperIncrease(add,p);
   assert.equal(next.log.length,1);assert.equal(next.entryFees,520);
   assert.equal(ctx.paperExposure({},date,[next]).reserve,sign>0?240000:60000);
+  // Once the prior session ends only the two filled contracts reserve risk.
+  assert.equal(ctx.paperExposure({},date,[{...next,date:'2026-12-22'}]).reserve,sign>0?160000:40000);
 });
 
 test('Live switches the selected position without moving exit keys or changing other authorizations',async()=>{
@@ -104,7 +108,6 @@ test('edited condor exits use weighted premium instead of the last add limit',()
   }
 });
 
-const now=Date.parse('2026-12-23T15:00:00Z');
 const quote=(time,credit,debit,entrySize=1)=>({credit,debit,shortId:'A',longId:'B',
   width:100000,shortTime:time,longTime:time,entrySize,closeSize:5,shortAsk:debit});
 const armed=(overrides={},order={})=>{

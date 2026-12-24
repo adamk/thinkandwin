@@ -21,14 +21,29 @@ function validExecution({model='Natural',slip=0}) {
   return ['Natural','Midpoint','Custom'].includes(model) &&
     Number.isSafeInteger(slip) && slip>=0 && slip%100===0 && (model==='Custom'||slip===0);
 }
-function paperPair(snapshot, shortId, longId, now, execution={}) {
+// The wider gap applies only to the unsubmitted Paper vertical ticket.
+// Legacy journals, Live previews and active Paper checks keep their own limits.
+const paperPreviewAge=8000, paperPreviewGap=5000;
+function paperPreviewPair(snapshot,shortId,longId,now){
+  return verticalPair(snapshot,shortId,longId,now,{},true);
+}
+function paperPair(snapshot,shortId,longId,now,execution={}){
+  return verticalPair(snapshot,shortId,longId,now,execution,false);
+}
+function verticalPair(snapshot,shortId,longId,now,execution,preview){
+  const label=q=>q.strike+q.side;
   if(!validExecution(execution)) throw Error('Invalid fill model or slippage.');
   const {model='Natural',slip=0}=execution;
   const get = id => {
     const matches = snapshot?.quotes.filter(q => q.symbol === id);
     if (matches?.length !== 1) throw Error('Refresh both legs.');
     const q = matches[0];
-    if (!Number.isSafeInteger(q.time) || q.time > now || now - q.time >= 15000)
+    if(preview){
+      if(!Number.isSafeInteger(q.time))throw Error(label(q)+' has no valid quote time.');
+      if(q.time>now)throw Error(label(q)+' quote is '+(q.time-now)+' ms in the future.');
+      if(now-q.time>=paperPreviewAge)
+        throw Error(label(q)+' quote is '+(now-q.time)+' ms old. Need under '+paperPreviewAge+' ms.');
+    }else if (!Number.isSafeInteger(q.time) || q.time > now || now - q.time >= 15000)
       throw Error('Refresh quotes. Paper fills require both legs under 15 seconds old.');
     const expected = 'SPXW  ' + snapshot.date.replaceAll('-','').slice(2) +
       q.side + String(q.strike * 1000).padStart(8,'0');
@@ -39,8 +54,14 @@ function paperPair(snapshot, shortId, longId, now, execution={}) {
     return q;
   };
   const short = get(shortId), long = get(longId);
-  if (short.side !== long.side || Math.abs(short.time - long.time) > 3000)
-    throw Error('Incompatible legs or quote times.');
+  const gap=Math.abs(short.time-long.time);
+  if(preview){
+    if(short.side!==long.side)throw Error('Both legs must be puts or both must be calls.');
+    if(gap>paperPreviewGap){
+      const [older,newer]=short.time<long.time?[short,long]:[long,short];
+      throw Error(label(older)+' trails '+label(newer)+' by '+gap+' ms. Maximum gap is '+paperPreviewGap+' ms.');
+    }
+  }else if(short.side!==long.side||gap>3000)throw Error('Incompatible legs or quote times.');
   const width = (long.strike - short.strike) * (short.side === 'P' ? -1 : 1);
   if (width <= 0) throw Error('Choose a further OTM long strike.');
   const cents = v => Math.round(v * 100) * 100;
@@ -156,7 +177,7 @@ function localBook(mode) {
 }
 
 // Resolve the requested legs exactly. Nearby quotes are informational only.
-function ticketLegs(chain,side,strike,width,now){
+function ticketLegs(chain,side,strike,width,now,validate=paperPair){
   if(!Number.isSafeInteger(strike)||strike<=0)
     throw Error('Enter a whole-number short strike or select a short delta.');
   if(!['P','C'].includes(side)||!Number.isSafeInteger(width)||width<1)
@@ -172,7 +193,7 @@ function ticketLegs(chain,side,strike,width,now){
     const next=quotes.get(k+step);
     if(!next)continue;
     try{
-      const p=paperPair(chain,q.symbol,next.symbol,now);
+      const p=validate(chain,q.symbol,next.symbol,now);
       if(p.credit>0&&p.debit<p.width)choices.push(k);
     }catch{continue;}
   }

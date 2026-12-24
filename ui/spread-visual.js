@@ -2,11 +2,9 @@
 window.spreadVisual=function(field,chain,p,qty,credit,blocked){
   const box=field('Visual');
   clearTimeout(box.expiry);
-  box.hidden=true;
-  box.replaceChildren();
-  if(!p)return;
+  if(!p){box.hidden=true;box.replaceChildren();return;}
   const [a,b]=[p.shortId,p.longId].map(id=>chain.quotes.find(q=>q.symbol===id));
-  if(!a||!b)return;
+  if(!a||!b){box.hidden=true;box.replaceChildren();return;}
   const points=n=>(n/10000).toFixed(2);
   const info=document.createElement('div');
   function row(text,tag='div'){
@@ -24,6 +22,7 @@ window.spreadVisual=function(field,chain,p,qty,credit,blocked){
     row(p.position);
     row('Expiration payoff only · excludes fees and prior exits.');
   }
+  box.replaceChildren();
   box.append(info);
   box.hidden=false;
   if(!p.position)box.expiry=setTimeout(()=>{box.hidden=true;box.replaceChildren();},Math.max(0,Math.min(p.shortTime,p.longTime)+15000-Date.now()));
@@ -116,7 +115,7 @@ function nearbyPairs(chain,side,width,now,rule){
     const wing=byStrike.get(q.strike+sign*width);
     if(!wing)continue;
     try{
-      const p=paperPair(chain,q.symbol,wing.symbol,now);
+      const p=(rule.paper?paperPreviewPair:paperPair)(chain,q.symbol,wing.symbol,now);
       if(quoteIssue(p))continue;
       const price={value:rule.custom};
       const limit=entryCredit(k=>k==='Price'?price:{value:rule.mode},p);
@@ -129,19 +128,32 @@ function nearbyPairs(chain,side,width,now,rule){
       }
       const delta=Number.isFinite(q.delta)&&sign*q.delta>0&&Math.abs(q.delta)<=1?Math.abs(q.delta)*100:null;
       out.push({strike:q.strike,wing:wing.strike,delta,limit,debit:p.debit,credit:p.credit,
-        distance:Math.abs(q.strike-chain.spot),until:Math.min(p.shortTime,p.longTime)+15000});
+        distance:Math.abs(q.strike-chain.spot),until:Math.min(p.shortTime,p.longTime)+(rule.paper?paperPreviewAge:15000)});
     }catch{continue;}
   }
   return out.sort((a,b)=>(rule.delta?
     (a.delta===null?101:Math.abs(a.delta-rule.delta))-(b.delta===null?101:Math.abs(b.delta-rule.delta)):0)||a.distance-b.distance);
 }
+// Keep the last Paper strike context in place without leaving clickable quotes.
+window.pausePaperPicker=function(field){
+  const box=field('Picker');
+  if(box.hidden||box.hasAttribute?.('data-expired'))return;
+  clearTimeout(box.expiry);
+  box.toggleAttribute?.('data-expired',true);
+  const badge=box.querySelector?.('strong'),summary=box.querySelector?.('summary');
+  if(badge)badge.textContent='Last snapshot · '+badge.textContent;
+  if(summary)summary.textContent='Nearby OTM spreads · Waiting for fresh quotes';
+  for(const button of box.querySelectorAll?.('button')??[])button.disabled=true;
+};
 window.strikePicker=function(field,chain,paper,choose){
   const box=field('Picker');
+  box.toggleAttribute?.('data-expired',false);
   clearTimeout(box.expiry);
   box.hidden=true;box.replaceChildren();
   if(!chain||!Number.isSafeInteger(chain.received))return;
   const now=Date.now(),age=now-chain.received;
-  if(age<0||age>=15000)return;
+  const lifetime=paper?paperPreviewAge:15000;
+  if(age<0||age>=lifetime)return;
   const side=field('Side').value,w=Number(field('Width').value),k=Number(field('Strike').value);
   const spot=chain.spot;
   const add=(tag,text)=>{
@@ -149,8 +161,8 @@ window.strikePicker=function(field,chain,paper,choose){
     el.textContent=text;box.append(el);return el;
   };
   box.hidden=false;
-  let until=chain.received+15000;
-  const expire=()=>{box.hidden=true;box.replaceChildren();};
+  let until=chain.received+lifetime;
+  const expire=()=>{if(paper)return window.pausePaperPicker(field);box.hidden=true;box.replaceChildren();};
   box.expiry=setTimeout(expire,until-now);
   if(!Number.isFinite(spot)||spot<=0){add('small','SPX unavailable · Cannot verify out-of-the-money strikes.');return;}
   const gap=(k-spot)*(side==='P'?-1:1);
@@ -180,7 +192,7 @@ window.strikePicker=function(field,chain,paper,choose){
       '\nNatural '+(c.credit/10000).toFixed(2)+' · Close '+(c.debit/10000).toFixed(2);
     until=Math.min(until,c.until);
     button.onclick=()=>{
-      if(!button.isConnected||Date.now()>=until){expire();return;}
+      if(button.disabled||!button.isConnected||Date.now()>=until){expire();return;}
       box.expanded=false;
       choose(c.strike);
     };

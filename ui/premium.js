@@ -72,7 +72,53 @@ const premiumBench = (() => {
   function credits(frame){
     return Object.fromEntries(Object.entries(frame.rows).filter(([,v])=>v).map(([k,v])=>[k,v.credit]));
   }
-  return {measure,compare,credits,priorDays,deltas,valid,minimum};
+  // Read-only aggregate sample store. The signed resource is never written
+  // into IndexedDB and can be removed by installing a build without it.
+  const keys=deltas.flatMap(d=>['P'+d,'C'+d,'I'+d]);
+  function reference(data){
+    function check(ok){if(!ok)throw Error('Invalid premium reference.');}
+    check(data&&Object.keys(data).length===4&&data.schema==='spxw-20-natural-cents-v1'&&
+      data.provider==='ThetaData'&&typeof data.sourceSha256==='string'&&/^[0-9a-f]{64}$/.test(data.sourceSha256)&&
+      Array.isArray(data.rows)&&data.rows.length>0&&data.rows.length<=60*78);
+    const index=new Map();
+    let previous=-1;
+    for(const row of data.rows){
+      check(Array.isArray(row)&&row.length===11);
+      const [date,slot,...values]=row;
+      check(typeof date==='string'&&/^20\d{2}-\d{2}-\d{2}$/.test(date));
+      const day=date.slice(2).replaceAll('-','');
+      check(Number.isInteger(slot)&&slot>=570&&slot<960&&slot%5===0);
+      const stamp=Number(day)*1000+slot;
+      check(stamp>previous&&values.some(valid)&&values.every(v=>v===null||valid(v)));
+      previous=stamp;
+      if(!index.has(day)){
+        check(index.size<60&&spxwClose(day)===960);
+        index.set(day,new Map());
+      }
+      const sample={day};
+      values.forEach((v,i)=>{if(v!==null)sample[keys[i]]=v;});
+      index.get(day).set(slot,Object.freeze(sample));
+    }
+    let cachedDay,days;
+    function lookup({day,slot,close},experiment=false){
+      if(!Number.isInteger(slot)||slot%5||slot<570||slot>=close||
+         (close!==960&&!(experiment&&close===780))||spxwClose(day)!==close)return [];
+      if(day!==cachedDay){days=priorDays(day);cachedDay=day;}
+      const equivalent=slot+960-close;
+      return days.map(d=>index.get(d)?.get(equivalent)).filter(Boolean);
+    }
+    return {lookup};
+  }
+  function rating(value,key,history,samples){
+    const live=compare(value,history.map(r=>r[key]));
+    if(live.n>=minimum||!samples.length)return {...live,source:'Schwab'};
+    // Never pool providers or count the same date twice for a series.
+    const localDays=new Set(history.filter(r=>valid(r[key])).map(r=>r.day));
+    const prior=compare(value,samples.filter(r=>!localDays.has(r.day)).map(r=>r[key]));
+    if(prior.rank!=null)return {...prior,source:'ThetaData'};
+    return {...live,source:'Schwab',sampleCount:prior.n};
+  }
+  return {measure,compare,credits,priorDays,deltas,keys,valid,minimum,reference,rating};
 })();
 
 // One observation per series per day and five-minute ET window. Only aggregate
@@ -101,7 +147,7 @@ function premiumStore(){
       if(days.length===60)store.delete(IDBKeyRange.upperBound([days.at(-1)],true));
       for(const day of days){
         const read=store.get([day,frame.slot]);
-        read.onsuccess=()=>{if(read.result)rows.push(read.result);};
+        read.onsuccess=()=>{if(read.result)rows.push({...read.result,day});};
       }
       const key=[frame.day,frame.slot],read=store.get(key);
       let next;

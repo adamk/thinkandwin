@@ -1,6 +1,6 @@
 [package]
 name = "thinkandwin"
-version = "0.1.1-beta.5.39"
+version = "0.1.1-beta.5.40"
 edition = "2021"
 license = "MIT"
 publish = false
@@ -25,10 +25,8 @@ keyring = { version = "3.6", features = ["sync-secret-service", "crypto-openssl"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
-[target.'cfg(any(target_os = "linux", windows))'.dependencies]
-sha2 = "0.11"
-
 [target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dependencies]
+sha2 = "0.11"
 uuid = { version = "1", features = ["v4"] }
 tokio = { version = "1", features = ["sync", "time"] }
 

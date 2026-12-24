@@ -17,3 +17,4 @@ src-tauri/gen/schemas/
 *credentials*.json
 *.app/
 *.zip
+premium-reference.json

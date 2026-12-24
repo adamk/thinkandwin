@@ -51,3 +51,7 @@
  .pcBar span{outline:1px solid CanvasText}
  .pcBar .pcLit{forced-color-adjust:none;background:Highlight}
 }
+
+#premiumExperiment{display:flex;align-items:center;width:auto;gap:7px;font-size:12px;color:#f0ce80}
+#premiumMatch{width:auto;margin:0}
+#premiumSource{color:#c2d4e4}

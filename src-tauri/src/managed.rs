@@ -198,3 +198,52 @@ fn socket_routes_only_exact_contracts_and_no_account_headers() {
     worker.join().unwrap();
     std::fs::remove_file(path).unwrap();
 }
+
+// An optional aggregate benchmark bound to this particular signed build.
+// There is no network access, runtime path argument or writable fallback.
+pub fn premium_reference() -> Result<Option<String>, ()> {
+    let Some(pin) = option_env!("PREMIUM_REFERENCE_SHA256") else {
+        return Ok(None);
+    };
+    let exe = std::env::current_exe().map_err(|_| ())?;
+    let path = exe.parent().and_then(Path::parent).ok_or(())?
+        .join("Resources").join("premium-reference.json");
+    read_premium(&path, pin).map(Some)
+}
+
+fn read_premium(path: &Path, pin: &str) -> Result<String, ()> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    const MAX_BYTES: u64 = 1024 * 1024;
+    let meta = path.symlink_metadata().map_err(|_| ())?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_BYTES {
+        return Err(());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).map_err(|_| ())?
+        .take(MAX_BYTES + 1).read_to_end(&mut bytes).map_err(|_| ())?;
+    let actual = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+    if bytes.len() as u64 != meta.len() || actual != pin {
+        return Err(());
+    }
+    String::from_utf8(bytes).map_err(|_| ())
+}
+
+#[test]
+fn premium_resource_is_optional_bounded_and_pinned() {
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("sample");
+    let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    assert!(read_premium(&path, hash).is_err());
+    std::fs::write(&path, b"abc").unwrap();
+    assert_eq!(read_premium(&path, hash).unwrap(), "abc");
+    let link = dir.join("alias");
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    assert!(read_premium(&link, hash).is_err());
+    std::fs::write(&path, b"abd").unwrap();
+    assert!(read_premium(&path, hash).is_err());
+    std::fs::write(&path, vec![0u8; 1024 * 1024 + 1]).unwrap();
+    assert!(read_premium(&path, hash).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}

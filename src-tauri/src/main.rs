@@ -32,6 +32,18 @@ fn preview(ticket: risk::Ticket) -> Result<risk::Preview, String> {
     risk::calculate(ticket).map_err(String::from)
 }
 
+#[tauri::command]
+fn premium_reference() -> Result<Option<String>, String> {
+    #[cfg(all(target_os = "macos", feature = "managed-mac"))]
+    {
+        managed::premium_reference().map_err(|_| "Premium reference unavailable.".to_string())
+    }
+    #[cfg(not(all(target_os = "macos", feature = "managed-mac")))]
+    {
+        Ok(None)
+    }
+}
+
 fn main() {
     #[cfg(all(target_os = "macos", feature = "managed-mac"))]
     managed::launch();
@@ -46,7 +58,7 @@ fn main() {
     let app = app.menu(brand::menu).on_menu_event(brand::handle);
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     let app = app.invoke_handler(tauri::generate_handler![
-        managed_profile, settlement::paper_spx_close, execution::execution_snapshot, auth::disclosure::live_disclosure, auth::disclosure::accept_disclosure,
+        managed_profile, premium_reference, settlement::paper_spx_close, execution::execution_snapshot, auth::disclosure::live_disclosure, auth::disclosure::accept_disclosure,
         brand::open_project, brand::check_updates, update::install_update, gex::local_gex, preview, market::schwab_snapshot, market::benchmark_market, market::monitor::monitor_pair, auth::begin_login, auth::finish_login, auth::forget_login,
         auth::account_begin, auth::account_finish, auth::account_check, auth::portfolio::account_dashboard, auth::account_forget, auth::ticket::review_vertical, auth::ticket::review_condor, auth::ticket::send_vertical,
         auth::limits::pause_entries, auth::limits::set_limits, auth::manage::recovery::restore_orders, auth::manage::recovery::replace_live, auth::manage::manual_close, auth::manage::cancel_live, auth::manage::arm_live, auth::manage::package::arm_condor, auth::manage::disarm_live, auth::manage::monitor_status

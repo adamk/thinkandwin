@@ -244,3 +244,129 @@ test('compact meters show five relative bands, never a false low when history is
   assert.match(el('premiumReason').textContent,/Early close/);
   assert.ok(cards.children.every(c=>c.dataset.band==null));
 });
+
+function referenceRows(dates,slot=600){
+  return dates.map(d=>['20'+d.slice(0,2)+'-'+d.slice(2,4)+'-'+d.slice(4),slot,
+    25,30,55,50,75,125,115,110,225]).reverse();
+}
+function archive(rows){
+  return {schema:'spxw-20-natural-cents-v1',provider:'ThetaData',sourceSha256:'a'.repeat(64),rows};
+}
+test('historical references require canonical dates, session windows, unique rows and integer cents',()=>{
+  const row=referenceRows(['261218'])[0];
+  assert.doesNotThrow(()=>bench.reference(archive([row])));
+  for(const patch of [{rows:[]},{schema:'unknown'},{sourceSha256:'bad'},{provider:'other'},{extra:'field'},
+     {rows:[row,row]},{rows:[row,row.slice(0,8)]},{rows:[row,['2026-12-17',...row.slice(1)]]}]){
+    assert.throws(()=>bench.reference({...archive([row]),...patch}));
+  }
+  for(const [i,bad] of [[0,'2026-02-30'],[0,'2026-12-24'],[0,'2026-12-26'],[0,'2026-12-25'],
+    [1,565],[1,572],[1,960],[1,'600'],[2,0],[3,0.5],[5,'1'],[9,2000],[10,-5]]){
+    const copy=[...row];copy[i]=bad;
+    assert.throws(()=>bench.reference(archive([copy])));
+  }
+  assert.throws(()=>bench.reference(archive([[...row.slice(0,2),...Array(9).fill(null)]])));
+});
+test('display-only references use the previous 60 full sessions, matching slot and no current or future dates',()=>{
+  const frame=bench.measure(chain(),now),days=bench.priorDays(frame.day);
+  const dates=['261228','261223',...days.slice(0,20),bench.priorDays(days.at(-1))[0]];
+  const rows=referenceRows(dates);
+  rows[1][4]=null;
+  const ref=bench.reference(archive(rows));
+  assert.equal(ref.lookup(frame).length,20);
+  assert.equal(ref.lookup({...frame,slot:605}).length,0);
+  assert.equal(ref.lookup({...frame,day:'261224',close:780}).length,0);
+  assert.equal(ref.lookup({...frame,day:'261224',close:780,slot:420},true).length,0);
+  assert.equal(bench.rating(190,'I5',[],ref.lookup(frame)).rank,undefined);
+  assert.equal(bench.rating(190,'I10',[],ref.lookup(frame)).source,'ThetaData');
+});
+test('Schwab takes precedence per series without pooling the two distributions',()=>{
+  const frame=bench.measure(chain(),now),days=bench.priorDays(frame.day);
+  const ref=bench.reference(archive(referenceRows(days.slice(0,40)))).lookup(frame);
+  const live=days.slice(0,19).map(day=>({day,P10:150}));
+  const a=bench.rating(135,'P10',live,ref);
+  assert.equal(a.source,'ThetaData');assert.equal(a.n,21);assert.equal(a.rank,100);
+  assert.equal(bench.rating(135,'P10',live,ref.slice(0,12)).rank,undefined);
+  live.push({day:days[19],P10:150});
+  const b=bench.rating(135,'P10',live,ref);
+  assert.equal(b.source,'Schwab');assert.equal(b.n,20);assert.equal(b.rank,0);
+  assert.equal(bench.rating(55,'C10',live,ref).n,40);
+  assert.equal(bench.rating(undefined,'C10',live,ref).rank,undefined);
+});
+test('early-close time matching requires explicit experimental selection and uses the equivalent regular slot',()=>{
+  const short={day:'261224',close:780,slot:590};
+  const dates=bench.priorDays(short.day).slice(0,20);
+  const ref=bench.reference(archive(referenceRows(dates,770)));
+  assert.equal(ref.lookup(short).length,0);
+  assert.equal(ref.lookup(short,true).length,20);
+  assert.equal(ref.lookup({...short,slot:595},true).length,0);
+  assert.equal(ref.lookup({...short,slot:780},true).length,0);
+  assert.equal(ref.lookup({...short,slot:590,close:960},true).length,0);
+});
+
+test('offline preparation verifies the original digest, calendar coverage and exclusive output',async t=>{
+  const {spawnSync}=await import('node:child_process');
+  const {mkdtempSync,writeFileSync,rmSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {createHash}=await import('node:crypto');
+  const dir=mkdtempSync(join(tmpdir(),'aggregate-test-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const file=join(dir,'rows.json'),out=join(dir,'out.json');
+  const digest=b=>createHash('sha256').update(b).digest('hex');
+  const rows=referenceRows(bench.priorDays('261223').slice(0,20));
+  writeFileSync(file,JSON.stringify(rows));
+  const pin=digest(readFileSync(file));
+  function run(hash,date='2026-12-23'){
+    return spawnSync(process.execPath,['tools/prepare-premium.mjs',file,hash,file,out,date],{encoding:'utf8'});
+  }
+  assert.equal(run('a'.repeat(64)).status,1);
+  assert.equal(run(pin,'2026-12-22').status,1);
+  const result=run(pin);assert.equal(result.status,0,result.stderr);
+  const receipt=JSON.parse(result.stdout);
+  assert.equal(receipt.sha256,digest(readFileSync(out)));
+  assert.equal(receipt.eligible,9);assert.equal(receipt.usable,180);
+  assert.equal(receipt.buckets,702);assert.equal(receipt.sessions,20);
+  assert.equal(run(pin).status,1);
+});
+
+test('managed meters label samples, prefer qualified local series and require early-close opt-in',async()=>{
+  let at=now,local=[],requests=0;
+  const days=bench.priorDays('261223').slice(0,40);
+  const rows=referenceRows(days).flatMap(row=>[row,[row[0],780,...row.slice(2)]]);
+  const fields={},el=id=>fields[id]??=node();
+  function node(){
+    return {dataset:{},children:[],setAttribute(k,v){this[k]=v;},toggleAttribute(k,v){this[k]=v;},
+      replaceChildren(){this.children=[];},append(...values){this.children.push(...values);}};
+  }
+  const window={__TAURI__:{core:{invoke:async cmd=>{
+    requests++;assert.equal(cmd,'premium_reference');return JSON.stringify(archive(rows));
+  }}}};
+  el('premiumDelta').value='10';
+  runInNewContext(core+'\npremiumStore=()=>samples;\n'+read('premium-view'),{
+    window,el,document:{createElement:node,addEventListener(){}},clearTimeout(){},setTimeout(){},
+    Date:class extends Date{static now(){return at;}},samples:async()=>local
+  });
+  await window.loadPremiumReference();assert.equal(requests,0);
+  await window.observePremium(chain());
+  assert.match(el('premiumReason').textContent,/Building history/);
+  window.managedEdition=true;await window.loadPremiumReference();await window.loadPremiumReference();
+  assert.equal(requests,1);
+  assert.ok(el('premiumStats').children.every(c=>c.textContent.includes('ThetaData')));
+  assert.match(el('premiumReason').textContent,/Historical reference/);
+  local=days.slice(0,20).map(day=>({day,P10:150}));
+  await window.observePremium(chain());
+  assert.match(el('premiumStats').children[0].textContent,/Schwab/);
+  assert.match(el('premiumStats').children[1].textContent,/ThetaData/);
+  local=[];
+  const half=chain();at+=86400000;half.date='2026-12-24';half.received=at;
+  for(const q of half.quotes){q.time+=86400000;q.symbol=q.symbol.replace('261223','261224');}
+  await window.observePremium(half);
+  assert.match(el('premiumReason').textContent,/Early close/);
+  assert.equal(el('premiumExperiment').hidden,false);
+  el('premiumMatch').checked=true;el('premiumMatch').onchange();
+  assert.match(el('premiumReason').textContent,/Experimental.*13:00/);
+  assert.equal(el('premiumCards').children[0].dataset.band,'4');
+  el('premiumMatch').checked=false;el('premiumMatch').onchange();
+  assert.equal(el('premiumCards').children[0].dataset.band,undefined);
+  assert.equal(requests,1);
+});

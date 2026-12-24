@@ -343,6 +343,7 @@ fn account_projection() {
 }
 
 pub mod portfolio;
+pub mod funding;
 pub mod ticket;
 mod condor;
 

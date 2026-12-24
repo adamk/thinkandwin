@@ -31,15 +31,16 @@ for(const kind of ['IC','RIC']){
         return {quotes,date:'2026-12-23',received:time};
       }
       if(cmd==='review_condor'){
+        assert.equal(args.fundingId,'mock-binding');
         assert.equal(args.kind,kind);assert.equal(args.limit,200);
         assert.deepEqual([...args.legs],legs);assert.equal(args.exits,undefined);
-        return {...args,legs:bad?[...legs].reverse():legs,price:'2.00',expires:time+15000,
+        return {...args,powerSource:'nonMarginable',legs:bad?[...legs].reverse():legs,price:'2.00',expires:time+15000,
           fees:520,risk:reverse?20000:280000,nonce:'mock',reason};
       }
       sent.push([cmd,args]);
     });
     const f=k=>el('lt'+k);
-    window.resetTicket('1234');el('liveTicket').open=true;
+    window.resetTicket('1234','mock-binding');el('liveTicket').open=true;
     Object.entries({Side:kind,Fee:'0.65',Rule:'manual',Put:'7000',Call:'7100',PW:'25',CW:'30',Cap:'3000'})
       .forEach(([k,v])=>f(k).value=v);
     window.ticketBudget={daily:1000000,power:1000000,trades:0};

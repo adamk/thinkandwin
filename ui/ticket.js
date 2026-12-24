@@ -4,7 +4,7 @@
   const invoke=(name,args)=>window.__TAURI__.core.invoke(name,args);
   const note=text=>field('Summary').textContent=text;
   const send=field('Send'), review=field('Review'), confirm=field('Confirm'), input=field('Text');
-  let additionId,suffix,chain,version=0,timer,approved,sending=false;
+  let additionId,suffix,fundingId,chain,version=0,timer,approved,sending=false;
   let locked=false;
   const four=()=>['IC','RIC'].includes(field('Side').value);
   const phrase=()=>(approved?.scale?.protection?'ADD AUTO ':approved?.scale?'ADD ':'')+(approved?.kind?'SEND '+approved.kind+(approved.exits?' AUTO ':' ')+suffix:'SEND '+suffix);
@@ -43,7 +43,7 @@
     const exits=field('After').value==='auto'?condorView.livePlan(field,o.kind,day,o.width/100,o.limit/100):undefined;
     field('Money').textContent='One '+(o.kind==='IC'?'credit':'debit')+' limit · '+(additionId&&!exits?'Inherit position exits':condorView.liveSummary(o.kind,day,exits));
     field('Costs').textContent=8*qty+' contract sides including exit.';
-    if(!window.ticketBudget)throw Error('Check options buying power, open exposure and daily limits.');
+    if(!window.ticketBudget)throw Error('Check buying power, open exposure and daily limits.');
     const r=ticketRisk({...window.ticketBudget,qty,width:o.width,limit:profit,fees:8*fee,cap:Math.round(cap),trigger:0});
     if(exits?.stop)r.stop=condor.sign(o)*(exits.stop*100-o.limit)*qty;
     riskView(field,r);
@@ -86,13 +86,13 @@
     field('Goal').value=field('Barrier').value=field('WingStop').value='';
     field('Timer').value='20';
   }
-  window.resetTicket=id=>{
+  window.resetTicket=(id,binding)=>{
     additionId=null;
     resetPackage();
     if(four())field('Side').value='P';
     field('Put').value=field('Call').value='';
     invalidate();
-    suffix=id;window.ticketBudget=null;
+    suffix=id;fundingId=binding;window.ticketBudget=null;
     field('Execution').value='Limit';field('ExecutionRow').hidden=field('BufferRow').hidden=true;
     field('Pricing').value='Mid';setEntryMode(field);
     field('Qty').value='1';
@@ -195,7 +195,7 @@
       if(profit>0&&risk>0)
         field('Costs').textContent=costPreview(pair,credit*100,qty,pct===100?0:pct,contractCost(field('Fee').value));
       if(!window.ticketBudget)throw Error('Check account balances, open positions and saved daily limits.');
-      riskView(field,ticketRisk({...window.ticketBudget,...exit,qty,width:pair.width,limit,
+      riskView(field,ticketRisk({...window.ticketBudget,...exit,fullWidth:true,qty,width:pair.width,limit,
         fees:4*contractCost(field('Fee').value),cap:Math.round(Number(field('Cap').value)*100),
         trigger:pct?Math.ceil(limit*Number(field('Stop').value)/5000)*500:0}));
       if(additionId&&!pct)field('EstimateNote').textContent='Additional spreads only · Existing exit rules carry over.';
@@ -277,6 +277,7 @@
     const v=version;
     note('Checking account and quotes…');
     try{
+      args.fundingId=fundingId;
       const r=await invoke(args.kind?'review_condor':'review_vertical',args);
       if(v!==version)return;
       if(r.expires<=Date.now())throw 'Refresh expired quotes.';
@@ -290,7 +291,8 @@
       const addition=r.scale?'Add to #'+r.scale.id+' · '+r.scale.quantity+' open + '+args.quantity+' new = '+(r.scale.quantity+args.quantity)+' if filled.\n':'';
       if(r.scale?.protection)field('EstimateNote').textContent='Additional contracts only · Combined exits shown in review.';
       const estimate=r.scale?.protection?field('EstimateNote').textContent:snapshot;
-      note(addition+summary+'\n'+estimate+(!args.kind&&costs?'\n'+costs:'')+plan+(!r.scale?.protection&&args.quantity>1?'\nPartial entry · Cancel the remainder and verify fills before managing the position.':'')+'\nReview expires at '+new Date(r.expires).toLocaleTimeString()+(r.reason?'\nBlocked · '+r.reason:''));
+      const source=r.powerSource==='nonMarginable'?'Using Schwab non-marginable buying power. Options-specific balance unavailable.\n':'';
+      note(source+addition+summary+'\n'+estimate+(!args.kind&&costs?'\n'+costs:'')+plan+(!r.scale?.protection&&args.quantity>1?'\nPartial entry · Cancel the remainder and verify fills before managing the position.':'')+'\nReview expires at '+new Date(r.expires).toLocaleTimeString()+(r.reason?'\nBlocked · '+r.reason:''));
       if(r.reason){field('Violation').textContent=r.reason;field('Quote').disabled=false;refresh.freeze(false);return;}
       approved=r;
       confirm.hidden=false;

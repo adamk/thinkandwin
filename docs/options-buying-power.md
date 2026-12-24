@@ -1,37 +1,27 @@
-# Schwab options buying power — Live account balance correction
+# Live buying power
 
-The Live account snapshot previously mapped `securitiesAccount.currentBalances.buyingPower`
-to the generic **Buying power** field. That number can include equity/margin buying
-power and must not be treated as usable SPXW options buying power. For example,
-an account with $4,000 cash may report $8,000 in stock buying power.
+The default source is Schwab’s `securitiesAccount.currentBalances.optionBuyingPower`. When the field is missing, Live blocks new entries by default. If a valid non-marginable balance is available on a margin account, the dashboard shows it separately as **Reference only** until you opt in.
 
-The Live balance card and the existing internal `power` risk gate now refer
-**only** to `securitiesAccount.currentBalances.optionBuyingPower`, where
-Schwab supplies that field. The display reads **Options buying power**.
-The code does not infer this from `buyingPower`, `stockBuyingPower`,
-`availableFunds`, `cashBalance`, or opening-day balances. If it is missing,
-null or invalid, the UI shows **—** and new Live entries are blocked by the
-existing buying-power validation. Cancel/close management remains available.
+## Optional fallback for margin accounts
 
-This is deliberately fail-closed: Schwab can return different balance shapes
-for cash and margin accounts, and option buying power may not be exposed for
-every account. Do not equate a missing field with zero, and do not substitute
-two-times equity as though it were option buying power.
+In **Live → Risk Settings**, check **Allow non-marginable buying power for Live trading** and select **Save buying power setting**. Verify the refreshed account and balance. Uncheck and save to disable it. The setting is off by default and stored locally for the linked account. A different account or a changed Schwab account hash requires its own opt-in.
 
-The per-trade contractual maximum loss plus estimated fees remains subject to
-the existing daily-risk, buying-power, and equity guards. A broker-reported
-options buying power is still **not** a guarantee that Schwab will accept a
-specific credit spread or its margin requirement. Confirm with Schwab directly.
+**This setting can enable real orders.** Schwab has not confirmed that the non-marginable balance equals options buying power. Compare the amount with thinkorswim, particularly when positions or working orders tie up funds. The app cannot guarantee approval or predict Schwab’s margin calculation.
 
-No broker orders, endpoint changes, automated entries, stop behavior,
-or quote-processing changes are part of this correction.
+| Current balance fields | Live behavior |
+| --- | --- |
+| Numeric, nonnegative `optionBuyingPower` | Use it, including zero, regardless of the setting. |
+| Explicit options field is null, negative or malformed | Show unavailable and block new entries. |
+| Options field absent, margin account, opt-in verified | Use a finite nonnegative `buyingPowerNonMarginableTrade`. Label it **Schwab · Non-marginable**. |
+| Neither source qualifies | Show unavailable and block new entries. |
 
-## Validation
+Only current balances qualify. General buying power, stock or intraday buying power, cash, equity and available funds cannot substitute. A preference read failure disables the fallback. An explicit options value automatically takes priority when it returns.
 
-- A synthetic margin balance with $8,000 stock power and $3,500 options
-  buying power must project $3,500.
-- Missing optionBuyingPower must never fall back to stock buying power.
-- Zero is a valid numeric option buying-power value; invalid and negative
-  values must be treated as unavailable.
-- Inspect live *non-sensitive* account values in the Schwab UI for agreement
-  before relying on the display; do not publish raw account responses.
+## How the checks work
+
+- Live sizes new credit verticals against the full strike width × 100 × quantity plus estimated round-trip fees. For example, two 10-point spreads with $0.45 per contract require $2,003.60 of buying power. At a 0.50 credit, the separate net risk estimate is $1,903.60.
+- Iron condors and reverse iron condors use package maximum loss plus estimated round-trip fees. The equity, per-trade and remaining daily limits independently check net risk. Adds still require position reconciliation and must fit the combined per-trade cap.
+- Review and final confirmation each fetch a fresh account snapshot. A changed account, funding source, amount, preference, equity, reported maintenance requirement or reconciled exposure invalidates the review. Refresh and review again. Live disclosure, manual confirmation, quote checks and entry limits still apply.
+- An opening vertical replacement rechecks its additional funding requirement against a fresh snapshot. Canceling, closing and protective monitoring remain independent of the funding preference.
+
+The review is local. This feature makes no Schwab order-preview request and leaves Paper trading unchanged.

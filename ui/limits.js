@@ -10,8 +10,8 @@
     el('pauseEntries').disabled=value;
     status.textContent=value?'Entries paused · Working orders and exits remain active.':'';
   }
-  window.showLimits=({limits,daily,complete,power,equity})=>{
-    window.ticketBudget=limits?.loss&&limits.trades&&(daily?.flat||daily?.reconciled)&&complete&&!limits.paused&&[power,equity].every(Number.isFinite)?{daily:Math.max(0,limits.loss+Math.min(0,daily.pnl)-(daily.reserved??0)),power:Math.floor(Math.min(power,equity)*100),trades:limits.trades-daily.trades}:null;
+  window.showLimits=({limits,daily,complete,power,equity,entryRestricted})=>{
+    window.ticketBudget=limits?.loss&&limits.trades&&(daily?.flat||daily?.reconciled)&&complete&&!limits.paused&&!entryRestricted&&[power,equity].every(n=>Number.isFinite(n)&&n>=0)?{daily:Math.max(0,limits.loss+Math.min(0,daily.pnl)-(daily.reserved??0)),power:Math.floor(power*100),equity:Math.floor(equity*100),trades:limits.trades-daily.trades}:null;
     loss.value=limits?.loss?String(limits.loss/100):'';
     trades.value=limits?.trades?String(limits.trades):'';
     displayPause(!!limits?.paused);

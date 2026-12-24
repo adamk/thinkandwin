@@ -73,6 +73,78 @@ test('Live isolates account snapshots and ignores replies after leaving',async()
 
 test('Live balance label identifies options buying power, not stock buying power',()=>{
   const html=readFileSync('ui/index.html','utf8');
-  assert.match(html,/>Options buying power<strong id="brokerPower"/);
+  assert.match(html,/>Options buying power<\/span><strong id="brokerPower"/);
   assert.doesNotMatch(html,/>Buying power<strong id="brokerPower"/);
+});
+
+test('Live funding opt-in is explicit, bound to the snapshot and cleared on departure',async()=>{
+  const fields={},el=id=>fields[id]??={replaceChildren(){this.textContent='';}};
+  const data={suffix:'1234',equity:4000,power:null,powerSource:'unavailable',marginAccount:true,
+    fundingAccount:'account-a',fundingId:'off',fallbackEnabled:false,positions:[],orders:[],complete:true,
+    limits:{loss:500000,trades:3},daily:{pnl:0,trades:0,flat:true}};
+  let invalidations=0,fail=false,accountFail=false;
+  const calls=[];
+  const invoke=async(cmd,args)=>{
+    calls.push([cmd,args]);
+    if(cmd==='account_dashboard'){
+      if(accountFail)throw Error('429');
+      return {...data};
+    }
+    if(fail)throw Error('Account changed');
+    assert.equal(cmd,'set_live_funding');
+    assert.equal(args.accountKey,'account-a');
+    assert.equal(args.enabled,true);
+    Object.assign(data,{fallbackEnabled:true,power:4000,powerSource:'nonMarginable',fundingId:'on'});
+  };
+  const window={__TAURI__:{core:{invoke}},invalidateReview(){invalidations++;},resetTicket(){this.ticketBudget=null;}};
+  runInNewContext(['portfolio','limits'].map(n=>readFileSync('ui/'+n+'.js','utf8')).join('\n'),{window,el,dollars:String});
+  const allow=el('allowNonMarginable'),save=el('saveFunding');
+  await window.loadPortfolio();
+  assert.equal(allow.checked,false);
+  assert.equal(window.ticketBudget,null);
+  assert.equal(el('brokerPower').textContent,'—');
+  allow.checked=true;allow.onchange();
+  assert.ok(invalidations>0);
+  assert.equal(calls.length,1);
+  await Promise.all([save.onclick(),save.onclick()]);
+  assert.deepEqual(calls.map(c=>c[0]),['account_dashboard','set_live_funding','account_dashboard']);
+  assert.equal(allow.checked,true);
+  assert.equal(el('brokerPower').textContent,'$4,000.00');
+  assert.match(el('brokerPowerSource').textContent,/Non-marginable/);
+  assert.equal(window.ticketBudget.power,400000);
+  Object.assign(data,{power:0,powerSource:'options'});
+  await window.loadPortfolio();
+  assert.equal(el('brokerPowerLabel').textContent,'Options buying power');
+  assert.equal(el('brokerPowerSource').textContent,'');
+  assert.equal(window.ticketBudget.power,0);
+  fail=true;allow.checked=false;allow.onchange();await save.onclick();
+  assert.equal(window.ticketBudget,null);
+  assert.match(el('fundingStatus').textContent,/unverified/);
+  const late=save.onclick;
+  accountFail=true;await window.loadPortfolio();
+  assert.equal(el('brokerData').hidden,true);
+  assert.equal(allow.checked,false);
+  assert.equal(window.ticketBudget,null);
+  const n=calls.length;
+  await late();assert.equal(calls.length,n);
+});
+
+test('a reference-only balance cannot size Live entries or hide zero options power',async()=>{
+  const fields={},el=id=>fields[id]??={replaceChildren(){this.textContent='';}};
+  const row={fundingAccount:'mock',marginAccount:true,suffix:'0000',fallbackEnabled:false,
+    equity:4000,power:null,powerSource:'unavailable',nonMarginableReference:4000,
+    limits:{loss:500000,trades:3},daily:{pnl:0,trades:0,flat:true},positions:[],orders:[],complete:true};
+  const window={__TAURI__:{core:{invoke:async()=>({...row})}}};
+  runInNewContext(['portfolio','limits'].map(n=>readFileSync('ui/'+n+'.js','utf8')).join('\n'),{window,el,dollars:String});
+  await window.loadPortfolio();
+  assert.match(el('brokerPowerSource').textContent,/Non-marginable \$4,000.00 · Reference only/);
+  assert.equal(el('brokerPower').textContent,'—');
+  assert.equal(window.ticketBudget,null);
+  row.power=0;row.powerSource='options';
+  await window.loadPortfolio();
+  assert.equal(el('brokerPowerSource').textContent,'');
+  assert.equal(window.ticketBudget.power,0);
+  row.power=4000;row.entryRestricted=true;
+  await window.loadPortfolio();
+  assert.equal(window.ticketBudget,null);
 });

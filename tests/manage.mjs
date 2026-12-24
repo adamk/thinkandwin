@@ -93,7 +93,7 @@ test('replace limit is limited to tracked working orders and binds confirmation 
   const window={__TAURI__:{core:{invoke}},loadPortfolio:async()=>{}};
   runInNewContext(readFileSync('ui/costs.js','utf8')+'\n'+readFileSync('ui/manage.js','utf8'),{el,window,document:{createElement:node},clearTimeout(){}});
   const order={id:'101',editable:true,status:'WORKING',kind:'NET_CREDIT',price:'0.7',legs:'mock'};
-  const data={suffix:'1234',complete:true,positions:[],management:{tracked:'99',cancel:[order]}};
+  const data={suffix:'1234',fundingId:'bound',complete:true,positions:[],management:{tracked:'99',cancel:[order]}};
   window.manageOrders(data);
   assert.equal(el('cancelPanel').children.length,1);
   data.management.tracked='101';window.manageOrders(data);
@@ -104,7 +104,7 @@ test('replace limit is limited to tracked working orders and binds confirmation 
   code.value='REPLACE 101 0.65';code.oninput();assert.equal(send.disabled,false);
   await Promise.all([send.onclick(),send.onclick()]);
   assert.equal(calls.length,1);assert.equal(calls[0].cmd,'replace_live');
-  assert.equal(calls[0].args.limit,65);
+  assert.equal(calls[0].args.limit,65);assert.equal(calls[0].args.fundingId,'bound');
   order.status='PARTIALLY_FILLED';window.manageOrders(data);
   assert.equal(el('cancelPanel').children.length,1);
 });

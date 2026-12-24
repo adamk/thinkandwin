@@ -22,7 +22,9 @@ Use `https://127.0.0.1:8182` as the callback URL for each app you create. Includ
 
 ---
 
-**Beta 5.39 source (0.1.1-beta.5.39)** shows compact premium meters above the Paper and Live desks. Open **Details** for credits and historical comparisons.
+**Beta 5.40 source (0.1.1-beta.5.40)** supports optional private historical references for Premium conditions. Public builds continue to build history from Schwab quotes automatically.
+
+**Beta 5.39 source** shows compact premium meters above the Paper and Live desks. Open **Details** for credits and historical comparisons.
 
 **Beta 5.38 source** keeps Premium conditions visible between updates. The panel shows its own age and flags readings as stale at two minutes.
 
@@ -94,11 +96,21 @@ The nearest eligible OTM short must be within two delta points of the target. Ti
 
 **P75** means a credit ranks at the 75th percentile. Equal credits count half toward the rank. Rounded ranks below 10 are very thin, 10–24 thin, 25–74 normal, 75–89 rich and 90–100 very rich. A high rank may reflect greater risk. The display has no role in order selection, sizing, authorization or exits.
 
-The app records the first eligible credit per series per five-minute Eastern window, even with the panel closed. Each rank and median requires at least 20 matching days from the preceding 60 full sessions, excluding today. Each condor uses its own historical sample. Shortened sessions show credits only. The app stores only the benchmark credits and their time windows in local IndexedDB, separate from trading journals. A new installation starts with empty history. Unobserved windows remain missing. Clearing site storage deletes history.
+### Building history
+
+**No historical downloads or additional subscriptions are required.** With Schwab market data connected, fetch quotes and leave the app visible with Auto-refresh enabled during the hours you normally trade. The app records the first eligible credit per series per five-minute Eastern window, even with the panel closed. Each rank and median requires at least 20 matching days from the preceding 60 full sessions, excluding today. Each condor uses its own historical sample. Shortened sessions show credits only by default. The app stores only the benchmark credits and their time windows in local IndexedDB, separate from trading journals. A new installation starts with empty history. Unobserved windows remain missing. Clearing site storage deletes history.
 
 The meter reuses full chains. With the app visible and Auto-refresh enabled on the displayed desk, a successful ticket snapshot starts the meter even when collapsed. If only targeted quotes arrive, the meter requests a full chain initially and then at most once per 60 seconds during the trading session. It yields to in-flight desk requests and pauses during provider cooldowns and rate-limit recovery. Targeted responses cannot update the benchmark or reset its age.
 
 The header shows time since the last usable full snapshot. At 120 seconds it marks the reading stale and mutes the meters. The last valid snapshot and its original time window remain visible until replaced or the session closes. The five-second and 1,500 ms checks still apply when measuring each new sample. No displayed benchmark can authorize a trade.
+
+### Optional historical reference
+
+Public releases include no historical data. A managed Mac build can include a separate read-only reference of sampled ThetaData credits. **Details** identifies each comparison's source, median and sample size. Original quote age and synchronization cannot be verified from these minute samples. They never populate the Schwab database or participate in order decisions.
+
+For each strategy, delta and five-minute window, the meter switches to Schwab history once it has 20 matching days. Until then, the reference needs 20 eligible days of its own, excluding any date with a local observation for that series. The app never pools the two distributions. Both use the preceding 60 full sessions. As the optional archive ages out, a meter may show credits only until it collects enough history.
+
+On early closes with a reference installed, **Details** offers an experimental comparison to full sessions with the same time remaining. For example, 9:52 a.m. on a 1 p.m. close maps to the 12:50–12:54 p.m. window on a 4 p.m. close. Volatility and liquidity can differ. This comparison is off by default and resets each session.
 
 ## Checking for updates
 

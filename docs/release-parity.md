@@ -81,3 +81,23 @@ Keep adapters and signing inputs external to the verified export.
 
 For pre-merge testing, record the exact PR head and base separately. A
 candidate built from a PR does not establish that main has been updated.
+
+## Optional managed premium reference
+
+Keep licensed data, digests, local normalization code and receipts outside the repository and source export. Public builds require no reference. A managed build with no configured digest uses only locally observed credits. No external data request or writable database import is needed.
+
+Use a trusted private source manifest and independently check the original file's hash. Export a separate normalized JSON array of rows in ascending date and slot order. Each row contains the ISO session date, five-minute start as integer minutes since midnight Eastern (570 through 955), then nine natural credits in the following order.
+
+```text
+[date, slot, P5, C5, I5, P10, C10, I10, P15, C15, I15]
+```
+
+Use integer hundredths of an SPX point, with null for missing values. Include at most 60 full sessions. Omit completely empty rows. Each series is the first eligible sample in its window. Preserve actual sampled four-leg credits independently of the two stored verticals. Compare every normalized date, slot, series and amount to the original data with an independent check. Never substitute, impute or synthesize observations. The packaging tool validates the original digest, structure and coverage, but cannot verify an external format conversion.
+
+From the trusted checkout, use a new destination outside the checkout. The last argument is a trading date after the final sample for measuring eligibility.
+
+```sh
+node tools/prepare-premium.mjs "$ARCHIVE" "$SOURCE_SHA256" "$ROWS" "$PRIVATE_DIR/premium-reference.json" "$AS_OF"
+```
+
+Check the receipt against the approved manifest. Set PREMIUM_REFERENCE_SHA256 at managed compile time to the **output** digest. Include the exact generated file at Contents/Resources/premium-reference.json before code signing. Verify the extracted signed bundle and exercise the managed resource command offline. A missing, corrupted or invalid configured resource leaves ordinary local comparisons available and should fail release verification. Record both digests and source limitations privately. Never bundle the original data or enable this configuration in public CI.

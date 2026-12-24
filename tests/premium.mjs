@@ -205,3 +205,42 @@ test('a pending meter chain cannot supply or delay a four-leg order request',asy
   resolve[1]({targeted:true});assert.equal((await ticket).targeted,true);
   resolve[0](chain());assert.equal((await meter).spot,7301.5);
 });
+
+test('compact meters show five relative bands, never a false low when history is unavailable',async()=>{
+  const fields=new Map(),window={};
+  function element(tag){
+    return {tag,dataset:{},children:[],setAttribute(k,v){this[k]=v;},toggleAttribute(k,v){this[k]=v;},
+      replaceChildren(){this.children=[];},append(...values){this.children.push(...values);}};
+  }
+  function el(id){
+    if(!fields.has(id))fields.set(id,element('div'));
+    return fields.get(id);
+  }
+  let at=now,days=20,below=0;
+  el('premiumDelta').value='10';
+  runInNewContext(core+'\npremiumStore=()=>samples;\n'+read('premium-view'),{
+    window,el,document:{createElement:element,addEventListener(){}},clearTimeout(){},setTimeout(){},
+    Date:class extends Date{static now(){return at;}},
+    samples:async()=>Array.from({length:days},(_,i)=>({P10:i<below?100:150,C10:40,I10:190}))
+  });
+  const cards=el('premiumCards'),details=el('premiumStats');
+  for(const [band,n] of [0,2,5,15,18].entries()){
+    below=n;await window.observePremium(chain());
+    const [put,call,ic]=cards.children;
+    assert.equal(put.dataset.band,String(band));
+    assert.equal(put.children[1].children.filter(s=>s.className==='pcLit').length,band+1);
+    assert.equal(put.children[1]['aria-valuenow'],String(n*5));
+    assert.equal(call.dataset.band,'4');
+    assert.equal(ic.dataset.band,'2');
+    assert.match(details.children[0].textContent,/Median/);
+  }
+  days=19;await window.observePremium(chain());
+  assert.match(el('premiumReason').textContent,/19.*20/);
+  assert.ok(cards.children.every(c=>c.dataset.band==null));
+  const half=chain();
+  at+=86400000;half.date='2026-12-24';half.received=at;
+  for(const q of half.quotes){q.time+=86400000;q.symbol=q.symbol.replace('261223','261224');}
+  days=0;await window.observePremium(half);
+  assert.match(el('premiumReason').textContent,/Early close/);
+  assert.ok(cards.children.every(c=>c.dataset.band==null));
+});

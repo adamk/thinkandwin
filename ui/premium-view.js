@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
   const panel=el('premiumPanel'),choice=el('premiumDelta'),cards=el('premiumCards'),body=el('premiumRows');
-  const store=premiumStore(),names={P:'Put credit',C:'Call credit',I:'Iron condor'};
+  const store=premiumStore(),names={P:'Bull put',C:'Bear call',I:'Iron condor'};
   const clock=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'});
   const fmt=n=>n==null?'—':(n/100).toFixed(n%1?3:2);
   const node=(tag,text,cls)=>{
@@ -10,7 +10,7 @@
     if(cls)item.className=cls;
     return item;
   };
-  let frame=null,history=[],failure=false,prefix='',timer;
+  let frame=null,history=[],failure=false,timer;
   const enabled=()=>!document.hidden&&el(el('shadow').hidden?'ltAuto':'shAuto').checked;
   const feed=window.premiumFeed=premiumRefresh(enabled);
   function age(){
@@ -22,8 +22,8 @@
     const stale=seconds>=120;
     panel.toggleAttribute('data-expired',stale);
     const elapsed=seconds<180?seconds+'s':Math.floor(seconds/60)+'m';
-    el('premiumBrief').textContent=frame?prefix+(stale?'Stale · ':'')+'Updated '+elapsed+' ago':
-      'Waiting for a valid full chain';
+    el('premiumBrief').textContent=frame?(stale?'Stale · ':'')+'Updated '+elapsed+' ago':
+      'Waiting for quotes';
     const paused=entryWait()||now<entrySlowUntil;
     const refresh=!enabled()?'Meter auto-refresh off.':paused?'Meter refresh paused during quote recovery.':
       'Uses full chains from the desk or refreshes every 60s.';
@@ -43,32 +43,42 @@
   function draw(){
     const d=choice.value,rows=frame?.rows||{};
     el('premiumStamp').textContent=' · 20-point wings'+(frame?' · SPX '+frame.spot.toFixed(2)+' · '+clock.format(frame.received)+' ET':'');
-    const short=[];
-    cards.replaceChildren();
+    const detail=el('premiumStats'),reason=el('premiumReason');
+    el('premiumTarget').textContent=d+'Δ';
+    cards.replaceChildren();detail.replaceChildren();
+    cards.hidden=!frame;
+    const counts=[];
+    let rated=0;
     for(const [side,title] of Object.entries(names)){
       const key=side+d,q=rows[key];
       const stats=premiumBench.compare(q?.credit,history.map(row=>row[key]));
-      const card=node('div',null,'pcCard');
-      const label=node('div',null,'pcLabel');
-      label.append(node('span',title),node('strong',fmt(q?.credit)));
-      const meter=node('meter');
-      meter.min=0;meter.max=100;
-      meter.setAttribute('aria-label',title+' premium percentile');
-      const foot=node('div',null,'pcFoot');
-      if(stats.rank!=null){
-        card.dataset.band=stats.band;
-        meter.value=stats.rank;
-        meter.setAttribute('aria-valuetext','Percentile '+stats.rank);
-        const rank='P'+stats.rank;
-        foot.append(node('b',stats.label+' · '+rank),node('span','Median '+fmt(stats.median)+' · n='+stats.n));
-        short.push((side==='I'?'IC':side==='P'?'Put':'Call')+' '+rank);
-      }else{
-        meter.hidden=true;
-        foot.append(node('span',!q?'No matched quotes':failure||frame.close!==960?'No comparison':'Building history · '+stats.n+' / '+premiumBench.minimum));
+      const card=node('span',null,'pcCard'),label=node('span',null,'pcLabel');
+      const hasRank=stats.rank!=null;
+      label.append(node('span',title),node('b',hasRank?stats.label:fmt(q?.credit)));
+      card.append(label);
+      if(hasRank){
+        rated++;
+        card.dataset.band=String(stats.band);
+        const bar=node('span',null,'pcBar');
+        bar.setAttribute('role','meter');
+        bar.setAttribute('aria-label',title+' premium percentile');
+        bar.setAttribute('aria-valuenow',String(stats.rank));
+        bar.setAttribute('aria-valuetext',stats.label+', percentile '+stats.rank);
+        for(let i=0;i<5;i++)bar.append(node('span',null,i<=stats.band?'pcLit':'pcDim'));
+        card.append(bar);
+        detail.append(node('span',title+' · P'+stats.rank+' · Median '+fmt(stats.median)+' · n='+stats.n));
+      }else if(q&&frame.close===960&&!failure){
+        counts.push(stats.n);
+        detail.append(node('span',title+' · '+stats.n+' / '+premiumBench.minimum+' sessions'));
       }
-      card.append(label,meter,foot);cards.append(card);
+      cards.append(card);
     }
-    prefix=short.length?d+'Δ · '+short.join('  /  ')+' · ':'';
+    detail.hidden=!detail.children.length;
+    const progress=counts.length&&counts.every(n=>n===counts[0])?' · '+counts[0]+' / '+premiumBench.minimum:'';
+    reason.textContent=!frame?'':frame.close!==960?'Early close · Credits only':
+      failure?'History unavailable · Credits only':counts.length?
+      (rated?'Unrated spreads show credit':'Building history'+progress+' · Credits only'):'';
+    reason.hidden=!reason.textContent;
     age();
     body.replaceChildren();
     for(const delta of premiumBench.deltas){
@@ -101,7 +111,7 @@
     draw();
   };
   choice.onchange=draw;
-  panel.ontoggle=draw;
+  panel.ontoggle=age;
   document.addEventListener('visibilitychange',tick);
   draw();tick();
 })();

@@ -22,7 +22,9 @@ Use `https://127.0.0.1:8182` as the callback URL for each app you create. Includ
 
 ---
 
-**Beta 5.38 source (0.1.1-beta.5.38)** keeps Premium conditions visible between updates. The panel shows its own age and flags readings as stale at two minutes.
+**Beta 5.39 source (0.1.1-beta.5.39)** shows compact premium meters above the Paper and Live desks. Open **Details** for credits and historical comparisons.
+
+**Beta 5.38 source** keeps Premium conditions visible between updates. The panel shows its own age and flags readings as stale at two minutes.
 
 **Beta 5.37 source** keeps the last standard Paper iron condor preview visible between quotes. It uses wider timing limits for that simulation. Live quote validation is unchanged.
 
@@ -86,7 +88,7 @@ While expanded and visible, the panel requests `/api/gex/SPX` and `/api/gex/NDX`
 
 ## Premium conditions
 
-Open **Premium conditions** above the Paper or Live desk. Choose 5Δ, 10Δ or 15Δ to compare SPXW put spreads, call spreads and iron condors. The selector is independent of the order ticket. Each vertical is 20 points wide. The table shows the short strike’s distance from spot in points. Hover over its credit for the actual strikes and absolute delta.
+**Premium conditions** shows one to five filled segments for very thin, thin, normal, rich and very rich credits. These measure relative premium, independent of trade quality. If the panel lacks a comparison, it shows the credit without a meter. Open **Details** and choose 5Δ, 10Δ or 15Δ to compare SPXW put spreads, call spreads and iron condors. The selector is independent of the order ticket. Each vertical is 20 points wide. The table shows the short strike’s distance from spot in points. Hover over its credit for the actual strikes and absolute delta.
 
 The nearest eligible OTM short must be within two delta points of the target. Ties favor the farther strike. Credits are short bid minus long ask before fees, in index points. A condor combines both sides at the selected delta from the same snapshot. Quotes must be under five seconds old and within 1,500 ms of each other. A dash means the required data or a positive credit was unavailable. Natural prices do not guarantee fills.
 

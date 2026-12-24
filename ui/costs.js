@@ -162,16 +162,16 @@ function entryCredit(field,pair){
 }
 
 // Premium, width, budgets and fees in account cents. A nickel is $5 per spread.
-function ticketRisk({qty,width,limit,fees,trigger,buffer=0,cap,daily,power,trades,market=false,marketStop=false}){
+function ticketRisk({qty,width,limit,fees,trigger,buffer=0,cap,daily,power,trades,equity=power,fullWidth=false,market=false,marketStop=false}){
   const loss=width-limit, netRisk=loss+fees;
   if(![qty,width,limit,fees,trigger,buffer,cap].every(Number.isSafeInteger)||qty<1||qty>30||
      limit<=0||loss<=0||fees<0||cap<=0)throw Error('Enter a positive trade limit and valid credit.');
   const unit=(market?width:loss)+fees;
   const ceilings=[[30,'Order size'],[Math.floor(cap/unit),'Per-trade limit'],
-    [Math.floor(daily/unit),'Daily budget'],[Math.floor(power/unit),'Buying power or equity'],[trades>0?30:0,'Daily entry limit']];
+    [Math.floor(daily/unit),'Daily budget'],[Math.min(Math.floor(power/(fullWidth?width+fees:unit)),Math.floor(equity/unit)),'Buying power or equity'],[trades>0?30:0,'Daily entry limit']];
   const [count,reason]=ceilings.sort((a,b)=>a[0]-b[0])[0];
   const max=Math.max(0,count);
-  if(![daily,power,trades].every(Number.isSafeInteger))throw Error('Refresh balances and set daily risk limits.');
+  if(![daily,power,equity,trades].every(Number.isSafeInteger))throw Error('Refresh balances and set daily risk limits.');
   const stopCap=trigger&&!marketStop?trigger+buffer:null;
   const error=trigger&&(trigger>=width||stopCap>=width||buffer<0||buffer%500)?
     'Keep the stop below spread width. Use $0.05 steps.':

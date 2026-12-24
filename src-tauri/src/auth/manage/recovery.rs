@@ -754,6 +754,7 @@ fn change(o: &mut Order, broker: &V, limit: i64) -> Result<(), String> {
 }
 #[tauri::command]
 pub async fn replace_live(
+    funding_id: Option<String>,
     order: V,
     suffix: String,
     limit: i64,
@@ -782,7 +783,11 @@ pub async fn replace_live(
         return Err(CHANGED.into());
     }
     let token = account_token().await?;
-    let (mut a, base) = snapshot(&token).await?;
+    let (mut a, base) = if o.fill.is_none() {
+        crate::auth::portfolio::entry_snapshot(&token).await?
+    } else {
+        snapshot(&token).await?
+    };
     if base != o.base
         || a["suffix"] != suffix
         || !a["management"]["cancel"]
@@ -818,6 +823,7 @@ pub async fn replace_live(
             .ok_or(QUOTES)?
             + 15000;
     } else {
+        crate::auth::funding::verify(&a, funding_id.as_deref().ok_or(CHANGED)?)?;
         if !a["orders"].as_array().is_some_and(|ls|ls.iter().all(positions::terminal)){
             return Err(CHANGED.into())
         }
@@ -1110,6 +1116,9 @@ mod tests {
         assert!(funding(&a, 70, 65, 193500));
         assert!(!funding(&a, 70, 60, 194000));
         assert!(!funding(&a, 70, 75, 201000));
+        assert!(!funding(&json!({"equity":4000}), 70, 75, 192500));
+        assert!(!funding(&a, 140, 130, 195000));
+        assert!(funding(&json!({"power":10,"equity":4000}), 140, 130, 387000));
     }
     #[test]
     fn missing_ack_needs_unique_recent_complete_match() {

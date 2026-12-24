@@ -13,7 +13,7 @@
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.1-beta.5.41 · Public</p>
+<p id="aboutVersion">Version 0.1.1-beta.5.42 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>
@@ -290,7 +290,7 @@
 <div class="actionRow"><button id="returnPaper">Return to Paper</button><button id="acceptRisk" disabled>Accept &amp; Enable Live Trading</button></div>
 </div></details>
 <div id="brokerData" hidden>
-<div class="stats"><div>Net liquidation<strong id="brokerEquity"></strong></div><div>Cash balance<strong id="brokerCash"></strong></div><div>Options buying power<strong id="brokerPower" title="Current Schwab optionBuyingPower. Stock buying power is not used. Missing broker data is shown as unavailable and blocks new Live entries."></strong></div>
+<div class="stats"><div>Net liquidation<strong id="brokerEquity"></strong></div><div>Cash balance<strong id="brokerCash"></strong></div><div><span id="brokerPowerLabel">Options buying power</span><strong id="brokerPower"></strong><small id="brokerPowerSource"></small></div>
 <div>Entries today (ET)<strong id="brokerEntries" title="Filled same-day SPXW opening orders in the account snapshot.">—</strong></div></div>
 <div class="dailyBudget">
 <span>Daily loss budget <small>· SPXW before fees (ET)</small></span>
@@ -301,7 +301,12 @@
 <small>Same-day SPXW spreads · Eastern time · History before fees. New risk includes estimated fees. Each filled opening order counts once. New entries must fit their maximum loss within the remaining budget. Profits don’t enlarge it. This cannot cap actual losses.</small>
 <div class="ticketGrid"><label>Max risk per trade ($)<input id="ltCap" type="number" min="1" step=".01" value="2000"></label><label>Daily loss budget ($)<input id="dayLoss" type="number" min=".01" step=".01"></label><label>Max entries per day<input id="dayTrades" type="number" min="1" step="1"></label>
 <label id="resumeLabel" hidden>Type RESUME to unlock<input id="resumeCode" autocomplete="off"></label><button id="saveLimits">Save limits</button></div>
-<small>Applies to this computer. Pausing blocks new entries and entry replacements. Existing orders and exit monitors remain active.</small></details>
+<small>Applies to this computer. Pausing blocks new entries and entry replacements. Existing orders and exit monitors remain active.</small>
+<div id="fundingSettings" hidden>
+<label><input type="checkbox" id="allowNonMarginable" autocomplete="off"> Allow non-marginable buying power for Live trading</label>
+<small>Only when Schwab omits options buying power. Equivalence is unverified. This can enable real entries, adds and opening replacements for this account on this computer.</small>
+<button id="saveFunding" disabled>Save buying power setting</button> <small role="status" id="fundingStatus"></small>
+</div></details>
 <div id="liveReceipt" role="alert"></div><section id="livePositions" hidden aria-label="Live strategies"></section><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
 <details id="liveTicket" hidden><summary>New SPXW spread · DAY</summary>
 <div class="entryRefresh"><label><input type="checkbox" id="ltAuto" checked> Auto-refresh · <span id="ltCadence">5s</span></label><small id="ltAge"></small></div>

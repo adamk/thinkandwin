@@ -241,7 +241,7 @@ function monitorHealth(status,now){
           const confirmation=code.value;
           code.value='';busy=send.disabled=amount.disabled=code.disabled=true;
           receipt.textContent='Rechecking order before replacement…';
-          try{receipt.textContent=await call('replace_live',{order,suffix,limit,confirmation});}
+          try{receipt.textContent=await call('replace_live',{order,suffix,limit,confirmation,fundingId:data.fundingId});}
           catch(e){receipt.textContent=typeof e==='string'?e:'Replacement unconfirmed. Verify at Schwab.';}
           finally{
             busy=false;

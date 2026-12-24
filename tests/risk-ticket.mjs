@@ -35,3 +35,13 @@ test('new tickets reject market stops even with legacy preferences',()=>{
   assert.throws(()=>ctx.stopOptions(f,false),/Limit/);
   assert.throws(()=>ctx.stopOptions(f,true),/Limit/);
 });
+
+test('Live vertical funds reserve full width plus fees independently from net risk and equity',()=>{
+  const size=patch=>ctx.ticketRisk({...risk,fullWidth:true,power:200520,equity:186520,...patch}).max;
+  assert.equal(size({}),2);
+  assert.equal(size({power:200519}),1);
+  assert.equal(size({equity:186519}),1);
+  assert.equal(size({power:0}),0);
+  assert.equal(size({daily:186519}),1);
+  assert.equal(size({power:186520,fullWidth:false}),2);
+});

@@ -7,13 +7,17 @@ use chrono_tz::America::New_York;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as V};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Mutex,
 };
 
 const INCOMPLETE: &str = "Today's SPXW fills are incomplete. Check orders and positions at Schwab.";
 const PAUSED: &str = "New entries paused. Closing and cancellation remain available.";
 static FREEZE: AtomicBool = AtomicBool::new(false);
+static REVISION: AtomicU64 = AtomicU64::new(0);
+pub(super) fn revision() -> u64 {
+    REVISION.load(Ordering::SeqCst)
+}
 static WRITER: Mutex<()> = Mutex::new(());
 #[derive(Default, Serialize, Deserialize)]
 struct Settings {
@@ -31,6 +35,7 @@ fn read() -> Result<Settings, String> {
 fn save(s: &Settings) -> Result<(), String> {
     let item = account_entry("live-risk-v1")?;
     let raw = serde_json::to_string(s).map_err(|_| STORE_ERROR)?;
+    REVISION.fetch_add(1, Ordering::SeqCst);
     item.set_password(&raw).map_err(|_| STORE_ERROR)?;
     if item.get_password().map_err(|_| STORE_ERROR)? != raw {
         return Err(STORE_ERROR.into());

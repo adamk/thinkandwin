@@ -13,12 +13,13 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
     calls.push(cmd);
     if(cmd==='schwab_snapshot')return {date:'2026-12-16',received:now,quotes};
     if(cmd==='review_vertical'){
+      assert.equal(args.fundingId,'mock-binding');
       assert.equal(args.short,quotes[0].symbol);
       assert.equal(args.long,quotes[1].symbol);
       assert.equal(args.limit,70);assert.equal(args.quantity,side==='P'?1:2);
       if(side==='P'){assert.equal(args.exits.take,60);assert.equal(args.exits.multiple,20);assert.equal(args.exits.buffer,10);}
       else assert.equal(args.exits,null);
-      return {...args,reason,price:'0.70',risk:193000,expires:now+15000,nonce:'mock'};
+      return {...args,powerSource:'nonMarginable',reason,price:'0.70',risk:193000,expires:now+15000,nonce:'mock'};
     }
     assert.equal(cmd,'send_vertical');
     assert.equal(args.confirmation,'SEND 1234');
@@ -28,7 +29,7 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
   runInNewContext([read('costs'),read('book'),read('paper').split('(() => {')[0],read('ticket')].join('\n'),
     {el,window,dollars:String,setTimeout(){},clearTimeout(){}});
   async function start(){
-    window.resetTicket('1234');el('liveTicket').open=true;window.ticketBudget={power:500000,daily:500000,trades:5};
+    window.resetTicket('1234','mock-binding');el('liveTicket').open=true;window.ticketBudget={power:500000,daily:500000,trades:5};
     Object.assign(el('ltSide'),{value:side});
     el('ltFee').value='0.65';el('ltWidth').value='20';el('ltCap').value=side==='P'?'2000':'4000';el('ltDelta').value='10';
     await el('ltQuote').onclick();
@@ -70,6 +71,7 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
   reason=null;
   await start();
   assert.equal(el('ltConfirm').hidden,false);
+  assert.match(el('ltSummary').textContent,/Schwab non-marginable/);
   function type(v){el('ltText').value=v;el('ltText').oninput();}
   type('SEND 0000');assert.equal(el('ltSend').disabled,true);
   type('SEND 1234');assert.equal(el('ltSend').disabled,false);

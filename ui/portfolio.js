@@ -5,9 +5,50 @@
   const et=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
   const time=s=>Number.isFinite(Date.parse(s))?et.format(new Date(s))+' ET':'—';
   const refresh=el('brokerRefresh'),status=el('brokerStatus');
+  const allow=el('allowNonMarginable'),save=el('saveFunding'),message=el('fundingStatus');
   let generation=0;
+  function showFunding(data){
+    const fallback=data.powerSource==='nonMarginable';
+    el('brokerPowerLabel').textContent=fallback?'Buying power':'Options buying power';
+    el('brokerPowerSource').textContent=fallback?'Schwab · Non-marginable':
+      Number.isFinite(data.power)?'':'Unavailable from Schwab';
+    el('brokerPower').title=fallback?'Using Schwab non-marginable buying power. Options-specific balance unavailable.':
+      'Schwab options buying power. Stock buying power is never used.';
+    el('fundingSettings').hidden=!data.marginAccount&&!data.fallbackEnabled;
+    allow.checked=data.fallbackEnabled===true;
+    allow.disabled=typeof data.fallbackEnabled!=='boolean'||!data.fundingAccount;
+    save.disabled=true;
+    message.textContent=allow.disabled?'Setting unavailable. Check secure storage.':
+      data.entryRestricted?'Entries restricted. Check Schwab.':'Account •••• '+data.suffix;
+    const request=generation;
+    allow.onchange=()=>{
+      if(request!==generation||allow.disabled)return;
+      window.invalidateReview?.();
+      window.ticketBudget=null;
+      save.disabled=allow.checked===data.fallbackEnabled;
+      message.textContent=(save.disabled?'Refresh to restore sizing.':'Unsaved · Account •••• '+data.suffix);
+    };
+    save.onclick=async()=>{
+      if(request!==generation||save.disabled||allow.disabled||el('portfolio').hidden)return;
+      save.disabled=allow.disabled=true;
+      window.invalidateReview?.();
+      window.ticketBudget=null;
+      message.textContent='Saving…';
+      try{
+        await window.__TAURI__.core.invoke('set_live_funding',{accountKey:data.fundingAccount,enabled:allow.checked});
+        if(request===generation)await window.loadPortfolio();
+      }catch{
+        if(request===generation)message.textContent='Setting unverified. Refresh the account before trading.';
+      }
+    };
+  }
   window.clearPortfolio=()=>{
     generation++;
+    allow.checked=false;
+    allow.disabled=save.disabled=true;
+    allow.onchange=save.onclick=null;
+    message.textContent=el('brokerPowerSource').textContent='';
+    el('fundingSettings').hidden=true;
     window.resetTicket?.();
     window.manageOrders?.();
     el('brokerTitle').textContent='Schwab account';
@@ -62,7 +103,8 @@
       const end=Date.parse(data.asOf);
       const recent=orders.filter(o=>Date.parse(o.entered)>=end-60*86400000 && Date.parse(o.entered)<=end);
       showOrders('brokerHistory',recent);
-      window.resetTicket?.(data.suffix);
+      showFunding(data);
+      window.resetTicket?.(data.suffix,data.fundingId);
       window.showLimits?.(data);
       window.manageOrders?.(data);
       status.textContent='Snapshot · '+time(data.asOf)+' · Manual refresh';

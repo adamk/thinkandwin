@@ -61,7 +61,7 @@ fn blocked(a: &Value, risk: u64, funds: u64) -> Option<&'static str> {
     }
     None
 }
-fn exposure(a:&Value)->Value {
+pub(super) fn exposure(a:&Value)->Value {
     json!([a["management"]["fills"],a["daily"],a["fundingId"],
         a["equity"],a["maintenanceRequirement"],super::limits::revision()])
 }
@@ -192,6 +192,7 @@ pub async fn review_vertical(
         rules.nearest = true;
         rules.levels(limit as i64, (risk / 100 / quantity + limit) as i64)?;
     }
+    let expires = expires.min(super::funding::deadline(&a, Utc::now().timestamp_millis())?);
     let gross_risk = risk;
     let fee_reserve = round_trip(fee, quantity)?;
     let risk = gross_risk.checked_add(fee_reserve).filter(|r| *r <= cap)
@@ -238,7 +239,7 @@ pub async fn review_condor(
     let rules=exits.as_ref().map(|levels|levels.for_entry(&kind,&legs,&day,limit as i64)).transpose()?;
     let risk=loss+fee_reserve;
     let (market,until)=super::condor::quote(&legs,&day).await?;
-    let expires=until+10000; // Same 15s review lifetime. Send re-fetches all four legs.
+    let expires=(until+10000).min(super::funding::deadline(&a, Utc::now().timestamp_millis())?);
     let result=check(&a,&base,&payload,cap,risk,risk,fee_reserve,rules.is_some());
     let prior=result.as_ref().ok().and_then(|(_,p,_)|p.clone());
     let protection=result.as_ref().ok().and_then(|(_,_,p)|p.clone());
@@ -290,6 +291,7 @@ pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String
         let label=if kind=="RIC" {"Opening RIC"}else{"Opening IC"};
         (Some(book.market()),(book.oldest+5000).min(r.expires),label,5000,Some(book))
     }else{(r.market,r.expires,"Opening",15000,None)};
+    let deadline = deadline.min(super::funding::deadline(&a, Utc::now().timestamp_millis())?);
     super::limits::guard(&a, r.risk)?;
     if exposure(&a) != r.exposure || !session() || Utc::now().timestamp_millis() >= deadline {
         return Err(EXPIRED.into());

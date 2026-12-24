@@ -91,9 +91,9 @@ test('replace limit is limited to tracked working orders and binds confirmation 
     calls.push({cmd,args});return 'Acknowledged';
   };
   const window={__TAURI__:{core:{invoke}},loadPortfolio:async()=>{}};
-  runInNewContext(readFileSync('ui/costs.js','utf8')+'\n'+readFileSync('ui/manage.js','utf8'),{el,window,document:{createElement:node},clearTimeout(){}});
+  runInNewContext(readFileSync('ui/costs.js','utf8')+'\n'+readFileSync('ui/manage.js','utf8'),{el,window,document:{createElement:node},setTimeout(){},clearTimeout(){}});
   const order={id:'101',editable:true,status:'WORKING',kind:'NET_CREDIT',price:'0.7',legs:'mock'};
-  const data={suffix:'1234',fundingId:'bound',complete:true,positions:[],management:{tracked:'99',cancel:[order]}};
+  const data={suffix:'1234',replacementId:'bound',replacementExpires:Date.now()+15000,complete:true,positions:[],management:{tracked:'99',cancel:[order]}};
   window.manageOrders(data);
   assert.equal(el('cancelPanel').children.length,1);
   data.management.tracked='101';window.manageOrders(data);
@@ -104,7 +104,7 @@ test('replace limit is limited to tracked working orders and binds confirmation 
   code.value='REPLACE 101 0.65';code.oninput();assert.equal(send.disabled,false);
   await Promise.all([send.onclick(),send.onclick()]);
   assert.equal(calls.length,1);assert.equal(calls[0].cmd,'replace_live');
-  assert.equal(calls[0].args.limit,65);assert.equal(calls[0].args.fundingId,'bound');
+  assert.equal(calls[0].args.limit,65);assert.equal(calls[0].args.replacementId,'bound');
   order.status='PARTIALLY_FILLED';window.manageOrders(data);
   assert.equal(el('cancelPanel').children.length,1);
 });
@@ -122,4 +122,47 @@ test('startup requests recovery once and does not send a broker write',async()=>
   assert.equal(el('disarmLive').hidden,false);
   const main=readFileSync('src-tauri/src/main.rs','utf8');
   for(const cmd of ['restore_orders','replace_live'])assert.ok(main.includes('auth::manage::recovery::'+cmd));
+});
+
+test('opening replacements use a single dashboard authorization, independent of quote age',async()=>{
+  const nodes={},calls=[];
+  let now=1750000000000;
+  const node=()=>({children:[],append(...v){this.children.push(...v);},replaceChildren(){this.children=[];}});
+  const el=id=>nodes[id]??=node();
+  const window={__TAURI__:{core:{invoke:async(cmd,args)=>{
+    if(cmd==='monitor_status')return {};
+    calls.push({cmd,args});
+  }}},loadPortfolio:async()=>{}};
+  runInNewContext(readFileSync('ui/costs.js','utf8')+'\n'+readFileSync('ui/manage.js','utf8'),
+    {el,window,document:{createElement:node},Date:class extends Date{static now(){return now;}},setTimeout(){},clearTimeout(){}});
+  const order={id:'101',editable:true,status:'WORKING',kind:'NET_CREDIT',price:'0.7',legs:'mock'};
+  const data={suffix:'1234',fundingId:'ordinary',replacementId:'original',replacementExpires:now+15000,
+    complete:true,positions:[],management:{tracked:'101',cancel:[order]}};
+  function edit(row){
+    window.manageOrders(row);
+    const [,,,price,prompt,code,send]=el('cancelPanel').children[1].children;
+    price.value='0.65';price.oninput();
+    code.value='REPLACE 101 0.65';code.oninput();
+    return {prompt,send};
+  }
+  const first=edit(data);
+  now+=14999;
+  assert.equal(first.send.disabled,false);
+  now++;
+  await first.send.onclick();
+  assert.equal(calls.length,0);
+  assert.match(first.prompt.textContent,/refresh/i);
+  now+=1000;
+  assert.equal(edit(data).send.disabled,true);
+  const fresh=edit({...data,replacementId:'new',replacementExpires:now+15000});
+  assert.equal(fresh.send.disabled,false);
+  await first.send.onclick();assert.equal(calls.length,0);
+  await fresh.send.onclick();
+  assert.equal(calls[0].args.replacementId,'new');
+  assert.equal(edit({...data,replacementId:null,replacementExpires:now+5000}).send.disabled,true);
+  order.kind='NET_DEBIT';
+  const close=edit({...data,replacementId:null});
+  assert.equal(close.send.disabled,false);
+  await close.send.onclick();
+  assert.equal(calls[1].args.replacementId,null);
 });

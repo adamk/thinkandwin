@@ -211,6 +211,10 @@ pub(in crate::auth) fn entry(
     } else {
         empty()?;
         write(Journal::Order(o.clone()))?;
+        if !session() || Utc::now().timestamp_millis() >= deadline {
+            clear()?;
+            return Err("Entry expired before dispatch. Review again.".into());
+        }
     }
     Ok(o)
 }
@@ -752,9 +756,26 @@ fn change(o: &mut Order, broker: &V, limit: i64) -> Result<(), String> {
     o.payload["price"] = json!(format!("{}.{:02}", limit / 100, limit % 100));
     Ok(())
 }
+// Commit the pending intent before network I/O. If local persistence
+// consumes the remaining time, restore the tracked order before returning.
+// No broker request or dispatch record exists at this point.
+fn stage_replacement(
+    original: Order,
+    next: &Order,
+    mut persist: impl FnMut(Order) -> Result<(), String>,
+    still_valid: impl FnOnce() -> bool,
+) -> Result<(), String> {
+    persist(next.clone())?;
+    if !still_valid() {
+        persist(original)?;
+        return Err("Replacement expired or changed. Refresh and check the original order.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn replace_live(
-    funding_id: Option<String>,
+    replacement_id: Option<String>,
     order: V,
     suffix: String,
     limit: i64,
@@ -782,6 +803,11 @@ pub async fn replace_live(
     {
         return Err(CHANGED.into());
     }
+    let approval = if o.fill.is_none() {
+        Some(crate::auth::funding::take_replacement(replacement_id.as_deref(), &order)?)
+    } else {
+        None
+    };
     let token = account_token().await?;
     let (mut a, base) = if o.fill.is_none() {
         crate::auth::portfolio::entry_snapshot(&token).await?
@@ -823,7 +849,7 @@ pub async fn replace_live(
             .ok_or(QUOTES)?
             + 15000;
     } else {
-        crate::auth::funding::verify(&a, funding_id.as_deref().ok_or(CHANGED)?)?;
+        approval.as_ref().ok_or(CHANGED)?.check(&a, Utc::now().timestamp_millis())?;
         if !a["orders"].as_array().is_some_and(|ls|ls.iter().all(positions::terminal)){
             return Err(CHANGED.into())
         }
@@ -859,6 +885,7 @@ pub async fn replace_live(
     }
     let url = format!("{base}/orders/{id}");
     let broker = crate::auth::account_get(&url, &token).await?;
+    let original = o.clone();
     change(&mut o, &broker, limit)?;
     let http = client()?;
     if !session() || today() != o.day || Utc::now().timestamp_millis() >= deadline {
@@ -868,7 +895,14 @@ pub async fn replace_live(
         crate::auth::limits::guard(&a, risk)?;
     }
     o.previous_trace=std::mem::replace(&mut o.trace,uuid::Uuid::new_v4().to_string());
-    write(Journal::Order(o.clone()))?;
+    if let Some(auth) = &approval {
+        auth.check(&a, Utc::now().timestamp_millis())?;
+    }
+    stage_replacement(original, &o, |order| write(Journal::Order(order)), || {
+        let now = Utc::now().timestamp_millis();
+        now < deadline && session() && today() == o.day
+            && approval.as_ref().is_none_or(|auth| auth.check(&a, now).is_ok())
+    })?;
     o.dispatch(submitted,if o.fill.is_some(){"Closing replacement"}else{"Opening replacement"},market,15000);
     let result = http
         .put(url)
@@ -1042,6 +1076,30 @@ mod tests {
             assert_eq!(phase(&broker), Phase::Filled);
         }
     }
+    #[test]
+    fn slow_replacement_write_restores_original_without_dispatch() {
+        let (original, broker) = working();
+        let before = serde_json::to_value(&original).unwrap();
+        let mut next = original.clone();
+        change(&mut next, &broker, 65).unwrap();
+        for ready in [true, false] {
+            let mut writes = Vec::new();
+            let mut dispatched = false;
+            let result = stage_replacement(original.clone(), &next, |o| {
+                writes.push(serde_json::to_value(o).unwrap());
+                Ok(())
+            }, || ready).map(|_| dispatched = true);
+            assert_eq!(result.is_ok(), ready);
+            assert_eq!(dispatched, ready);
+            assert_eq!(writes[0]["payload"]["price"], "0.65");
+            if !ready {
+                assert_eq!(writes.len(), 2);
+                assert_eq!(writes[1], before);
+            }
+        }
+        assert!(stage_replacement(original, &next, |_| Err(STORAGE.into()), || true).is_err());
+    }
+
     #[test]
     fn recovery_preserves_authorization_and_replacement_is_one_shot() {
         let (mut o, b) = working();

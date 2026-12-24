@@ -75,10 +75,12 @@ fn project_orders(result: Result<V, String>) -> (Vec<V>, Option<String>) {
 #[tauri::command]
 pub async fn account_dashboard() -> Result<V, String> {
     let _guard = ACCOUNT_SESSION.lock().await;
+    super::funding::invalidate_replacement();
     let token = account_token().await?;
     let (mut a, base) = entry_snapshot(&token).await?;
     super::manage::recovery::decorate(&mut a, &base);
     a["limits"] = super::limits::settings();
+    super::funding::display_replacement(&mut a);
     Ok(a)
 }
 

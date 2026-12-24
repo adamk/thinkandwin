@@ -22,7 +22,7 @@ Use `https://127.0.0.1:8182` as the callback URL for each app you create. Includ
 
 ---
 
-**Beta 5.42 source (0.1.1-beta.5.42)** adds an optional [Live buying power fallback](docs/options-buying-power.md). When Schwab omits options buying power, a margin account can use its non-marginable balance for real entries, adds and opening replacements. Equivalence is unverified. The setting defaults to off for each account. Enable it under **Live → Risk Settings → Allow non-marginable buying power for Live trading → Save buying power setting**. Live credit verticals now reserve the full width plus estimated round-trip fees against buying power.
+**Beta 5.42 source (0.1.1-beta.5.42)** adds an optional [Live buying power fallback](docs/options-buying-power.md). When Schwab omits options buying power, a margin account can use its non-marginable balance for real entries, adds and opening replacements. Equivalence is unverified. The setting defaults to off for each account. Enable it under **Live → Risk Settings → Allow non-marginable buying power for Live trading → Save buying power setting**. Live credit verticals now reserve the full width plus estimated round-trip fees against buying power. Refresh the account before replacing an opening limit. Funding expires at 15 seconds even if quotes are fresh.
 
 **Beta 5.41 source** keeps the last valid Paper bull put and bear call previews visible during quote gaps.
 

@@ -220,7 +220,15 @@ function monitorHealth(status,now){
         amount.type='number';amount.min='0.05';amount.step='0.05';
         code.autocomplete='off';
         edit.append(node('summary','Replace limit · #'+order.id+' · '+order.price+' pts'),node('p','Schwab •••• '+suffix+' · '+order.legs+' · DAY. The original may fill first.'),label,amount,prompt,code,send);
+        const opening=order.kind==='NET_CREDIT';
         const check=()=>{
+          if(opening&&(!data.replacementId||!Number.isSafeInteger(data.replacementExpires)||
+            Date.now()>=data.replacementExpires)){
+            code.value='';
+            send.disabled=true;
+            prompt.textContent='Refresh the account to recheck opening funds. The original order may still fill.';
+            return;
+          }
           const x=Number(amount.value),limit=Math.round(x*100);
           const valid=Number.isSafeInteger(limit)&&limit>0&&limit%5===0&&Math.abs(x*100-limit)<1e-6&&x!==Number(order.price);
           const phrase='REPLACE '+order.id+' '+pts(limit);
@@ -230,6 +238,9 @@ function monitorHealth(status,now){
         };
         amount.oninput=()=>{code.value='';check();};
         code.oninput=check;check();
+        if(opening&&data.replacementId&&Number.isSafeInteger(data.replacementExpires)){
+          setTimeout(()=>{if(snapshot===data)check();},Math.max(0,data.replacementExpires-Date.now()));
+        }
         send.onclick=async()=>{
           const limit=check();
           if(el('portfolio').hidden||busy||send.disabled||snapshot!==data)return;
@@ -241,7 +252,7 @@ function monitorHealth(status,now){
           const confirmation=code.value;
           code.value='';busy=send.disabled=amount.disabled=code.disabled=true;
           receipt.textContent='Rechecking order before replacement…';
-          try{receipt.textContent=await call('replace_live',{order,suffix,limit,confirmation,fundingId:data.fundingId});}
+          try{receipt.textContent=await call('replace_live',{order,suffix,limit,confirmation,replacementId:opening?data.replacementId:null});}
           catch(e){receipt.textContent=typeof e==='string'?e:'Replacement unconfirmed. Verify at Schwab.';}
           finally{
             busy=false;

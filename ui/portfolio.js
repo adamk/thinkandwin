@@ -11,7 +11,9 @@
     const fallback=data.powerSource==='nonMarginable';
     el('brokerPowerLabel').textContent=fallback?'Buying power':'Options buying power';
     el('brokerPowerSource').textContent=fallback?'Schwab · Non-marginable':
-      Number.isFinite(data.power)?'':'Unavailable from Schwab';
+      Number.isFinite(data.power)?'':
+      Number.isFinite(data.nonMarginableReference)?'Non-marginable '+usd(data.nonMarginableReference)+' · Reference only':
+      'Unavailable from Schwab';
     el('brokerPower').title=fallback?'Using Schwab non-marginable buying power. Options-specific balance unavailable.':
       'Schwab options buying power. Stock buying power is never used.';
     el('fundingSettings').hidden=!data.marginAccount&&!data.fallbackEnabled;

@@ -63,6 +63,18 @@ fn resolve(account: &V, enabled: bool) -> (Option<f64>, &'static str) {
 
 fn project(a: &mut V, account: &V, key: &str, pref: Option<bool>) {
     let (power, source) = resolve(account, pref == Some(true));
+    let b = &account["currentBalances"];
+    // Never put a display-only balance into the spendable power field.
+    let reference = if pref == Some(false) && account["type"] == "MARGIN"
+        && b.get("optionBuyingPower").is_none() {
+        amount(&b["buyingPowerNonMarginableTrade"])
+    } else {
+        None
+    };
+    a["nonMarginableReference"] = json!(reference);
+    // Only bind changing equity and collateral during the short review lifetime.
+    // Opening a review always reads them afresh, independently of the dashboard.
+    a["maintenanceRequirement"] = json!(b["maintenanceRequirement"].as_f64());
     let restricted = account["isClosingOnlyRestricted"] == true ||
         account["currentBalances"]["isInCall"] == true;
     a["power"] = json!(power);
@@ -118,6 +130,23 @@ mod tests {
             for enabled in [true,false] {
                 assert_eq!(resolve(&row,enabled),(expected,if expected.is_some() {"options"} else {"unavailable"}));
             }
+        }
+    }
+
+    #[test]
+    fn reference_is_never_spendable_or_shown_over_an_explicit_field() {
+        let mut a = json!({"type":"MARGIN","currentBalances":{"buyingPowerNonMarginableTrade":4000}});
+        let mut view = json!({});
+        project(&mut view,&a,"fixture",Some(false));
+        assert_eq!(view["nonMarginableReference"].as_f64(),Some(4000.));
+        assert!(view["power"].is_null());
+        project(&mut view,&a,"fixture",Some(true));
+        assert!(view["nonMarginableReference"].is_null());
+        assert_eq!(view["power"].as_f64(),Some(4000.));
+        for explicit in [V::Null,json!(-1),json!(0),json!(3500)] {
+            a["currentBalances"]["optionBuyingPower"] = explicit;
+            project(&mut view,&a,"fixture",Some(false));
+            assert!(view["nonMarginableReference"].is_null());
         }
     }
 

@@ -62,7 +62,8 @@ fn blocked(a: &Value, risk: u64, funds: u64) -> Option<&'static str> {
     None
 }
 fn exposure(a:&Value)->Value {
-    json!([a["management"]["fills"],a["daily"],a["fundingId"],super::limits::revision()])
+    json!([a["management"]["fills"],a["daily"],a["fundingId"],
+        a["equity"],a["maintenanceRequirement"],super::limits::revision()])
 }
 fn check(a:&Value,base:&str,payload:&Value,cap:u64,risk:u64,funds:u64,fee:u64,auto:bool)
     ->Result<(usize,Option<Value>,Option<Value>),String>{
@@ -389,9 +390,25 @@ fn live_funds_cover_width_and_fees_but_equity_and_daily_risk_use_net_loss() {
     a["daily"] = json!({"reconciled":true,"reserved":50000});
     assert_eq!(blocked(&a,risk,risk),None);
     let reviewed = exposure(&a);
+    for key in ["equity","maintenanceRequirement"] {
+        let mut changed = a.clone();
+        changed[key] = json!(3999.99);
+        assert_ne!(exposure(&changed),reviewed);
+    }
     a["fundingId"] = json!("changed");
     assert_ne!(exposure(&a),reviewed);
     a["fundingId"] = json!("current");
     a["daily"]["reserved"] = json!(55000);
     assert_ne!(exposure(&a),reviewed);
+}
+
+#[test]
+fn full_width_limit_applies_before_the_fourth_spread() {
+    let a = json!({"power":4000,"equity":4000,"complete":true,"orders":[],"positions":[]});
+    for n in 1..=4 {
+        let risk = 90000*n + round_trip(65,n).unwrap();
+        let funds = vertical_funds(risk,100,n).unwrap();
+        assert_eq!(funds,100260*n);
+        assert_eq!(blocked(&a,risk,funds).is_none(),n <= 3);
+    }
 }

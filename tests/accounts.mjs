@@ -128,3 +128,23 @@ test('Live funding opt-in is explicit, bound to the snapshot and cleared on depa
   const n=calls.length;
   await late();assert.equal(calls.length,n);
 });
+
+test('a reference-only balance cannot size Live entries or hide zero options power',async()=>{
+  const fields={},el=id=>fields[id]??={replaceChildren(){this.textContent='';}};
+  const row={fundingAccount:'mock',marginAccount:true,suffix:'0000',fallbackEnabled:false,
+    equity:4000,power:null,powerSource:'unavailable',nonMarginableReference:4000,
+    limits:{loss:500000,trades:3},daily:{pnl:0,trades:0,flat:true},positions:[],orders:[],complete:true};
+  const window={__TAURI__:{core:{invoke:async()=>({...row})}}};
+  runInNewContext(['portfolio','limits'].map(n=>readFileSync('ui/'+n+'.js','utf8')).join('\n'),{window,el,dollars:String});
+  await window.loadPortfolio();
+  assert.match(el('brokerPowerSource').textContent,/Non-marginable \$4,000.00 · Reference only/);
+  assert.equal(el('brokerPower').textContent,'—');
+  assert.equal(window.ticketBudget,null);
+  row.power=0;row.powerSource='options';
+  await window.loadPortfolio();
+  assert.equal(el('brokerPowerSource').textContent,'');
+  assert.equal(window.ticketBudget.power,0);
+  row.power=4000;row.entryRestricted=true;
+  await window.loadPortfolio();
+  assert.equal(window.ticketBudget,null);
+});

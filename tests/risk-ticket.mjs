@@ -45,3 +45,10 @@ test('Live vertical funds reserve full width plus fees independently from net ri
   assert.equal(size({daily:186519}),1);
   assert.equal(size({power:186520,fullWidth:false}),2);
 });
+
+test('four 10-point Live verticals fit net loss but exceed a 4000 funding ceiling',()=>{
+  const r=ctx.ticketRisk({...risk,qty:4,limit:10000,cap:400000,daily:400000,power:400000,equity:400000,fullWidth:true});
+  assert.equal(r.risk,361040);
+  assert.equal(r.max,3);
+  assert.equal(r.limitedBy,'Buying power or equity');
+});

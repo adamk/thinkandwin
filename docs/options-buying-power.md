@@ -1,6 +1,6 @@
 # Live buying power
 
-The default source is Schwab’s `securitiesAccount.currentBalances.optionBuyingPower`. When the field is missing, Live normally shows **—** and blocks new entries.
+The default source is Schwab’s `securitiesAccount.currentBalances.optionBuyingPower`. When the field is missing, Live blocks new entries by default. If a valid non-marginable balance is available on a margin account, the dashboard shows it separately as **Reference only** until you opt in.
 
 ## Optional fallback for margin accounts
 
@@ -21,7 +21,7 @@ Only current balances qualify. General buying power, stock or intraday buying po
 
 - Live sizes new credit verticals against the full strike width × 100 × quantity plus estimated round-trip fees. For example, two 10-point spreads with $0.45 per contract require $2,003.60 of buying power. At a 0.50 credit, the separate net risk estimate is $1,903.60.
 - Iron condors and reverse iron condors use package maximum loss plus estimated round-trip fees. The equity, per-trade and remaining daily limits independently check net risk. Adds still require position reconciliation and must fit the combined per-trade cap.
-- Review and final confirmation each fetch a fresh account snapshot. A changed account, funding source, amount, preference or reconciled exposure invalidates the review. Refresh and review again. Live disclosure, manual confirmation, quote checks and entry limits still apply.
+- Review and final confirmation each fetch a fresh account snapshot. A changed account, funding source, amount, preference, equity, reported maintenance requirement or reconciled exposure invalidates the review. Refresh and review again. Live disclosure, manual confirmation, quote checks and entry limits still apply.
 - An opening vertical replacement rechecks its additional funding requirement against a fresh snapshot. Canceling, closing and protective monitoring remain independent of the funding preference.
 
 The review is local. This feature makes no Schwab order-preview request and leaves Paper trading unchanged.

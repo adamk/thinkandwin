@@ -22,7 +22,9 @@ Use `https://127.0.0.1:8182` as the callback URL for each app you create. Includ
 
 ---
 
-**Beta 5.40 source (0.1.1-beta.5.40)** supports optional private historical references for Premium conditions. Public builds continue to build history from Schwab quotes automatically.
+**Beta 5.41 source (0.1.1-beta.5.41)** keeps the last valid Paper bull put and bear call previews visible during quote gaps.
+
+**Beta 5.40 source** supports optional private historical references for Premium conditions. Public builds continue to build history from Schwab quotes automatically.
 
 **Beta 5.39 source** shows compact premium meters above the Paper and Live desks. Open **Details** for credits and historical comparisons.
 
@@ -140,6 +142,8 @@ Paper and the expanded Live entry ticket refresh quotes automatically while visi
 **Four-contract quotes.** Manual IC and reverse IC previews in Paper and Live wait for complete strikes and widths. After validating the contracts against the same-day SPXW chain, the app can request all four in one quote call. The status shows **Four contracts** for a targeted response. Delta and straddle selection still require the chain. The app uses the discovery snapshot for that poll and never follows a rejected four-contract request with a second chain request. Live order checks and protective monitors still validate independently.
 
 The app shares simultaneous requests for the same set of strikes. An in-flight full chain can serve a narrower request. While other Paper positions need a shared snapshot, automatic entry previews can join that request. These changes reduce duplicate calls and data volume. Schwab can still limit requests, especially when several applications share market data.
+
+**Paper vertical preview.** Bull puts and bear calls require both quotes to be under 8,000 ms old and no more than 5,000 ms apart when previewing or submitting a simulated limit. The last valid credit, risk estimates, summary and payoff remain visible for reference during quote gaps. The timestamp is Eastern. Review and entry stay disabled until a valid refresh. Changing the ticket clears the previous reference. Simulated fills and protective monitoring still require new quotes under 5,000 ms old and no more than 1,500 ms apart. Live rules are unchanged.
 
 **Paper condor preview.** Each tick on the horizontal axis marks a strike. When quotes expire or the feed pauses, the chart turns gray and shows the last valid preview with its Eastern time and limit. For standard iron condors, the last automatic credit, risk estimates and summary stay visible in gray for reference. Review and entry are disabled until a valid snapshot arrives. A custom price remains your own input. Refreshing indicates a request in progress. A full-chain timestamp on Premium conditions is independent of the four-contract ticket. The ticket needs fresh prices to submit, and editing the ticket clears the old preview. If quotes disagree, the warning identifies the delayed leg and the time gap.
 

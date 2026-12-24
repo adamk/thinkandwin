@@ -251,3 +251,7 @@ section.tradeRisk,section#shPosition{display:block}
 #shTicket[data-reference] :is(.riskGrid,.riskGrid strong,#shEstimateNote,#shPrice:read-only),
 #shadow #shSummary[data-reference]{color:#9caec0}
 #shadow #shSubmit:disabled{background:#314150;color:#b9cad7;cursor:default}
+#shTicket[data-reference] #shVisual > div:first-child > strong:first-child::before{content:"Last preview · "}
+#shTicket[data-reference] #shVisual{filter:grayscale(1);opacity:.8}
+#shPicker[data-expired] strong,#shPicker[data-expired] summary{color:#9caec0}
+#shPicker[data-expired] button{cursor:default;opacity:.6}

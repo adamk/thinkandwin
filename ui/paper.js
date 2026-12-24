@@ -1,8 +1,10 @@
 'use strict';
-function matchDelta(snapshot,side,width,target,now,pricing) {
+function matchDelta(snapshot,side,width,target,now,pricing,validate=paperPair,onRejected) {
   if(!Number.isInteger(width)||width<=0||![5,10,15,20].includes(target)) return null;
-  const fresh=q=>q.side===side && now>=q.time && now-q.time<15000;
-  const legs=snapshot.quotes.filter(fresh);
+  // For Paper, let the pair validator identify the delayed leg even on the first search.
+  const legs=snapshot.quotes.filter(q=>q.side===side &&
+    (validate===paperPreviewPair || (now>=q.time && now-q.time<15000)));
+  let rejected;
   const direction=side==='P'?-1:1;
   const candidates=[];
   for(const q of legs) {
@@ -13,14 +15,18 @@ function matchDelta(snapshot,side,width,target,now,pricing) {
     const wing=legs.find(x=>x.strike===q.strike+direction*width);
     if(!wing) continue;
     try {
-      const p=paperPair(snapshot,q.symbol,wing.symbol,now);
+      const p=validate(snapshot,q.symbol,wing.symbol,now);
       if(p.credit<=0||p.debit>=p.width)continue;
       const raw=pricing==='Mid'?(p.credit+p.debit)/2:p.credit;
       if(['Mid','Natural'].includes(pricing)&&Math.ceil(raw/500)*500>=p.width)continue;
-    } catch { continue; }
+    } catch(e) {
+      if(onRejected&&(!rejected||error<rejected.error))rejected={error,reason:e.message};
+      continue;
+    }
     candidates.push({q,error:Math.round(error*1e6)});
   }
   candidates.sort((a,b)=>a.error-b.error||Math.abs(a.q.delta)-Math.abs(b.q.delta));
+  if(!candidates.length&&rejected)onRejected(rejected.reason);
   return candidates[0]?.q || null;
 }
 // Older single-spread journals support exits and export only.

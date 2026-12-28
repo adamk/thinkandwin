@@ -8,6 +8,7 @@
   const invoke=(command,args={})=>window.__TAURI__.core.invoke(command,args);
   async function act(action) {
     if(busy) return;
+    if(action!=='check')window.entryArm?.bind();
     busy=true;
     const args=action==='begin'?{client:client.value,secret:secret.value}:
       action==='finish'?{callback:redirect.value}:{};

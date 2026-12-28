@@ -24,13 +24,13 @@ test('manual exit marks expire, require price-bound confirmation and prevent dup
     assert.deepEqual(stats.children.map(col=>col.children[0].textContent),['40','57.1%','0.30']);
     const [,,label,use,,,code,send]=form.children;
     use.onclick();
-    code.value='CLOSE 1234 0.30';code.oninput();
+    code.checked=true;code.oninput();
     assert.equal(send.disabled,false);
     return {send,price:label.children[0],code};
   }
   const first=await show();
   first.price.value='0.35';first.price.oninput();
-  assert.equal(first.code.value,'');
+  assert.equal(first.code.checked,false);
   assert.equal(first.send.disabled,true);
   const second=await show();
   expiry();await second.send.onclick();
@@ -71,15 +71,15 @@ test('Live scales out only the confirmed quantity, invalidates edits and locks p
   assert.equal(count.max,'20');
   use.onclick();
   for(const n of [0,21,2.5]){
-    count.value=String(n);count.oninput();code.value='CLOSE 1234 '+n+' 0.30';code.oninput();
+    count.value=String(n);count.oninput();code.checked=true;code.oninput();
     assert.equal(send.disabled,true);
   }
-  count.value='5';count.oninput();code.value='CLOSE 1234 5 0.30';code.oninput();
+  count.value='5';count.oninput();code.checked=true;code.oninput();
   assert.equal(send.disabled,false);
   count.value='7';count.oninput();
-  assert.equal(code.value,'');assert.equal(send.disabled,true);
+  assert.equal(code.checked,false);assert.equal(send.disabled,true);
   assert.match(summary.textContent,/Cost 210 .*283.5.*\n.*13 still open/);
-  code.value='CLOSE 1234 7 0.30';code.oninput();
+  code.checked=true;code.oninput();
   await Promise.all([send.onclick(),send.onclick()]);
   assert.equal(calls.length,1);
   assert.equal(calls[0].args.quantity,7);

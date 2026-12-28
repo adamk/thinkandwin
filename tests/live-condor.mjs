@@ -14,7 +14,7 @@ const legs=quotes.map(q=>q.symbol);
 function desk(script,invoke){
   const node=()=>({children:[],value:'',replaceChildren(){this.children=[];},append(...n){this.children.push(...n);},setAttribute(){}});
   const fields={},el=id=>fields[id]??=node();
-  const window={__TAURI__:{core:{invoke}},syncMonitor:async()=>{},loadPortfolio:async()=>{}};
+  const window={entryArm:{current:()=> 'mock-arm'},__TAURI__:{core:{invoke}},syncMonitor:async()=>{},loadPortfolio:async()=>{}};
   let now=time;
   runInNewContext(base+'\n'+source([script]),{window,el,Date:class extends Date{static now(){return now;}},
     document:{createElement:node,createElementNS:node},setTimeout(){},clearTimeout(){},dollars:String});
@@ -57,15 +57,13 @@ for(const kind of ['IC','RIC']){
     bad=false;f('Cap').oninput();await f('Review').onclick();
     assert.equal(f('Confirm').hidden,false);
     for(const id of legs)assert.ok(f('Summary').textContent.includes(id));
-    const confirm=v=>{f('Text').value=v;f('Text').oninput();};
-    confirm('SEND 1234');assert.equal(f('Send').disabled,true);
-    confirm('SEND '+kind+' 1234');assert.equal(f('Send').disabled,false);
+    assert.equal(f('Send').disabled,false);
     f('CW').oninput();await f('Send').onclick();assert.equal(sent.length,0);
-    await f('Review').onclick();confirm('SEND '+kind+' 1234');
+    await f('Review').onclick();
     await Promise.all([f('Send').onclick(),f('Send').onclick()]);
     assert.equal(sent.length,1);assert.equal(sent[0][0],'send_vertical');
     assert.equal(sent[0][1].confirmation,'SEND '+kind+' 1234');
-    f('Cap').oninput();await f('Review').onclick();confirm('SEND '+kind+' 1234');
+    f('Cap').oninput();await f('Review').onclick();
     expire();await f('Send').onclick();assert.equal(sent.length,1);
   });
   test(kind+' Live close shows four inverse instructions, limits and signed P&L',async()=>{
@@ -89,7 +87,7 @@ for(const kind of ['IC','RIC']){
       qty.children[0].value='1';use.onclick();
       assert.match(summary.textContent,reverse?/Buy to close 1 SPXW  261223P06975000/:/Sell to close 1 SPXW  261223P06975000/);
       for(const id of legs)assert.ok(summary.textContent.includes(id));
-      code.value='CLOSE '+kind+' 1234 1 '+(reverse?'1.90':'2.10');code.oninput();
+      code.checked=true;code.oninput();
       assert.equal(send.disabled,false);
       return send;
     }
@@ -144,13 +142,11 @@ for(const kind of ['IC','RIC']){
     await f('Review').onclick();
     assert.match(f('Summary').textContent,reverse?/Target credit ≥ 3.00.*Stop credit ≤ 1.00/:/Target debit ≤ 1.00.*Stop debit ≥ 3.00.*Either side/);
     assert.match(f('Summary').textContent,/3:40 PM ET/);
-    const code=text=>{f('Text').value=text;f('Text').oninput();};
-    code('SEND '+kind+' 1234');assert.equal(f('Send').disabled,true);
     const authorization='SEND '+kind+' AUTO 1234';
-    code(authorization);assert.equal(f('Send').disabled,false);
+    assert.equal(f('Send').disabled,false);
     f('Timer').oninput();
     await f('Send').onclick();assert.equal(calls.length,0);
-    await f('Review').onclick();code(authorization);
+    await f('Review').onclick();
     await Promise.all([f('Send').onclick(),f('Send').onclick()]);
     assert.equal(calls.length,1);
     assert.equal(calls[0][1].confirmation,authorization);
@@ -170,7 +166,7 @@ for(const kind of ['IC','RIC']){
       if(name==='monitor_status')return monitor;
       sent.push([name,args]);
     };
-    const window={__TAURI__:{core:{invoke}}};
+    const window={entryArm:{current:()=> 'mock-arm'},__TAURI__:{core:{invoke}}};
     runInNewContext(base+'\n'+source(['manage']),{el,window,document:{createElement:node},Option:class{},
       Date:class extends Date{static now(){return time;}},setTimeout(){},clearTimeout(){}});
     const fill={kind,legs,id:'42',quantity:1,opened:2,gross:400,width:3000,day:'261224'};
@@ -180,12 +176,12 @@ for(const kind of ['IC','RIC']){
     const [,,grid,summary,label,arm]=editor();
     assert.match(summary.textContent,/12:40 PM ET/);
     const [code]=label.children;
-    const enter=v=>{code.value=v;code.oninput();};
-    enter('ARM '+kind+' 1234 2');assert.equal(arm.disabled,true);
-    enter('ARM '+kind+' 1234 1');assert.equal(arm.disabled,false);
+    const enter=v=>{code.checked=v;code.oninput();};
+    enter(false);assert.equal(arm.disabled,true);
+    enter(true);assert.equal(arm.disabled,false);
     const goal=grid.children[0].children[0];
     goal.value=reverse?'3':'1';goal.oninput();assert.equal(arm.disabled,true);
-    enter('ARM '+kind+' 1234 1');
+    enter(true);
     await Promise.all([arm.onclick(),arm.onclick()]);
     assert.equal(sent.length,1);
     assert.equal(sent[0][0],'arm_condor');
@@ -195,7 +191,7 @@ for(const kind of ['IC','RIC']){
     const [,,tools,,prompt,update]=editor();
     assert.equal(tools.children[1].children[0].value,reverse?'1.00':'3.00');
     const input=prompt.children[0];
-    input.value='UPDATE '+kind+' 1234 1';input.oninput();await update.onclick();
+    input.checked=true;input.oninput();await update.onclick();
     assert.equal(sent[1][1].key,'old');
     assert.deepEqual({...sent[1][1].exits},expected);
     fill.working=true;window.manageOrders(data);

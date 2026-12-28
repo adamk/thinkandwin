@@ -255,3 +255,5 @@ section.tradeRisk,section#shPosition{display:block}
 #shTicket[data-reference] #shVisual{filter:grayscale(1);opacity:.8}
 #shPicker[data-expired] strong,#shPicker[data-expired] summary{color:#9caec0}
 #shPicker[data-expired] button{cursor:default;opacity:.6}
+#portfolio #ltSend:not(:disabled){background:#a51f32;color:white;font-weight:700;padding:12px 16px;white-space:normal;height:auto}
+#portfolio input[type=checkbox]{width:auto;accent-color:#61e1bd}

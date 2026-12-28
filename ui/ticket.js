@@ -3,7 +3,7 @@
   const field=k=>el('lt'+k);
   const invoke=(name,args)=>window.__TAURI__.core.invoke(name,args);
   const note=text=>field('Summary').textContent=text;
-  const send=field('Send'), review=field('Review'), confirm=field('Confirm'), input=field('Text');
+  const send=field('Send'), review=field('Review'), confirm=field('Confirm');
   let additionId,suffix,fundingId,chain,version=0,timer,approved,sending=false;
   let locked=false;
   const four=()=>['IC','RIC'].includes(field('Side').value);
@@ -71,7 +71,6 @@
     approved=null;
     riskView(field,null);
     field('Costs').textContent='';
-    input.value='';
     send.disabled=confirm.hidden=review.disabled=true;
     if(field('Price').readOnly)field('Price').value='';
     if(typeof condorView!=='undefined'){
@@ -250,6 +249,8 @@
   };
   review.onclick=async()=>{
     if(review.disabled||sending)return;
+    const armToken=window.entryArm.current();
+    if(!armToken){note('Arm live entries above before reviewing.');return;}
     let args;
     const costs=field('Costs').textContent;
     try{
@@ -272,7 +273,7 @@
     const snapshot=field('EstimateNote').textContent;
     window.strikePicker?.(field,null);
     refresh.freeze(true);field('Quote').disabled=true;
-    version++;clearTimeout(timer);approved=null;input.value='';send.disabled=confirm.hidden=review.disabled=true;
+    version++;clearTimeout(timer);approved=null;send.disabled=confirm.hidden=review.disabled=true;
     field('Price').value=(args.limit/100).toFixed(2);
     const v=version;
     note('Checking account and quotes…');
@@ -294,9 +295,16 @@
       const source=r.powerSource==='nonMarginable'?'Using Schwab non-marginable buying power. Options-specific balance unavailable.\n':'';
       note(source+addition+summary+'\n'+estimate+(!args.kind&&costs?'\n'+costs:'')+plan+(!r.scale?.protection&&args.quantity>1?'\nPartial entry · Cancel the remainder and verify fills before managing the position.':'')+'\nReview expires at '+new Date(r.expires).toLocaleTimeString()+(r.reason?'\nBlocked · '+r.reason:''));
       if(r.reason){field('Violation').textContent=r.reason;field('Quote').disabled=false;refresh.freeze(false);return;}
-      approved=r;
+      if(armToken!==window.entryArm.current())return;
+      approved={...r,armToken};
+      const strikes=(r.legs||[r.short,r.long]).map(id=>Number(id.slice(13))/1000).join('/');
+      const action=r.scale?'Add':'Send';
+      send.textContent=action+' real order · '+args.quantity+' × '+(r.kind||r.short[12])+' '+strikes+
+        ' · '+r.price+(r.kind==='RIC'?' debit':' credit')+' · Max loss '+dollars(r.risk+(r.fees||0))+
+        (r.kind?' incl. est. fees':' before fees');
+      send.disabled=false;
       confirm.hidden=false;
-      field('Prompt').textContent='Type '+phrase()+(r.scale?.protection?' to authorize the real add, cancellation on trigger and automatic exits for the combined position.':args.exits?' to authorize the real entry and automatic closing limit.':' to confirm this real entry with manual exits.');
+      field('Prompt').textContent='Click below'+(r.scale?.protection?' to authorize the real add, cancellation on trigger and automatic exits for the combined position.':args.exits?' to authorize the real entry and automatic closing limit.':' to confirm this real entry with manual exits.');
       timer=setTimeout(()=>{invalidate();refresh.freeze(false);note('Review expired. Fetch fresh quotes.');},r.expires-Date.now());
     }catch(e){if(v===version){
       field('Quote').disabled=false;refresh.freeze(false);
@@ -305,11 +313,10 @@
     }}
   };
   field('Cancel').onclick=()=>{refresh.freeze(false);preview();};
-  input.oninput=()=>{send.disabled=!approved||input.value!==phrase()||Date.now()>=approved.expires;};
   send.onclick=async()=>{
-    if(el('portfolio').hidden||sending||!approved||send.disabled||input.value!==phrase()||Date.now()>=approved.expires)return;
+    if(el('portfolio').hidden||sending||!approved||send.disabled||approved.armToken!==window.entryArm.current()||Date.now()>=approved.expires)return;
     const packageOrder=!!approved.kind;
-    const args={nonce:approved.nonce,confirmation:input.value};
+    const args={nonce:approved.nonce,confirmation:phrase(),armToken:approved.armToken};
     sending=true;
     invalidate();
     const receipt=el('liveReceipt');

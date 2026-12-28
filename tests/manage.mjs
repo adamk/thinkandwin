@@ -28,21 +28,21 @@ test('exit and cancellation confirmations are separate, reset on edit, and submi
   const [,,grid,summary,label,arm]=box.children;
   assert.match(summary.textContent,/0.35.*1.40/);
   const [code]=label.children;
-  code.value='ARM 1234';code.oninput();
+  code.checked=true;code.oninput();
   assert.equal(arm.disabled,false);
   const mode=grid.children[2].children[0];mode.value='1';mode.onchange();
   const cap=grid.children[3].children[0];
   cap.value='1.50';cap.oninput();
   assert.equal(arm.disabled,true);
   await arm.onclick();assert.equal(calls.length,0);
-  code.value='ARM 1234';code.oninput();
+  code.checked=true;code.oninput();
   await Promise.all([arm.onclick(),arm.onclick()]);
   assert.equal(calls.length,1);assert.equal(calls[0][0],'arm_live');assert.equal(calls[0][1].cap,150);
   const [,,cancelLabel,cancel]=el('cancelPanel').children[0].children;
   const [confirm]=cancelLabel.children;
-  confirm.value='CANCEL 999';confirm.oninput();await cancel.onclick();
+  confirm.checked=false;confirm.oninput();await cancel.onclick();
   assert.equal(calls.length,1);
-  confirm.value='CANCEL 1001';confirm.oninput();await Promise.all([cancel.onclick(),cancel.onclick()]);
+  confirm.checked=true;confirm.oninput();await Promise.all([cancel.onclick(),cancel.onclick()]);
   assert.equal(calls.length,2);assert.equal(calls[1][0],'cancel_live');
   monitor={armed:true,key:'old',rules:{id:'42',take:60,multiple:20,cap:140}};
   fill.id='42';
@@ -60,7 +60,7 @@ test('exit and cancellation confirmations are separate, reset on edit, and submi
   assert.equal(limit.placeholder,'Auto');
   assert.match(editor.children[3].textContent,/12:40 PM ET.*Auto limit.*19[.]95.*Stop/);
   const approval=prompt.children[0];
-  approval.value='UPDATE 1234';approval.oninput();
+  approval.checked=true;approval.oninput();
   assert.equal(update.disabled,false);
   await update.onclick();
   const [cmd,params]=calls.pop();
@@ -68,7 +68,7 @@ test('exit and cancellation confirmations are separate, reset on edit, and submi
   assert.equal(params.confirmation,'UPDATE 1234');
   assert.deepEqual({...params.schedule},{day:'261224',minutes:20,cap:1995});
   assert.equal(params.cap,140,'protective stop keeps its own limit');
-  approval.value='UPDATE 1234';approval.oninput();
+  approval.checked=true;approval.oninput();
   limit.value='1.25';limit.oninput();
   assert.equal(update.disabled,true);
   assert.match(editor.children[3].textContent,/12:40 PM ET.*1.25.*Stop/);
@@ -76,10 +76,10 @@ test('exit and cancellation confirmations are separate, reset on edit, and submi
   assert.match(editor.children[3].textContent,/Hold through expiration/);
   target.value='75';target.onchange();
   const input=prompt.children[0];
-  input.value='UPDATE 1234';input.oninput();await update.onclick();
+  input.checked=true;input.oninput();await update.onclick();
   assert.equal(calls.pop()[1].take,75);
   window.manageOrders();assert.equal(el('cancelPanel').children.length,0);
-  confirm.value='CANCEL 1001';confirm.oninput();await cancel.onclick();
+  confirm.checked=true;confirm.oninput();await cancel.onclick();
   assert.equal(calls.length,2,'detached confirmation must not cancel an order');
 });
 test('replace limit is limited to tracked working orders and binds confirmation to the price',async()=>{

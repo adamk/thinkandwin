@@ -5,6 +5,60 @@ use serde_json::{json, Value};
 use crate::execution::{Market, Stamp};
 use tokio::sync::Mutex;
 
+struct EntryArm {
+    key: String,
+    token: String,
+    day: chrono::NaiveDate,
+}
+impl EntryArm {
+    fn matches(&self, token: &str, key: &str, day: chrono::NaiveDate) -> bool {
+        self.token == token && self.key == key && self.day == day
+    }
+}
+static ARM: Mutex<Option<EntryArm>> = Mutex::const_new(None);
+
+pub(super) async fn reset_arm() {
+    *ARM.lock().await = None;
+    clear_review().await;
+}
+
+#[tauri::command]
+pub async fn arm_entries(account_key: String, confirmation: String) -> Result<String, String> {
+    super::disclosure::require_entry()?;
+    let _guard = ACCOUNT_SESSION.lock().await;
+    reset_arm().await;
+    let linked = super::account_get(super::LINKED, &account_token().await?).await?;
+    let (number, hash) = super::portfolio::identity(&linked)?;
+    let key = super::funding::account_key(number, hash);
+    if key != account_key || number.len() < 4 || !number.bytes().all(|b| b.is_ascii_digit())
+        || confirmation != format!("SEND {}", &number[number.len()-4..]) {
+        return Err("Account mismatch. Refresh Live and try again.".into());
+    }
+    let token = uuid::Uuid::new_v4().to_string();
+    *ARM.lock().await = Some(EntryArm {
+        token: token.clone(), key, day: Utc::now().with_timezone(&New_York).date_naive(),
+    });
+    Ok(token)
+}
+
+#[tauri::command]
+pub async fn disarm_entries(token: String) {
+    let _guard = ACCOUNT_SESSION.lock().await;
+    if ARM.lock().await.as_ref().is_some_and(|a| a.token == token) {
+        reset_arm().await;
+    }
+}
+
+#[test]
+fn entry_session_is_bound_to_account_token_and_trading_day() {
+    let day = chrono::NaiveDate::from_ymd_opt(2026,12,28).unwrap();
+    let arm = EntryArm { key: "A".into(), token: "session".into(), day };
+    assert!(arm.matches("session","A",day));
+    assert!(!arm.matches("old","A",day));
+    assert!(!arm.matches("session","B",day));
+    assert!(!arm.matches("session","A",day.succ_opt().unwrap()));
+}
+
 struct Review {
     funds: u64,
     exposure:Value,
@@ -255,7 +309,7 @@ pub async fn review_condor(
 }
 
 #[tauri::command]
-pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String, String> {
+pub async fn send_vertical(nonce: String, confirmation: String, arm_token: String) -> Result<String, String> {
     super::disclosure::require_entry()?;
     let submitted = Stamp::now();
     let _guard = ACCOUNT_SESSION.lock().await;
@@ -274,6 +328,11 @@ pub async fn send_vertical(nonce: String, confirmation: String) -> Result<String
     }
     let token = account_token().await?;
     let (a, base) = entry_snapshot(&token).await?;
+    let day = Utc::now().with_timezone(&New_York).date_naive();
+    if !ARM.lock().await.as_ref().is_some_and(|arm|
+        arm.matches(&arm_token, a["fundingAccount"].as_str().unwrap_or(""), day)) {
+        return Err("Live entries locked. Arm again and review a fresh order.".into());
+    }
     if base != r.base
         || a["suffix"] != r.suffix
         || !session()

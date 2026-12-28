@@ -106,6 +106,7 @@
       const recent=orders.filter(o=>Date.parse(o.entered)>=end-60*86400000 && Date.parse(o.entered)<=end);
       showOrders('brokerHistory',recent);
       showFunding(data);
+      window.entryArm?.bind(data.fundingAccount,data.suffix);
       window.resetTicket?.(data.suffix,data.fundingId);
       window.showLimits?.(data);
       window.manageOrders?.(data);
@@ -114,6 +115,7 @@
     }catch{
       if(request!==generation)return;
       window.clearPortfolio();
+      window.entryArm?.bind();
       status.textContent='Account unavailable. Check Live sign-in above, then refresh.';
     }finally{
       if(request===generation)refresh.disabled=false;

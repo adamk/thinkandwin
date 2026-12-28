@@ -20,6 +20,7 @@
       window.checkDisclosure?.();
       window.loadPortfolio();
     }else{
+      window.entryArm?.bind();
       window.clearPortfolio?.();
       el('accounts').open=false;
       for(const id of ['accountId','accountSecret','accountCallback','resumeCode'])el(id).value='';

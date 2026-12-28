@@ -245,6 +245,7 @@ fn delete_account_item(name: &str) -> Result<(), String> {
 #[tauri::command]
 pub async fn account_begin(client: String, secret: String) -> Result<(), String> {
     let mut pending = ACCOUNT_SESSION.lock().await;
+    ticket::reset_arm().await;
     let _=manage::disarm_locked();
     *pending = None;
     let (client,secret)=(client.trim(),secret.trim());
@@ -263,6 +264,7 @@ pub async fn account_begin(client: String, secret: String) -> Result<(), String>
 #[tauri::command]
 pub async fn account_finish(callback: String) -> Result<(), String> {
     let mut guard = ACCOUNT_SESSION.lock().await;
+    ticket::reset_arm().await;
     let code = parse_callback(&callback, guard.take().ok_or(AUTH_ERROR)?)?;
     let (id,secret) = account_settings()?;
     exchange(account_entry("authorization")?, &id, &secret, Some(code), None).await.map(|_| ())
@@ -326,6 +328,7 @@ async fn account_get(url:&str,token:&str)->Result<serde_json::Value,String>{
 #[tauri::command]
 pub async fn account_forget() -> Result<(),String> {
     let mut guard=ACCOUNT_SESSION.lock().await;
+    ticket::reset_arm().await;
     *guard=None;
     let _=manage::disarm_locked();
     delete_account_item("authorization")?;

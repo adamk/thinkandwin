@@ -22,10 +22,10 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
       return {...args,powerSource:'nonMarginable',reason,price:'0.70',risk:193000,expires:now+15000,nonce:'mock'};
     }
     assert.equal(cmd,'send_vertical');
-    assert.equal(args.confirmation,'SEND 1234');
+    assert.equal(args.armToken,'mock-arm');assert.equal(args.confirmation,'SEND 1234');
     return 'Mock result';
   }
-  const window={__TAURI__:{core:{invoke}},loadPortfolio:async()=>{}};
+  const window={entryArm:{current:()=> 'mock-arm'},__TAURI__:{core:{invoke}},loadPortfolio:async()=>{}};
   runInNewContext([read('costs'),read('book'),read('paper').split('(() => {')[0],read('ticket')].join('\n'),
     {el,window,dollars:String,setTimeout(){},clearTimeout(){}});
   async function start(){
@@ -69,17 +69,26 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
   assert.match(el('ltSummary').textContent,/Blocked/);
   assert.equal(el('ltConfirm').hidden,true);
   reason=null;
+  window.entryArm.current=()=>null;
+  await start();
+  assert.match(el('ltSummary').textContent,/Arm live entries/);
+  assert.equal(calls.filter(x=>x==='review_vertical').length,1);
+  window.entryArm.current=()=> 'mock-arm';
+  await start();
+  assert.match(el('ltSend').textContent,/6900.*0.70 credit.*Max loss/);
+  window.entryArm.current=()=> 'different-session';
+  await el('ltSend').onclick();
+  assert.equal(calls.includes('send_vertical'),false);
+  window.entryArm.current=()=> 'mock-arm';
   await start();
   assert.equal(el('ltConfirm').hidden,false);
   assert.match(el('ltSummary').textContent,/Schwab non-marginable/);
-  function type(v){el('ltText').value=v;el('ltText').oninput();}
-  type('SEND 0000');assert.equal(el('ltSend').disabled,true);
-  type('SEND 1234');assert.equal(el('ltSend').disabled,false);
+  assert.equal(el('ltSend').disabled,false);
   el('ltPricing').value='Custom';el('ltPricing').oninput();await el('ltSend').onclick();
   assert.equal(el('ltConfirm').hidden,true);
-  await start();type('SEND 1234');window.resetTicket();await el('ltSend').onclick();
+  await start();window.resetTicket();await el('ltSend').onclick();
   assert.equal(calls.includes('send_vertical'),false);
-  await start();type('SEND 1234');
+  await start();
   el('portfolio').hidden=true;
   await el('ltSend').onclick();
   assert.equal(calls.includes('send_vertical'),false);
@@ -107,7 +116,7 @@ test('Live scheduled entry preview authorizes a numeric ceiling, never a market 
   const fields={},el=id=>fields[id]??={value:''},reviews=[];
   const quotes=[6900,6880].map((strike,i)=>({symbol:'SPXW  261216P0'+strike+'000',side:'P',strike,
     bid:i?.25:1,ask:i?.30:1.05,time:now,delta:-.1}));
-  const window={__TAURI__:{core:{invoke:async (cmd,args)=>{
+  const window={entryArm:{current:()=> 'mock-arm'},__TAURI__:{core:{invoke:async (cmd,args)=>{
     if(cmd==='schwab_snapshot')return {date:'2026-12-16',received:now,quotes};
     assert.equal(cmd,'review_vertical');
     reviews.push(args);
@@ -141,7 +150,7 @@ test('Live auto add shows weighted limits and requires specific authority for ca
     bid:i?.25:1,ask:i?.30:1.05,time:now,delta:-.1}));
   const scale={id:'42',quantity:2,protection:{quantity:3,gross:270,take:50,multiple:20,
     target:45,stop:180,buffer:10,cap:190}};
-  const window={__TAURI__:{core:{invoke:async (cmd,args)=>{
+  const window={entryArm:{current:()=> 'mock-arm'},__TAURI__:{core:{invoke:async (cmd,args)=>{
     if(cmd==='schwab_snapshot')return {date:'2026-12-16',received:now,quotes};
     assert.equal(cmd,'review_vertical');
     return {...args,scale,price:'0.70',risk:193000,expires:now+15000,nonce:'mock'};
@@ -158,10 +167,7 @@ test('Live auto add shows weighted limits and requires specific authority for ca
   assert.match(review,/Target ≤ 0.45 · Stop ≥ 1.80 .*Limit 1.90/);
   assert.match(review,/cancellation of the unfilled add/);
   assert.doesNotMatch(review+' '+el('ltEstimateNote').textContent,/manual exits/i);
-  const type=value=>{el('ltText').value=value;el('ltText').oninput();return el('ltSend').disabled;};
-  assert.equal(type('SEND 1234'),true);
-  assert.equal(type('ADD SEND 1234'),true);
-  assert.equal(type('ADD AUTO SEND 1234'),false);
+  assert.equal(el('ltSend').disabled,false);
   el('ltQty').value='2';el('ltQty').oninput();
   assert.equal(el('ltSend').disabled,true);
 });

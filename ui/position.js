@@ -60,7 +60,7 @@
     const form=node('details'),label=node('label',reverse?'Minimum closing credit (pts)':'Maximum closing debit (pts)'),price=node('input');
     price.type='number';price.min='0.05';price.step='0.05';label.append(price);
     const use=node('button','Use natural'),summary=node('pre'),prompt=node('label'),code=node('input'),send=node('button','Send real close');
-    code.autocomplete='off';code.spellcheck=false;
+    code.type='checkbox';code.id='confirmClose';prompt.htmlFor=code.id;
     const count=node('input'),countLabel=node('label','Spreads to close');
     count.type='number';count.min='1';count.max=String(quantity);count.step='1';count.value=String(quantity);
     countLabel.append(count);
@@ -70,29 +70,31 @@
     form.append(label,use,summary,prompt,code,send);
     if(!locked)panel.append(form);
     let natural=null,until=0,sending=false;
+    let confirmed,requested;
     function validate(){
       const n=Number(price.value),limit=Math.round(n*100);
       const qty=Number(count.value);
       const validSize=Number.isInteger(qty)&&qty>=1&&qty<=quantity;
       const valid=validSize&&Number.isSafeInteger(limit)&&limit>=5&&limit<width&&limit%5===0&&Math.abs(n*100-limit)<1e-6;
       const phrase=four?'CLOSE '+fill.kind+' '+data.suffix+' '+qty+' '+pts(limit):'CLOSE '+data.suffix+(quantity>1||fill.opened?' '+qty:'')+' '+pts(limit);
+      requested=phrase;
       summary.textContent=!validSize?'Choose 1–'+quantity+' whole spreads.':valid?
         (four?fill.legs.map((id,i)=>(condor.buys(fill,i)?'Sell':'Buy')+' to close '+qty+' '+id).join('\n'):
         'Buy to close '+qty+' '+short+'\nSell to close '+qty+' '+long)+
         '\nAt limit · '+(reverse?'Proceeds ':'Cost ')+dollars(limit*qty*100)+' · Est. gross P&L '+dollars(Math.round(sign*(original/opened-limit)*qty*100))+
         '\nIf filled · '+(quantity-qty)+' still open · Local exits off':
         'Enter a '+(reverse?'minimum credit':'maximum debit')+' in 0.05 increments below the width.';
-      prompt.textContent=valid?'Type '+phrase+' to confirm':'';
+      prompt.textContent=valid?'Confirm close · '+qty+' × '+pts(limit)+' '+unit+' · •••• '+data.suffix:'';
       use.disabled=locked||sending||!natural||until<=Date.now();
       code.disabled=!valid||sending;
-      send.disabled=use.disabled||!valid||code.value!==phrase;
+      send.disabled=use.disabled||!valid||!code.checked||confirmed!==phrase;
       return limit;
     }
     function stale(){
       natural=null;until=0;
       pnl.textContent=capture.textContent=debit.textContent='—';
       stamp.textContent='Fresh quotes unavailable. Closing disabled.';
-      code.value='';validate();
+      code.checked=false;confirmed=null;validate();
     }
     async function mark(){
       try{
@@ -120,14 +122,14 @@
       }catch(error){if(!four)notePairLimit(error);if(request===generation)stale();}
       if(request===generation)poll=setTimeout(mark,four?Math.max(5000,Math.min(60000,entryWait()),Date.now()<entrySlowUntil?10000:0):4000);
     }
-    count.oninput=price.oninput=()=>{code.value='';validate();};
-    code.oninput=validate;
+    count.oninput=price.oninput=()=>{code.checked=false;confirmed=null;validate();};
+    code.oninput=()=>{confirmed=code.checked?requested:null;validate();};
     use.onclick=()=>{if(!use.disabled){price.value=pts((reverse?Math.floor:Math.ceil)(natural/5)*5);price.oninput();}};
     send.onclick=async()=>{
       const limit=validate();
       if(el('portfolio').hidden||request!==generation||send.disabled)return;
-      const confirmation=code.value;
-      sending=true;count.disabled=price.disabled=true;code.value='';validate();
+      const confirmation=confirmed;
+      sending=true;count.disabled=price.disabled=true;code.checked=false;confirmed=null;validate();
       const receipt=el('liveReceipt');
       receipt.textContent='Rechecking position and closing limit…';
       try{

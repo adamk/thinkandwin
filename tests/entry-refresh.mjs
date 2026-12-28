@@ -7,7 +7,7 @@ for(const live of [false,true])test((live?'Live':'Paper')+' entry polling locks 
   const fields={},el=id=>fields[id]??={value:''},f=k=>el((live?'lt':'sh')+k);
   const timers=new Map(),now=Date.UTC(2026,11,16,16);
   let pending,delay=false,price=1,requests=0;
-  const window={__TAURI__:{core:{invoke:async(cmd,args)=>{
+  const window={entryArm:{current:()=> "mock-arm"},__TAURI__:{core:{invoke:async(cmd,args)=>{
     if(cmd==='review_vertical')return {...args,expires:now+13500,price:'0.90',nonce:'mock'};
     assert.equal(cmd,'schwab_snapshot');
     requests++;

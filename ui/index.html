@@ -309,6 +309,9 @@
 </div></details>
 <div id="liveReceipt" role="alert"></div><section id="livePositions" hidden aria-label="Live strategies"></section><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
 <details id="liveTicket" hidden><summary>New SPXW spread · 0DTE</summary>
+<div class="entryRefresh"><span id="armStatus" role="status"></span>
+<input id="armPhrase" aria-label="Live session confirmation" autocomplete="off" spellcheck="false" size="12">
+<button id="armButton" disabled>Arm live entries</button></div>
 <div class="entryRefresh"><label><input type="checkbox" id="ltAuto" checked> Auto-refresh · <span id="ltCadence">5s</span></label><small id="ltAge"></small></div>
 <small>Real account · Optional exits run locally after a confirmed fill. Keep this app open and your computer awake.</small>
 <div class="ticketGrid">
@@ -352,7 +355,7 @@
 <label id="ltExecutionRow">Local stop execution<select id="ltExecution"><option value="Limit">Limit</option><option value="Buffered">Buffered Limit</option></select></label>
 <label id="ltBufferRow" hidden>Extra debit (pts)<input id="ltBuffer" type="number" min=".05" step=".05" value="0.05"></label></div><section class="tradeRisk"><div class="riskGrid"><div>Max Profit<strong id="ltProfit">—</strong></div><div>Max Loss<strong id="ltLoss">—</strong></div><div>Estimated Stop Loss<strong id="ltEstimate">—</strong></div><div>Return on Risk<strong id="ltReturn">—</strong></div><div>Maximum Allowable Spreads<strong id="ltMaximum">—</strong></div></div><small id="ltEstimateNote"></small><div class="riskError" role="alert" id="ltViolation"></div></section><div class="creditChoice"><label>Est. commission + fees / contract / side ($)<input id="ltFee" type="number" value="0.65" min="0" step=".01"></label><small id="ltCosts"></small></div>
 <small id="ltStamp"></small><pre id="ltSummary" role="status"></pre>
-<div id="ltConfirm" hidden><label id="ltPrompt" for="ltText"></label><input id="ltText" autocomplete="off" spellcheck="false"><button id="ltSend" disabled>Send real order</button> <button id="ltCancel">Cancel review</button></div>
+<div id="ltConfirm" hidden><p id="ltPrompt"></p><button id="ltSend" disabled>Send real order</button> <button id="ltCancel">Cancel review</button></div>
 </details>
 <h2>Positions</h2><div id="brokerPositions"></div>
 <h2>Working &amp; pending orders</h2><small>Includes older orders if returned · Check Schwab for orders outside the 60-day request</small>
@@ -362,4 +365,4 @@
 <details id="brokerPast"><summary>Order history · Last 60 days</summary><div id="brokerHistory"></div></details>
 </div></main>
 <script src="common.js"></script><script src="market.js"></script><script src="benchmark.js"></script><script src="auth.js"></script><script src="targets.js"></script><script src="book.js"></script><script src="dashboard.js"></script><script src="paper.js"></script>
-<script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="premium.js"></script><script src="premium-view.js"></script><script src="simulated.js"></script><script src="condor.js"></script><script src="condor-view.js"></script><script src="shadow.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="gex.js"></script><script src="disclosure.js"></script><script src="execution.js"></script><script src="tabs.js"></script><script src="edition.js"></script></body></html>
+<script src="payoff.js"></script><script src="spread-visual.js"></script><script src="costs.js"></script><script src="premium.js"></script><script src="premium-view.js"></script><script src="simulated.js"></script><script src="condor.js"></script><script src="condor-view.js"></script><script src="shadow.js"></script><script src="entry-arm.js"></script><script src="ticket.js"></script><script src="position.js"></script><script src="manage.js"></script><script src="limits.js"></script><script src="portfolio.js"></script><script src="accounts.js"></script><script src="gex.js"></script><script src="disclosure.js"></script><script src="execution.js"></script><script src="tabs.js"></script><script src="edition.js"></script></body></html>

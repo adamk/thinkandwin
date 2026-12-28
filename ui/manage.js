@@ -98,17 +98,17 @@ function monitorHealth(status,now){
   };
   function authorize(box,phrase,title,command,params){
     const owner=snapshot;
-    const label=node('label','Type '+phrase+' to confirm');
+    const label=node('label',command==='cancel_live'?'Confirm cancellation of #'+params().order.id:'Confirm real exit rules');
     const input=node('input'),button=node('button',title);
-    input.autocomplete='off';input.spellcheck=false;
+    input.type='checkbox';
     label.append(input);button.disabled=true;
-    input.oninput=()=>{button.disabled=input.value!==phrase;};
+    input.oninput=()=>{button.disabled=!input.checked;};
     button.onclick=async()=>{
-      if(el('portfolio').hidden||snapshot!==owner||busy||input.value!==phrase||button.disabled)return;
+      if(el('portfolio').hidden||snapshot!==owner||busy||!input.checked||button.disabled)return;
       const args=params();
       if(!args)return;
       button.disabled=busy=true;
-      input.value='';
+      input.checked=false;
       receipt.textContent='Rechecking with Schwab…';
       try{
         const result=await call(command,{...args,confirmation:phrase});
@@ -122,7 +122,7 @@ function monitorHealth(status,now){
       }
     };
     box.append(label,button);
-    return ()=>{input.value='';button.disabled=true;};
+    return ()=>{input.checked=false;button.disabled=true;};
   }
   function select(box,title,options){
     const label=node('label',title),s=node('select');

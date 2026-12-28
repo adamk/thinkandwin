@@ -51,6 +51,14 @@ test('Live isolates account snapshots and ignores replies after leaving',async()
   assert.equal(el('brokerWorking').children[0].children.length,2);
   assert.equal(el('brokerHistory').children[0].children.length,3);
   assert.equal(window.liveRestartBlocked,true);
+  data.orders.find(o=>o.status==='FILLED').id='42';
+  for(const [id,complete,clear] of [['41',true,false],['42',false,false],['42',true,true]]){
+    const text='Order #'+id+' acknowledged · Fill unconfirmed';
+    el('liveReceipt').textContent=text;
+    reply=()=>({...data,complete});
+    await el('brokerRefresh').onclick();
+    assert.equal(el('liveReceipt').textContent,clear?'':text);
+  }
   for(const [positions,orders,blocked] of [[data.positions,[],true],[[],data.orders,true],[[],[],false]]){
     reply=()=>({...data,positions,orders});
     await el('brokerRefresh').onclick();

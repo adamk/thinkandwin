@@ -90,17 +90,23 @@
       send.disabled=use.disabled||!valid||!code.checked||confirmed!==phrase;
       return limit;
     }
-    function stale(){
+    function stale(reason='Quote expired.'){
+      if(request!==generation)return;
+      clearTimeout(expiry);
       natural=null;until=0;
       pnl.textContent=capture.textContent=debit.textContent='—';
-      stamp.textContent='Fresh quotes unavailable. Closing disabled.';
+      stamp.textContent=reason+' Closing disabled until fresh quotes arrive. Check Schwab for urgent exits.';
+      const lost=code.checked&&!sending;
       code.checked=false;confirmed=null;validate();
+      if(lost)stamp.textContent+=' Confirmation cleared. No close sent from this form.';
     }
     async function mark(){
+      if(request!==generation||sending)return;
+      let delay=4000;
       try{
         const start=Date.now();
         const chain=four?await requestEntryChain(packageData.strikes):await call('monitor_pair',{short,long});
-        if(request!==generation)return;
+        if(request!==generation||sending)return;
         let pair;
         if(four){
           if(Date.now()-start>4000)throw Error();
@@ -108,10 +114,11 @@
           pair={debit:p.exit,width:packageData.width,shortTime:p.shortTime,longTime:p.longTime};
         }else pair=paperPair(chain,short,long,Date.now());
         if(pair.debit<=0||pair.debit>=pair.width||pair.width!==width*100)throw Error();
+        if(until&&until<=Date.now())stale();
         natural=pair.debit/100;
         const oldest=Math.min(pair.shortTime,pair.longTime);
         until=oldest+5000;
-        if(until<=Date.now()||Math.abs(pair.shortTime-pair.longTime)>1500)throw Error();
+        if(until<=Date.now()||Math.abs(pair.shortTime-pair.longTime)>1500)throw Error('Quotes stale or out of sync.');
         pnl.textContent=dollars(ledger(pair.debit).unrealized);
         capture.textContent=(sign*(gross-natural*quantity)*100/gross).toFixed(1)+'%';
         debit.textContent=pts(natural);
@@ -119,16 +126,29 @@
         clearTimeout(expiry);
         expiry=setTimeout(stale,Math.max(0,until-Date.now()));
         validate();
-      }catch(error){if(!four)notePairLimit(error);if(request===generation)stale();}
-      if(request===generation)poll=setTimeout(mark,four?Math.max(5000,Math.min(60000,entryWait()),Date.now()<entrySlowUntil?10000:0):4000);
+        // Budget for the next round trip against the older leg, not response time.
+        delay=Math.max(2000,Math.min(4000,until-Date.now()-1500));
+      }catch(error){
+        if(request!==generation||sending)return;
+        if(!four){
+          notePairLimit(error);
+          const limit=quoteLimit(error);
+          if(limit)delay=Math.max(delay,Math.min(2147483647,limit.seconds*1000));
+        }
+        stale(quoteFailure(error));
+      }
+      if(request===generation&&!sending)poll=setTimeout(mark,four?Math.max(5000,Math.min(60000,entryWait()),Date.now()<entrySlowUntil?10000:0):delay);
     }
     count.oninput=price.oninput=()=>{code.checked=false;confirmed=null;validate();};
     code.oninput=()=>{confirmed=code.checked?requested:null;validate();};
     use.onclick=()=>{if(!use.disabled){price.value=pts((reverse?Math.floor:Math.ceil)(natural/5)*5);price.oninput();}};
     send.onclick=async()=>{
+      if(el('portfolio').hidden||request!==generation||sending)return;
+      if(until&&until<=Date.now()){stale();return;}
       const limit=validate();
-      if(el('portfolio').hidden||request!==generation||send.disabled)return;
+      if(send.disabled)return;
       const confirmation=confirmed;
+      clearTimeout(poll);
       sending=true;count.disabled=price.disabled=true;code.checked=false;confirmed=null;validate();
       const receipt=el('liveReceipt');
       receipt.textContent='Rechecking position and closing limit…';

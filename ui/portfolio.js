@@ -97,6 +97,10 @@
         table(id,['Legs','Type','Price','Status','Filled / left','Entered'],list.map(o=>[o.legs,o.kind,usd(o.price),o.status,(o.filled??'—')+' / '+(o.remaining??'—'),time(o.entered)]),
           data.complete?'No matching orders returned.':'Unable to confirm orders.');
       }
+      const receipt=el('liveReceipt');
+      const pending=/^Order #(\d+) acknowledged · Fill unconfirmed$/.exec(receipt.textContent);
+      if(data.complete&&pending&&orders.some(o=>String(o.id)===pending[1]&&o.status==='FILLED'))
+        receipt.textContent='';
       const working=orders.filter(o=>!['FILLED','CANCELED','REPLACED','REJECTED','EXPIRED'].includes(o.status));
       // Keep known Live exposure across tab changes until a complete refresh clears it.
       window.liveRestartBlocked=!data.complete||data.positions.length>0||working.length>0||

@@ -94,7 +94,13 @@ While expanded and visible, the panel requests `/api/gex/SPX` and `/api/gex/NDX`
 
 ## Premium conditions
 
-**Premium conditions** shows one to five filled segments for very thin, thin, normal, rich and very rich credits. These measure relative premium, independent of trade quality. If the panel lacks a comparison, it shows the credit without a meter. Open **Details** and choose 5Δ, 10Δ or 15Δ to compare SPXW put spreads, call spreads and iron condors. The selector is independent of the order ticket. Each vertical is 20 points wide. The table shows the short strike’s distance from spot in points. Hover over its credit for the actual strikes and absolute delta.
+How much credit does a spread offer compared with the same five-minute window on recent trading days? In Paper or Live, open **Details** and choose a short delta to compare the three strategies.
+
+![Illustrated 10-delta premium meter showing a rich bull put at P88, a thin bear call at P13 and a normal iron condor at P50](docs/premium-conditions.svg)
+
+*Illustration with synthetic quotes and 60 matching sessions. At 10Δ the put spread pays 1.20 points and the call spread pays 0.85. Together they pay 2.05, exactly the historical median for this condor.*
+
+**Premium conditions** shows one to five filled segments for very thin, thin, normal, rich and very rich credits. These measure relative premium, independent of trade quality. If the panel lacks a comparison, it shows the credit without a meter. The 5Δ, 10Δ and 15Δ choices are independent of the order ticket. Each vertical is 20 points wide. The table shows the short strike’s distance from spot in points. Hover over its credit for the actual strikes and absolute delta.
 
 The nearest eligible OTM short must be within two delta points of the target. Ties favor the farther strike. Credits are short bid minus long ask before fees, in index points. A condor combines both sides at the selected delta from the same snapshot. Quotes must be under five seconds old and within 1,500 ms of each other. A dash means the required data or a positive credit was unavailable. Natural prices do not guarantee fills.
 
@@ -269,6 +275,10 @@ OAuth tokens are stored per client ID. Linux uses the desktop Secret Service key
 ## Live trading on desktop
 
 ### Live risk controls
+
+![Live risk settings with a demo account, daily loss budget, per-trade cap and entry limit](docs/live-risk-settings.png)
+
+*Demo account with sample limits. The optional [buying power fallback](docs/options-buying-power.md) is enabled here. Schwab’s non-marginable buying power can differ from options buying power.*
 
 Set a daily loss budget in dollars and a maximum count of filled opening orders in Live → Risk Settings. Limits are stored locally for this operating system user. Both are initially unset. Entry reviews may be previewed but cannot be confirmed without saved limits.
 

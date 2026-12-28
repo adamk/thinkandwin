@@ -92,15 +92,16 @@
     field('Put').value=field('Call').value='';
     invalidate();
     suffix=id;fundingId=binding;window.ticketBudget=null;
-    field('Execution').value='Limit';field('ExecutionRow').hidden=field('BufferRow').hidden=true;
+    field('Execution').value='Limit';
     field('Pricing').value='Mid';setEntryMode(field);
     field('Qty').value='1';
-    field('Take').value='0';
+    field('Take').value='60';
     field('Schedule').value='20';
     field('TimeCap').value='';
-    showSchedule(field,0);
+    showSchedule(field,Number(field('Take').value));
     field('Stop').value='20';
-    field('StopRow').hidden=true;
+    field('StopRow').hidden=false;
+    stopOptions(field);
     chain=null;
     el('liveTicket').open=false;locked=false;refresh.reset();
     field('Stamp').textContent='';
@@ -112,7 +113,7 @@
     if(ticket.hidden){el('riskDisclosure').open=true;el('riskSummaryText').focus();return;}
     refresh.freeze(false);resetPackage();
     chain=null;locked=false;additionId=fill.id;
-    field('Take').value='0';field('StopRow').hidden=true;field('Qty').value='1';
+    field('Take').value='0';field('StopRow').hidden=true;stopOptions(field);field('Qty').value='1';
     field('Delta').value=field('Strike').value=field('Price').value='';
     field('Pricing').value='Mid';field('Side').value=fill.kind??fill.short[12];
     if(fill.kind){

@@ -34,9 +34,21 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
     el('ltFee').value='0.65';el('ltWidth').value='20';el('ltCap').value=side==='P'?'2000':'4000';el('ltDelta').value='10';
     await el('ltQuote').onclick();
     assert.equal(el('ltPrice').value,'0.75');
-    assert.match(el('ltCosts').textContent,/round trip 260 .*7240/);
+    assert.match(el('ltCosts').textContent,/round trip 260 .*Net at target 4240/);
     assert.match(el('ltMoney').textContent,/Max ROC 3.90%/);
-    if(side==='P'){el('ltTake').value='60';el('ltTake').oninput();assert.match(el('ltMoney').textContent,/0.30 pts/);
+    assert.equal(el('ltTake').value,'60');
+    assert.equal(el('ltStop').value,'20');
+    assert.equal(el('ltStopRow').hidden,false);
+    assert.equal(el('ltExecution').value,'Limit');
+    assert.equal(el('ltExecutionRow').hidden,false);
+    assert.equal(el('ltBufferRow').hidden,true);
+    if(side==='C'){
+      el('ltTake').value='0';el('ltTake').oninput();
+      assert.equal(el('ltStopRow').hidden,true);
+      assert.equal(el('ltExecutionRow').hidden,true);
+      assert.match(el('ltCosts').textContent,/round trip 260 .*7240/);
+    }
+    if(side==='P'){assert.match(el('ltMoney').textContent,/0.30 pts/);
       el('ltExecution').value='Buffered';el('ltBuffer').value='0.10';el('ltExecution').oninput();
       assert.equal(el('ltMaximum').textContent,1);
       el('ltCap').value='1927.59';el('ltCap').oninput();assert.equal(el('ltReview').disabled,true);
@@ -128,6 +140,17 @@ test('Live scheduled entry preview authorizes a numeric ceiling, never a market 
   window.ticketBudget={power:500000,daily:500000,trades:5};
   for(const [k,v] of Object.entries({Side:'P',Fee:'0.65',Width:'20',Cap:'2000',Delta:'10'}))el('lt'+k).value=v;
   await el('ltQuote').onclick();
+  await el('ltReview').onclick();
+  const initial=reviews.shift();
+  assert.equal(initial.exits.take,60);
+  assert.equal(initial.exits.multiple,20);
+  assert.equal(initial.exits.buffer,0);
+  assert.match(el('ltSummary').textContent,/Capture 60% · Stop 2× actual credit/);
+  el('ltTake').value='0';el('ltTake').oninput();
+  assert.equal(el('ltSend').disabled,true);
+  await el('ltReview').onclick();
+  assert.equal(reviews.shift().exits,null);
+  assert.match(el('ltSummary').textContent,/Manual exits/);
   el('ltTake').value='100';el('ltTake').oninput();
   assert.equal(el('ltTimeCap').value,'');
   assert.equal(el('ltReview').disabled,false);
@@ -153,11 +176,18 @@ test('Live auto add shows weighted limits and requires specific authority for ca
   const window={entryArm:{current:()=> 'mock-arm'},__TAURI__:{core:{invoke:async (cmd,args)=>{
     if(cmd==='schwab_snapshot')return {date:'2026-12-16',received:now,quotes};
     assert.equal(cmd,'review_vertical');
+    assert.equal(args.exits,null);
     return {...args,scale,price:'0.70',risk:193000,expires:now+15000,nonce:'mock'};
   }}}};
   runInNewContext([read('costs'),read('book'),read('paper').split('(() => {')[0],read('ticket')].join('\n'),
     {el,window,Date:class extends Date{static now(){return now;}},dollars:String,setTimeout(){},clearTimeout(){}});
   window.resetTicket('1234');el('liveTicket').open=true;
+  el('liveTicket').scrollIntoView=()=>{};
+  el('ltQty').focus=()=>{};
+  window.addLivePosition({id:'42',short:quotes[0].symbol,width:2000});
+  assert.equal(el('ltTake').value,'0');
+  assert.equal(el('ltStopRow').hidden,true);
+  assert.equal(el('ltExecutionRow').hidden,true);
   window.ticketBudget={power:1000000,daily:1000000,trades:5};
   for(const [k,v] of Object.entries({Side:'P',Fee:'0.65',Width:'20',Cap:'7000',Delta:'10',Pricing:'Natural'}))el('lt'+k).value=v;
   await el('ltQuote').onclick();

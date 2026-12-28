@@ -25,8 +25,10 @@
 .pcBar span{height:7px;border-radius:2px;background:#273c4e}
 .pcBar .pcLit{background:var(--ink)}
 .pcHead{margin:3px 0 10px;flex-wrap:wrap}
+#premiumStamp::before{content:" · "}
 .pcHead label{width:auto;font-size:12px}
-#premiumDelta{width:auto;margin:0 0 0 5px;font-size:13px;padding:4px 8px}
+.pcSelectors{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+#premiumWidth,#premiumDelta{width:auto;margin:0 0 0 5px;font-size:13px;padding:4px 8px}
 #premiumStats{font-size:12px}
 .pcTable{overflow:auto;margin:9px 0}
 .pcTable table{border-collapse:collapse;width:100%;text-align:right}
@@ -40,6 +42,8 @@
 @media(max-width:640px){
  .pcTitle{flex-wrap:wrap;gap:5px}
  .pcMore{margin-left:auto}
+ #premiumStamp{display:block}
+ #premiumStamp::before{content:none}
  #premiumBrief{order:1;width:100%}
  #premiumCards,#premiumStats{gap:10px}
  .pcLabel{display:grid;gap:2px;font-size:12px}

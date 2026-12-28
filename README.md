@@ -22,7 +22,9 @@ Use `https://127.0.0.1:8182` as the callback URL for each app you create. Includ
 
 ---
 
-**Beta 5.42 source (0.1.1-beta.5.42)** adds an optional [Live buying power fallback](docs/options-buying-power.md). When Schwab omits options buying power, a margin account can use its non-marginable balance for real entries, adds and opening replacements. Equivalence is unverified. The setting defaults to off for each account. Enable it under **Live → Risk Settings → Allow non-marginable buying power for Live trading → Save buying power setting**. Live credit verticals now reserve the full width plus estimated round-trip fees against buying power. Refresh the account before replacing an opening limit. Funding expires at 15 seconds even if quotes are fresh.
+**Beta 5.46 source (0.1.1-beta.5.46)** adds independent **10pt** and **20pt** [Premium conditions](#premium-conditions) comparisons to Paper and Live. Both widths build history together. Live vertical marks refresh against the older leg’s remaining quote life. Expired quotes clear close confirmation, and an identified full fill clears its pending acknowledgment.
+
+**Beta 5.42 source** adds an optional [Live buying power fallback](docs/options-buying-power.md). When Schwab omits options buying power, a margin account can use its non-marginable balance for real entries, adds and opening replacements. Equivalence is unverified. The setting defaults to off for each account. Enable it under **Live → Risk Settings → Allow non-marginable buying power for Live trading → Save buying power setting**. Live credit verticals now reserve the full width plus estimated round-trip fees against buying power. Refresh the account before replacing an opening limit. Funding expires at 15 seconds even if quotes are fresh.
 
 **Beta 5.41 source** keeps the last valid Paper bull put and bear call previews visible during quote gaps.
 
@@ -94,21 +96,32 @@ While expanded and visible, the panel requests `/api/gex/SPX` and `/api/gex/NDX`
 
 ## Premium conditions
 
-How much credit does a spread offer compared with the same five-minute window on recent trading days? In Paper or Live, open **Details** and choose a short delta to compare the three strategies.
+How much credit does a spread offer compared with the same five-minute window on recent trading days? In Paper or Live, open **Details** to choose **10pt** or **20pt** wings and **5Δ**, **10Δ** or **15Δ** short strikes. Both selections persist locally and leave the order ticket unchanged.
 
-![Illustrated 10-delta premium meter showing a rich bull put at P88, a thin bear call at P13 and a normal iron condor at P50](docs/premium-conditions.svg)
+New profiles start at **10pt · 10Δ**. Existing profiles with saved settings or 20pt observations keep the 20pt view on upgrade. Their stored observations stay in the original database. A separate 10pt history builds alongside it.
 
-*Illustration with synthetic quotes and 60 matching sessions. At 10Δ the put spread pays 1.20 points and the call spread pays 0.85. Together they pay 2.05, exactly the historical median for this condor.*
+![10pt meter with a rich bull put, thin bear call and normal iron condor](docs/premium-10.png)
 
-**Premium conditions** shows one to five filled segments for very thin, thin, normal, rich and very rich credits. These measure relative premium, independent of trade quality. If the panel lacks a comparison, it shows the credit without a meter. The 5Δ, 10Δ and 15Δ choices are independent of the order ticket. Each vertical is 20 points wide. The table shows the short strike’s distance from spot in points. Hover over its credit for the actual strikes and absolute delta.
+*Illustration using synthetic quotes and 60 matching sessions. At 10Δ the 10pt bull put offers 1.20 points, above its 0.975 median. The condor offers 2.05 points at P52.*
 
-The nearest eligible OTM short must be within two delta points of the target. Ties favor the farther strike. Credits are short bid minus long ask before fees, in index points. A condor combines both sides at the selected delta from the same snapshot. Quotes must be under five seconds old and within 1,500 ms of each other. A dash means the required data or a positive credit was unavailable. Natural prices do not guarantee fills.
+<details>
+<summary>Compare the 20pt view in a narrow window</summary>
+
+<img width="366" src="docs/premium-20.png" alt="20pt wings at 10 delta on the same simulated chain shown in a narrow window">
+
+The same simulated chain gives a 2.85-point condor at P38. A higher credit can rank lower against the wider spread’s own history.
+
+</details>
+
+**Premium conditions** shows one to five filled segments for very thin, thin, normal, rich and very rich credits. If fewer than 20 matching observations qualify, you see the credit alone. The table shows the short strike’s distance from spot in points. Hover over a vertical credit for the actual strikes and absolute delta.
+
+Each width independently selects the OTM short closest to the target within two delta points, requiring a valid protective wing exactly that width away. Missing or zero-bid wings are ineligible. Ties favor the farther strike. Credits are short bid minus long ask before fees, in index points. A condor combines both sides at the selected delta from the same snapshot. Quotes must be under five seconds old and within 1,500 ms of each other. A dash means the required data or a positive credit was unavailable. Natural prices do not guarantee fills.
 
 **P75** means a credit ranks at the 75th percentile. Equal credits count half toward the rank. Rounded ranks below 10 are very thin, 10–24 thin, 25–74 normal, 75–89 rich and 90–100 very rich. A high rank may reflect greater risk. The display has no role in order selection, sizing, authorization or exits.
 
 ### Building history
 
-**No historical downloads or additional subscriptions are required.** With Schwab market data connected, fetch quotes and leave the app visible with Auto-refresh enabled during the hours you normally trade. The app records the first eligible credit per series per five-minute Eastern window, even with the panel closed. Each rank and median requires at least 20 matching days from the preceding 60 full sessions, excluding today. Each condor uses its own historical sample. Shortened sessions show credits only by default. The app stores only the benchmark credits and their time windows in local IndexedDB, separate from trading journals. A new installation starts with empty history. Unobserved windows remain missing. Clearing site storage deletes history.
+**No historical downloads or additional subscriptions are required.** With Schwab market data connected, fetch quotes and leave the app visible with Auto-refresh enabled during the hours you normally trade. The app evaluates all 18 combinations from each eligible full chain. It records the first eligible credit independently for each width, delta and strategy per five-minute Eastern window, even with the panel closed. Changing a selector uses the current snapshot without requesting quotes. Each rank and median requires at least 20 matching days from the preceding 60 full sessions, excluding today. Each condor uses its own historical sample. Shortened sessions show credits only by default. The app stores only the benchmark credits and their time windows in local IndexedDB, separate from trading journals. A new installation starts with empty history. Unobserved windows remain missing. Clearing site storage deletes history.
 
 The meter reuses full chains. With the app visible and Auto-refresh enabled on the displayed desk, a successful ticket snapshot starts the meter even when collapsed. If only targeted quotes arrive, the meter requests a full chain initially and then at most once per 60 seconds during the trading session. It yields to in-flight desk requests and pauses during provider cooldowns and rate-limit recovery. Targeted responses cannot update the benchmark or reset its age.
 
@@ -116,9 +129,9 @@ The header shows time since the last usable full snapshot. At 120 seconds it mar
 
 ### Optional historical reference
 
-Public releases include no historical data. A managed Mac build can include a separate read-only reference of sampled ThetaData credits. **Details** identifies each comparison's source, median and sample size. Original quote age and synchronization cannot be verified from these minute samples. They never populate the Schwab database or participate in order decisions.
+Public releases include no historical data. A managed Mac build can include a separate read-only reference of sampled ThetaData credits. **Details** shows how many local Schwab observations qualify for each selection. Sampled comparisons show the ThetaData count, rank and median separately. Original quote age and synchronization cannot be verified from these minute samples. They never populate the Schwab database or participate in order decisions.
 
-For each strategy, delta and five-minute window, the meter switches to Schwab history once it has 20 matching days. Until then, the reference needs 20 eligible days of its own, excluding any date with a local observation for that series. The app never pools the two distributions. Both use the preceding 60 full sessions. As the optional archive ages out, a meter may show credits only until it collects enough history.
+For each width, strategy, delta and five-minute window, the meter switches to Schwab history once it has 20 matching days. Until then, the reference needs 20 eligible days of its own, excluding any date with a local observation for that series. The app never pools the two distributions. Both use the preceding 60 full sessions. As the optional archive ages out, a meter may show credits only until it collects enough history.
 
 On early closes with a reference installed, **Details** offers an experimental comparison to full sessions with the same time remaining. For example, 9:52 a.m. on a 1 p.m. close maps to the 12:50–12:54 p.m. window on a 4 p.m. close. Volatility and liquidity can differ. This comparison is off by default and resets each session.
 

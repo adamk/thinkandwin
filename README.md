@@ -46,6 +46,8 @@ Use `https://127.0.0.1:8182` as the callback URL for each app you create. Includ
 
 **Beta 5.31 source** adds automatic SPXW Paper settlement from Cboe’s published daily SPX close, with manual entry available if publication is delayed.
 
+**Live → Trade context journal** automatically records local observations for new app-originated fills. Expand a fill to review execution, market context and sampled monitor P&L. Enter allocated fees on a close to reconcile estimated costs. See [coverage and privacy](docs/execution-audit.md#trade-context-journal).
+
 **Beta 5.24 source** adds local [Schwab execution analytics](docs/execution-audit.md) to the Live desk.
 
 **Beta 5.23 source (0.1.1-beta.5.23)** adds a stop-only mode to the Paper ticket and open Paper spreads. Live exits are unchanged. The downloads below are for the earlier release.

@@ -139,7 +139,25 @@ impl Order {
         }
     }
     pub(in crate::auth) fn dispatch(&self,start:crate::execution::Stamp,kind:&str,market:Option<crate::execution::Market>,age:i64){
-        crate::execution::dispatch(&self.trace,start,kind,self.price(),market,age);
+        crate::execution::dispatch(&self.trace,start,kind,self.price(),market,age,self.context());
+    }
+    fn context(&self)->Option<V>{
+        let mut c=crate::market::context::capture(&self.payload,self.fill.as_ref(),Utc::now().timestamp_millis())?;
+        let position=self.fill.as_ref().or(self.prior.as_ref());
+        let root=match position{
+            Some(f)=>f["id"].as_str().and_then(|id|id.parse::<u64>().ok()),
+            None=>self.id,
+        };
+        c["group"]=json!(root.and_then(|id|crate::market::context::link(&self.day,id,&self.base)));
+        if let Some(f)=&self.fill {
+            let n=opened(f);
+            if n>0 {
+                c["basis"]=json!(gross(f) as f64 / (100. * n as f64));
+                c["reverse"]=json!(f["kind"]=="RIC");
+                c["remaining"]=json!(size(f));
+            }
+        }
+        Some(c)
     }
     fn quantity(&self) -> u64 {
         self.payload["orderLegCollection"][0]["quantity"]
@@ -551,7 +569,7 @@ async fn reconcile(protected:&mut bool) -> Result<bool, String> {
         {
             return Err("Original replacement status or fill unresolved.".into());
         }
-        crate::execution::observed(&order.previous_trace,"REPLACED",Some(0.),None,true);
+        crate::execution::observed(&order.previous_trace,"REPLACED",Some(0.),None,true,None);
     }
     let status = broker["status"].as_str().unwrap_or("Unknown");
     let label = if order.fill.is_some() {
@@ -564,7 +582,8 @@ async fn reconcile(protected:&mut bool) -> Result<bool, String> {
     let filled=broker["filledQuantity"].as_f64();
     let terminal=matches!(state,Phase::Filled|Phase::NoFill) || (state==Phase::Partial && matches!(status,"CANCELED"|"EXPIRED"|"REJECTED"));
     let observed_status=if status=="FILLED" && state!=Phase::Filled {"UNCONFIRMED"} else {status};
-    crate::execution::observed(&order.trace,observed_status,filled,execution_price(&broker),terminal);
+    crate::execution::observed(&order.trace,observed_status,filled,execution_price(&broker),terminal,
+        if terminal && filled.is_some_and(|n|n>0.) {order.context()}else{None});
     if order.protection.is_some() {
         return scale::monitor(order,&a,&broker,id,&token).await;
     }

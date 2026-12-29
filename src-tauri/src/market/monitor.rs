@@ -158,6 +158,7 @@ pub(super) async fn condor_snapshot(strikes: [u32; 4]) -> Result<Snapshot, Strin
     }
     // Entry and Paper consumers check all timestamps together at use time,
     // including the oldest age, future timestamps and the inter-leg gap.
+    super::context::targeted(&quotes);
     Ok(Snapshot {
         targeted: true, date: date.to_string(), received: now.timestamp_millis(),
         quotes, spot: None, gex: None,
@@ -194,6 +195,10 @@ fn decode(data: &Value, contracts: &[Contract]) -> Result<Vec<Quote>, String> {
                 bid_size: q["bidSize"].as_u64(),
                 ask_size: q["askSize"].as_u64(),
                 delta: None,
+                observed_delta: q["delta"].as_f64().filter(|d| d.abs() <= 1.0 &&
+                    (if *side == 'P' { *d < 0.0 } else { *d > 0.0 })),
+                iv: q["volatility"].as_f64().filter(|x| *x > 0. && *x < 999.),
+                gamma: q["gamma"].as_f64().filter(|x| (0.0..=1.).contains(x)),
             })
         })
         .collect()
@@ -316,14 +321,16 @@ pub async fn monitor_pair(short: String, long: String) -> Result<Pair, String> {
     if now.with_timezone(&New_York).date_naive() != date {
         return Err(INVALID.into());
     }
-    validate(
+    let pair = validate(
         date,
         ids,
         quotes,
         now.timestamp_millis(),
         start.elapsed().as_millis() as u64,
         source,
-    )
+    )?;
+    super::context::targeted(&pair.quotes);
+    Ok(pair)
 }
 
 #[cfg(test)]

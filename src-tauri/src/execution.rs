@@ -115,6 +115,7 @@ pub fn dispatch(
     limit: Option<i64>,
     market: Option<Market>,
     max_age: i64,
+    context: Option<Value>,
 ) {
     let at = Stamp::now();
     let market = market.filter(|m| (0..max_age).contains(&(at.wall - m.oldest)));
@@ -124,7 +125,7 @@ pub fn dispatch(
     emit(
         id,
         at,
-        json!({"event":"dispatch","submitted":start,"kind":kind,"limit":limit.map(|v|v as f64/100.),"market":market}),
+        json!({"event":"dispatch","context":context,"submitted":start,"kind":kind,"limit":limit.map(|v|v as f64/100.),"market":market}),
     );
 }
 pub fn reply(id: &str, r: &Result<reqwest::Response, reqwest::Error>) {
@@ -138,12 +139,12 @@ pub fn reply(id: &str, r: &Result<reqwest::Response, reqwest::Error>) {
     };
     emit(id, at, data)
 }
-pub fn observed(id: &str, state: &str, filled: Option<f64>, price: Option<f64>, complete: bool) {
+pub fn observed(id: &str, state: &str, filled: Option<f64>, price: Option<f64>, complete: bool, context:Option<Value>) {
     monitor(true);
     emit(
         id,
         Stamp::now(),
-        json!({"event":"state","status":state,"filled":filled,"price":price,"complete":complete}),
+        json!({"event":"state","context":context,"status":state,"filled":filled,"price":price,"complete":complete}),
     );
 }
 fn dir() -> Option<PathBuf> {
@@ -171,7 +172,10 @@ pub fn init() {
             #[cfg(unix)]
             std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
             for event in rx {
-                if event.data["event"] == "state" && last.get(&event.id) == Some(&event.data) {
+                // A changing observation timestamp does not make a new fill.
+                let mut state = event.data.clone();
+                if let Some(obj) = state.as_object_mut() { obj.remove("context"); }
+                if state["event"] == "state" && last.get(&event.id) == Some(&state) {
                     continue;
                 }
                 let record = serde_json::to_string(&event).ok().map(|mut s| {
@@ -185,7 +189,7 @@ pub fn init() {
                         .is_ok()
                 });
                 if saved && event.data["event"] == "state" {
-                    last.insert(event.id, event.data);
+                    last.insert(event.id, state);
                 } else if !saved {
                     LOST.fetch_add(1, Relaxed);
                 }

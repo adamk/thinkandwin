@@ -429,6 +429,7 @@ async fn watch(p: Plan) {
         };
         let credit = gross(&p.fill) as f64 * size(&p.fill) as f64 / opened(&p.fill) as f64;
         let total = (d * size(&p.fill)) as f64;
+        crate::market::context::mark(&p.fill, credit-total, Utc::now().timestamp_millis());
         let target = if p.take == 100 {
             "No profit target".to_string()
         } else {

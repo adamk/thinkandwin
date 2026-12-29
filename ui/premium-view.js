@@ -155,6 +155,13 @@
       histories.set(width,state);
       if(selected()===width)draw();
     }));
+    // Only hand off exact, already-rated instruments. Never wait for the journal.
+    if(frame===next&&typeof journalRanks==='function'){
+      try{
+        const rows=journalRanks(next,histories,reference,premiumBench);
+        window.__TAURI__.core.invoke('journal_ranks',{received:next.received,rows}).catch(()=>{});
+      }catch{/* Observations cannot block the meter. */}
+    }
   };
   // The optional signed resource has no path input and never enters the quote pipeline.
   window.loadPremiumReference=async()=>{

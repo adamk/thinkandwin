@@ -1,4 +1,4 @@
-// Read-only market data. No account endpoints or quote cache.
+// Read-only market data. No account endpoints. Journal samples are never used for pricing.
 use chrono::{NaiveDate, Utc};
 use chrono_tz::America::New_York;
 use serde::Serialize;
@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod monitor;
+pub(crate) mod context;
 
 #[derive(Serialize, Debug, Clone)]
 pub struct Quote {
@@ -18,6 +19,12 @@ pub struct Quote {
     ask: f64,
     time: i64,
     delta: Option<f64>,
+    #[serde(skip)]
+    iv: Option<f64>,
+    #[serde(skip)]
+    observed_delta: Option<f64>,
+    #[serde(skip)]
+    gamma: Option<f64>,
     #[serde(rename = "bidSize")]
     bid_size: Option<u64>,
     #[serde(rename = "askSize")]
@@ -68,6 +75,9 @@ fn quote(row: &Value, side: char, date: NaiveDate, strike: u32, now: i64) -> Opt
         .filter(|n| n.fract() == 0. && (0.0..=1_000_000.).contains(n))
         .map(|n| n as u64);
     Some(Quote { symbol, strike, side, bid, ask, time, delta,
+        observed_delta: delta,
+        iv: row["volatility"].as_f64().filter(|x| *x > 0. && *x < 999.),
+        gamma: row["gamma"].as_f64().filter(|x| (0.0..=1.).contains(x)),
         bid_size: size("bidSize"), ask_size: size("askSize") })
 }
 
@@ -228,6 +238,7 @@ async fn snapshot(timeout: u64, remember_for_trading: bool) -> Result<Snapshot, 
         #[cfg(all(target_os = "macos", feature = "managed-mac"))]
         monitor::set_four_support(supports_four);
         monitor::remember(&result);
+        context::remember(&result, &data);
     }
     Ok(result)
 }

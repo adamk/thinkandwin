@@ -166,6 +166,9 @@ async fn probe_book(p:&Plan)->Result<Book,u64>{
             s.health["oldest"]=json!(b.oldest);
             s.health["error"]=V::Null;
             crate::execution::quote_seen(b.oldest);
+            let basis=gross(&p.fill) as f64 / opened(&p.fill) as f64;
+            let change=if p.fill["kind"]=="RIC"{b.bid as f64-basis}else{basis-b.ask as f64};
+            crate::market::context::mark(&p.fill,change*size(&p.fill) as f64,Utc::now().timestamp_millis());
             Ok(b)
         }
         Err(e)=>{

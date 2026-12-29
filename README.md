@@ -1,5 +1,7 @@
 # thinkandwin
 
+**Free and open source · MIT License · macOS and Windows · Experimental Linux · Built with Rust & Tauri**
+
 <img src="ui/fox.png" alt="Foxchase Trading" width="80">
 
 Developed by [Foxchase Trading](https://foxchasetrading.com/). The software is MIT licensed. The [branding terms](BRANDING.md) cover the fox logo separately.

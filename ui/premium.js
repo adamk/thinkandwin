@@ -146,7 +146,7 @@ const premiumBench = (() => {
 function premiumStore(width=20){
   if(!premiumBench.widths.includes(width))throw Error('Invalid benchmark width');
   // Keep the original database and key shape exactly as deployed for 20pt.
-  const name=width===20?'thinkandwin-premium-v1':'thinkandwin-premium-10-v1';
+  const name=width===20?schwabDesk.storage.wide:schwabDesk.storage.narrow;
   let connection;
   function open(){
     if(!connection)connection=new Promise((resolve,reject)=>{

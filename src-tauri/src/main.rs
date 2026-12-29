@@ -6,6 +6,8 @@ mod linux;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod auth;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod broker;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod brand;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod update;
@@ -57,12 +59,12 @@ fn main() {
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     let app = app.menu(brand::menu).on_menu_event(brand::handle);
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-    let app = app.invoke_handler(tauri::generate_handler![
+    let app = app.invoke_handler(broker::guard(tauri::generate_handler![
         managed_profile, premium_reference, settlement::paper_spx_close, execution::execution_snapshot, market::context::journal_ranks, auth::disclosure::live_disclosure, auth::disclosure::accept_disclosure,
         brand::open_project, brand::check_updates, update::install_update, gex::local_gex, preview, market::schwab_snapshot, market::benchmark_market, market::monitor::monitor_pair, auth::begin_login, auth::finish_login, auth::forget_login,
         auth::account_begin, auth::account_finish, auth::account_check, auth::portfolio::account_dashboard, auth::funding::set_live_funding, auth::account_forget, auth::ticket::review_vertical, auth::ticket::review_condor, auth::ticket::arm_entries, auth::ticket::disarm_entries, auth::ticket::send_vertical,
         auth::limits::pause_entries, auth::limits::set_limits, auth::manage::recovery::restore_orders, auth::manage::recovery::replace_live, auth::manage::manual_close, auth::manage::cancel_live, auth::manage::arm_live, auth::manage::package::arm_condor, auth::manage::disarm_live, auth::manage::monitor_status
-    ]);
+    ]));
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     let app = app.invoke_handler(tauri::generate_handler![preview, market::schwab_snapshot]);
     app.run(tauri::generate_context!()).expect("Could not start thinkandwin");

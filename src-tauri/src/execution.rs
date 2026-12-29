@@ -155,7 +155,7 @@ fn dir() -> Option<PathBuf> {
     let root = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("app.thinkandwin.desktop");
     #[cfg(target_os = "linux")]
     let root = crate::linux::state_dir().ok()?;
-    Some(root.join("execution-analytics"))
+    Some(root.join(crate::broker::Broker::Schwab.namespace().executions))
 }
 pub fn init() {
     let (tx, rx) = sync_channel::<Event>(256);

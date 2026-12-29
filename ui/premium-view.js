@@ -4,7 +4,7 @@
   const widthChoice=el('premiumWidth'),names={P:'Bull put',C:'Bear call',I:'Iron condor'};
   const stores=new Map(premiumBench.widths.map(width=>[width,premiumStore(width)]));
   const histories=new Map();
-  const widthKey='thinkandwin.premium.width',deltaKey='thinkandwin.premium.delta';
+  const widthKey=schwabDesk.storage.width,deltaKey=schwabDesk.storage.delta;
   let widthEdited=false;
   function remember(key,value){
     try{localStorage.setItem(key,value);}catch{/* Storage disabled. Keep the in-memory choice. */}
@@ -16,11 +16,11 @@
       const delta=localStorage.getItem(deltaKey),saved=localStorage.getItem(widthKey);
       if(premiumBench.deltas.map(String).includes(delta))choice.value=delta;
       if(premiumBench.widths.map(String).includes(saved)){widthChoice.value=saved;return;}
-      let existing=['thinkandwin.shadow.v1','thinkandwin.paper.defaults.v1',
+      let existing=[schwabDesk.storage.paper,schwabDesk.storage.defaults,
         'thinkandwin.localGex.enabled','thinkandwin.live.v1'].some(k=>Object.hasOwn(localStorage,k));
       if(!existing&&globalThis.indexedDB?.databases){
         const dbs=await indexedDB.databases();
-        existing=dbs.some(db=>db.name==='thinkandwin-premium-v1');
+        existing=dbs.some(db=>db.name===schwabDesk.storage.wide);
       }
       if(widthEdited)return;
       widthChoice.value=existing?'20':'10';
@@ -53,7 +53,7 @@
     const elapsed=seconds<180?seconds+'s':Math.floor(seconds/60)+'m';
     el('premiumBrief').textContent=frame?(stale?'Stale · ':'')+'Updated '+elapsed+' ago':
       'Waiting for quotes';
-    const paused=entryWait()||now<entrySlowUntil;
+    const paused=entryWait()||now<schwabDesk.slowUntil;
     const refresh=!enabled()?'Meter auto-refresh off.':paused?'Meter refresh paused during quote recovery.':
       'Uses full chains from the desk or refreshes every 60s.';
     el('premiumInfo').textContent=(stale?'Stale · Last valid reading for reference only. ':'')+refresh+' '+

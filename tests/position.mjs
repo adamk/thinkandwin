@@ -16,7 +16,7 @@ test('manual exit marks expire, require price-bound confirmation and prevent dup
   const window={__TAURI__:{core:{invoke}},syncMonitor:async()=>{},loadPortfolio:async()=>{}};
   let expiry;
   const ctx={window,el,document:{createElement:node},dollars:n=>String(n/100),clearTimeout(){},setTimeout(fn,ms){if(fn.name==='stale')expiry=fn;}};
-  runInNewContext(['book','position'].map(n=>readFileSync('ui/'+n+'.js','utf8')).join('\n'),ctx);
+  runInNewContext(['book','costs','position'].map(n=>readFileSync('ui/'+n+'.js','utf8')).join('\n'),ctx);
   async function show(){
     window.renderPosition({suffix:'1234',management:{fill}},{key:'v1'});
     await new Promise(setImmediate);
@@ -56,7 +56,7 @@ test('Live scales out only the confirmed quantity, invalidates edits and locks p
     calls.push({cmd,args});
   }}},syncMonitor:async()=>{},loadPortfolio:async()=>{}};
   const ctx={window,el,document:{createElement:node},dollars:n=>String(n/100),clearTimeout(){},setTimeout(){}};
-  runInNewContext(['book','position'].map(n=>readFileSync('ui/'+n+'.js','utf8')).join('\n'),ctx);
+  runInNewContext(['book','costs','position'].map(n=>readFileSync('ui/'+n+'.js','utf8')).join('\n'),ctx);
   const show=async working=>{
     window.renderPosition({suffix:'1234',management:{fill:{...fill,working}}},{});
     await new Promise(setImmediate);

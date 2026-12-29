@@ -129,7 +129,7 @@ function portfolioTick(o,p,now){
     field('Alert').hidden=!message;
     field('Alert').textContent=message?'Paper · '+message+(lastGood&&!message.startsWith('Exit not fully filled')?' · Last good check '+lastGood:'')+(message.startsWith('Exit not fully filled')?'':lastRequest):'';
   }
-  const key='thinkandwin.shadow.v1',pts=v=>(v/10000).toFixed(4).replace(/00$/,'');
+  const key=schwabDesk.storage.paper,pts=v=>(v/10000).toFixed(4).replace(/00$/,'');
   const status=v=>field('Status').textContent=v;
   let book,raw,chain,draft,poll,expiry,version=0,visible=false;
   // Payoff geometry and display text only. Never a quote, draft or journal record.
@@ -168,7 +168,7 @@ function portfolioTick(o,p,now){
   const four=()=>['IC','RIC'].includes(field('Side').value);
   const active=()=>['Working','Open','Closing'].includes(book?.order?.phase);
   const settings=['Cap','Execution','Buffer','DayLoss','DayTrades','Funds','Fee','Batch','Delay','Impact','Exchange','Regulatory','SaleFee','Waive'];
-  const defaultsKey='thinkandwin.paper.defaults.v1';
+  const defaultsKey=schwabDesk.storage.defaults;
   const preferences=[...settings,'Side','Width','Delta','Qty','Pricing','Take','Stop','Trigger'];
   const message=text=>field('DefaultsNote').textContent=text;
   const exitField=k=>field('Exit'+k);
@@ -927,7 +927,7 @@ function portfolioTick(o,p,now){
     if(!auto&&!active()){refresh.mark();clearVisual();chain=draft=null;render();status('Fetching quotes…');}
     if(!book.order&&field('Side').value==='IC')status('Refreshing quotes…');
     try{
-      const data=book.order&&!book.order.kind?await window.__TAURI__.core.invoke('monitor_pair',{short:book.order.short,long:book.order.long}):
+      const data=book.order&&!book.order.kind?await schwabDesk.pair(book.order.short,book.order.long):
         await requestEntryChain(book.order?.kind?book.order.strikes:manualStrikes(field));
       if(token!==version||(!visible&&!active())||(auto&&!field('Auto').checked))return;
       if(endSession())return;
@@ -968,7 +968,7 @@ function portfolioTick(o,p,now){
       }
       status(book.order?message:referenceOnly?'Last preview only · Waiting for valid quotes.':'');}}
     finally{clearTimeout(slow);if(token===version&&active()&&today()===book.order.date){
-        const cadence=Date.now()<entrySlowUntil?10000:5000;
+        const cadence=Date.now()<schwabDesk.slowUntil?10000:5000;
         const wait=book.order.kind?Math.max(cadence,Math.min(60000,entryWait())):2000;
         poll=setTimeout(()=>fetchQuotes(true),wait);
       }}

@@ -204,38 +204,101 @@ function riskView(field,r){
   if(r?.error)throw Error(r.error);
 }
 
-// Only discretionary browsing shares an in-flight request. No completed
-// snapshot is cached. Active pairs, review and order paths stay independent.
-let entryRetryAt=0,entrySlowUntil=0,entryInterval=5000;
-const entryFlights=new Map();
-function entryCadence(){return Date.now()<entrySlowUntil?entryInterval:5000;}
-function entryWait(){return Math.max(0,entryRetryAt-Date.now());}
-function entryPause(error,record=true){
-  const limit=quoteLimit(error);
-  const reason=quoteFailure(error);
-  const rate=!!limit||reason==='Rate limited. Wait before refreshing.';
-  const seconds=rate?(limit?.local?limit.seconds:Math.max(60,limit?.seconds||0)):
-    reason==='Quote provider temporarily unavailable. Retry in 30 seconds.'?30:0;
-  if(!seconds)return '';
-  if(record||!entryWait()){
-    const prior=entryRetryAt;
-    entryRetryAt=Math.max(entryRetryAt,Date.now()+seconds*1000);
-    if(rate){
-      // Slow discretionary polling further on a new refusal during recovery.
-      // A local countdown, or the same error observed by two callers, is not another refusal.
-      if(Date.now()>=entrySlowUntil)entryInterval=10000;
-      else if(!limit?.local&&Date.now()>=prior)entryInterval=Math.min(30000,entryInterval*2);
-      entrySlowUntil=Math.max(entrySlowUntil,entryRetryAt+300000);
+// The legacy desk owns all unscoped browser data. Reserve distinct storage
+// for future adapters without opening databases or registering a second feed.
+function createBrokerDesk(id){
+  if(id!=='schwab'&&id!=='alpaca')throw Error('Unknown broker.');
+  const prefix=id==='schwab'?'thinkandwin':'thinkandwin.alpaca';
+  const storage=Object.freeze({
+    paper:prefix+'.shadow.v1',defaults:prefix+'.paper.defaults.v1',
+    width:prefix+'.premium.width',delta:prefix+'.premium.delta',
+    wide:prefix+'-premium-v1',narrow:prefix+'-premium-10-v1'
+  });
+  const routes=id==='schwab'?{snapshot:'schwab_snapshot',pair:'monitor_pair'}:null;
+  let generation=0;
+  function checkSource(data){
+    // Older Schwab payloads are untagged. Never mix explicitly tagged quotes.
+    for(const part of [data,data?.source,...(data?.quotes||[])]){
+      if(!part||typeof part!=='object')continue;
+      for(const key of ['broker','brokerId','broker_id','provider','providerId','provider_id']){
+        if(Object.hasOwn(part,key)&&part[key]!==id)throw Error('Quote broker mismatch.');
+      }
     }
+    return data;
   }
-  return rate?(limit?.label||'Quote feed rate limited.'):'Quote provider temporarily unavailable.';
+  function pair(short,long){
+    if(!routes)return Promise.reject('Broker unavailable.');
+    // Protective quotes never wait for a browsing request or its cooldown.
+    return window.__TAURI__.core.invoke(routes.pair,{short,long}).then(checkSource);
+  }
+  // Only discretionary browsing shares an in-flight request. No completed
+  // snapshot is cached. Active pairs, review and order paths stay independent.
+  let entryRetryAt=0,entrySlowUntil=0,entryInterval=5000;
+  const entryFlights=new Map();
+  function entryCadence(){return Date.now()<entrySlowUntil?entryInterval:5000;}
+  function entryWait(){return Math.max(0,entryRetryAt-Date.now());}
+  function entryPause(error,record=true){
+    const limit=quoteLimit(error);
+    const reason=quoteFailure(error);
+    const rate=!!limit||reason==='Rate limited. Wait before refreshing.';
+    const seconds=rate?(limit?.local?limit.seconds:Math.max(60,limit?.seconds||0)):
+      reason==='Quote provider temporarily unavailable. Retry in 30 seconds.'?30:0;
+    if(!seconds)return '';
+    if(record||!entryWait()){
+      const prior=entryRetryAt;
+      entryRetryAt=Math.max(entryRetryAt,Date.now()+seconds*1000);
+      if(rate){
+        // Slow discretionary polling further on a new refusal during recovery.
+        // A local countdown, or the same error observed by two callers, is not another refusal.
+        if(Date.now()>=entrySlowUntil)entryInterval=10000;
+        else if(!limit?.local&&Date.now()>=prior)entryInterval=Math.min(30000,entryInterval*2);
+        entrySlowUntil=Math.max(entrySlowUntil,entryRetryAt+300000);
+      }
+    }
+    return rate?(limit?.label||'Quote feed rate limited.'):'Quote provider temporarily unavailable.';
+  }
+  // Only a known upstream limit or an explicit remaining cooldown can
+  // slow browsing from a pair rejection. Never delay the monitor itself.
+  function notePairLimit(error){
+    if(quoteLimit(error)?.known)entryPause(error);
+  }
+  function clearEntryFlight(){generation++;entryFlights.clear();}
+  function requestEntryChain(strikes=null,benchmark=false){
+    if(!routes)return Promise.reject("Broker unavailable.");
+    if(entryWait())return Promise.reject('Local quote cooldown. Retry in '+Math.ceil(entryWait()/1000)+'s.');
+    // A slow meter fetch must never become the ticket or monitor's quote source.
+    const key=benchmark?'premium':strikes?strikes.join(','):'chain';
+    // A pending full chain can satisfy a narrower request, never the reverse.
+    const pending=entryFlights.get(key)||entryFlights.get('chain');
+    if(pending)return pending;
+    const issued=generation;
+    const flight=window.__TAURI__.core.invoke(routes.snapshot,{strikes}).then(data=>{
+      if(entryFlights.get(key)!==flight)throw 'Snapshot discarded after disconnect.';
+      checkSource(data);
+      window.premiumFeed?.seen(data);
+      // Defer optional analytics until after the ticket receives its snapshot.
+      if(!data?.targeted&&window.observePremium)setTimeout(()=>{if(issued===generation)window.observePremium(data);},0);
+      return data;
+    },error=>{
+      entryPause(error);
+      throw error;
+    }).finally(()=>{if(entryFlights.get(key)===flight)entryFlights.delete(key);});
+    entryFlights.set(key,flight);
+    return flight;
+  }
+  return Object.freeze({id,storage,enabled:!!routes,pair,requestEntryChain,
+    entryCadence,entryWait,entryPause,notePairLimit,clearEntryFlight,
+    get slowUntil(){return entrySlowUntil;},get pending(){return entryFlights.size;}});
 }
-// Only a known upstream limit or an explicit remaining cooldown can
-// slow browsing from a pair rejection. Never delay the monitor itself.
-function notePairLimit(error){
-  if(quoteLimit(error)?.known)entryPause(error);
+const schwabDesk=createBrokerDesk('schwab');
+function entryCadence(){return schwabDesk.entryCadence();}
+function entryWait(){return schwabDesk.entryWait();}
+function entryPause(error,record=true){return schwabDesk.entryPause(error,record);}
+function notePairLimit(error){schwabDesk.notePairLimit(error);}
+function clearEntryFlight(){schwabDesk.clearEntryFlight();}
+function requestEntryChain(strikes=null,benchmark=false){
+  return schwabDesk.requestEntryChain(strikes,benchmark);
 }
-function clearEntryFlight(){entryFlights.clear();}
 const invalidCondorStrikes='Enter four increasing SPXW strikes and positive whole-point wings.';
 function manualStrikes(field){
   if(!['IC','RIC'].includes(field('Side').value)||field('Rule').value!=='manual')return null;
@@ -256,7 +319,7 @@ function premiumRefresh(enabled){
   }
   async function tick(){
     const now=Date.now();
-    if(!session||now<due||!enabled()||entryWait()||now<entrySlowUntil||entryFlights.size)return;
+    if(!session||now<due||!enabled()||entryWait()||now<schwabDesk.slowUntil||schwabDesk.pending)return;
     const {day,minute}=exchangeClock(now);
     if(session!=='20'+day.slice(0,2)+'-'+day.slice(2,4)+'-'+day.slice(4)||
        minute<570||minute>=spxwClose(day))return;
@@ -265,26 +328,6 @@ function premiumRefresh(enabled){
     catch{/* Shared backoff is recorded by requestEntryChain. Keep the last reading. */}
   }
   return {seen,tick,reset(){session='';due=0;}};
-}
-function requestEntryChain(strikes=null,benchmark=false){
-  if(entryWait())return Promise.reject('Local quote cooldown. Retry in '+Math.ceil(entryWait()/1000)+'s.');
-  // A slow meter fetch must never become the ticket or monitor's quote source.
-  const key=benchmark?'premium':strikes?strikes.join(','):'chain';
-  // A pending full chain can satisfy a narrower request, never the reverse.
-  const pending=entryFlights.get(key)||entryFlights.get('chain');
-  if(pending)return pending;
-  const flight=window.__TAURI__.core.invoke('schwab_snapshot',{strikes}).then(data=>{
-    if(entryFlights.get(key)!==flight)throw 'Snapshot discarded after disconnect.';
-    window.premiumFeed?.seen(data);
-    // Defer optional analytics until after the ticket receives its snapshot.
-    if(!data?.targeted&&window.observePremium)setTimeout(()=>window.observePremium(data),0);
-    return data;
-  },error=>{
-    entryPause(error);
-    throw error;
-  }).finally(()=>{if(entryFlights.get(key)===flight)entryFlights.delete(key);});
-  entryFlights.set(key,flight);
-  return flight;
 }
 function entryRefresh(field,available,fetch){
   const remaining=entryWait;

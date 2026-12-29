@@ -105,7 +105,7 @@
       let delay=4000;
       try{
         const start=Date.now();
-        const chain=four?await requestEntryChain(packageData.strikes):await call('monitor_pair',{short,long});
+        const chain=four?await requestEntryChain(packageData.strikes):await schwabDesk.pair(short,long);
         if(request!==generation||sending)return;
         let pair;
         if(four){
@@ -137,7 +137,7 @@
         }
         stale(quoteFailure(error));
       }
-      if(request===generation&&!sending)poll=setTimeout(mark,four?Math.max(5000,Math.min(60000,entryWait()),Date.now()<entrySlowUntil?10000:0):delay);
+      if(request===generation&&!sending)poll=setTimeout(mark,four?Math.max(5000,Math.min(60000,entryWait()),Date.now()<schwabDesk.slowUntil?10000:0):delay);
     }
     count.oninput=price.oninput=()=>{code.checked=false;confirmed=null;validate();};
     code.oninput=()=>{confirmed=code.checked?requested:null;validate();};

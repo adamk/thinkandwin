@@ -10,6 +10,8 @@ thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates eve
 
 > **Real money at risk.** Live options trading can cause substantial losses. Software failures, outages and stale quotes can prevent exits. Stops and loss budgets cannot guarantee a maximum loss. Verify orders and positions directly with Schwab. This experimental software is provided as is, without warranty or investment advice. thinkandwin is independent of Charles Schwab and has no Schwab endorsement. [Read the full risk disclosure and limitation of liability](DISCLAIMER.md).
 
+**Broker support.** Schwab is the only active broker. Paper and Live retain their existing Schwab connections, settings and histories. Alpaca is disabled. There is no Alpaca sign-in, market feed, order routing or account switch in this release.
+
 ## Which Schwab API app do I need?
 
 **For real-time quotes and Paper trading, you only need Market Data Production.** In thinkandwin, go to **Paper → Connection details → Connect to Schwab**. You can leave Live disconnected.

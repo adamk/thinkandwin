@@ -37,7 +37,7 @@ struct Reply {
 }
 
 fn market_app() -> Result<Entry,String> {
-    Entry::new("app.thinkandwin.schwab.market.settings.v1","application").map_err(|_|STORE_ERROR.into())
+    Entry::new(crate::broker::Broker::Schwab.namespace().market_settings,"application").map_err(|_|STORE_ERROR.into())
 }
 fn settings() -> Result<(String,String),String> {
     match market_app()?.get_password() {
@@ -65,7 +65,7 @@ fn entry(id: &str) -> Result<Entry, String> {
     };
     #[cfg(target_os = "linux")]
     let id = key.as_str();
-    Entry::new("app.thinkandwin.schwab.market.v1", id).map_err(|_| STORE_ERROR.into())
+    Entry::new(crate::broker::Broker::Schwab.namespace().market, id).map_err(|_| STORE_ERROR.into())
 }
 
 fn parse_callback(raw: &str, pending: Pending) -> Result<String, String> {
@@ -224,7 +224,7 @@ const ACCOUNT_ERROR: &str = "Account check unavailable. Try again later.";
 const LINKED: &str = "https://api.schwabapi.com/trader/v1/accounts/accountNumbers";
 
 fn account_entry(name: &str) -> Result<Entry, String> {
-    Entry::new("app.thinkandwin.schwab.accounts.v1", name).map_err(|_| STORE_ERROR.into())
+    Entry::new(crate::broker::Broker::Schwab.namespace().accounts, name).map_err(|_| STORE_ERROR.into())
 }
 
 fn account_settings() -> Result<(String, String), String> {

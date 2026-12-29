@@ -10,7 +10,16 @@ thinkandwin opens in **Paper**. This tab uses real SPXW quotes and simulates eve
 
 > **Real money at risk.** Live options trading can cause substantial losses. Software failures, outages and stale quotes can prevent exits. Stops and loss budgets cannot guarantee a maximum loss. Verify orders and positions directly with Schwab. This experimental software is provided as is, without warranty or investment advice. thinkandwin is independent of Charles Schwab and has no Schwab endorsement. [Read the full risk disclosure and limitation of liability](DISCLAIMER.md).
 
-**Broker support.** Schwab is the only active broker. Paper and Live retain their existing Schwab connections, settings and histories. Alpaca is disabled. There is no Alpaca sign-in, market feed, order routing or account switch in this release.
+**Schwab remains the only broker for real orders.** The Paper tab also offers **Open Alpaca Local Paper** in a separate window. It starts with synthetic quotes and makes no Alpaca requests until you explicitly fetch a chain. It cannot submit orders to Alpaca Live, Alpaca-hosted Paper or Schwab.
+
+## Alpaca Local Paper preview
+
+- Try the synthetic demo, import a compatible snapshot, or request a same-day SPXW chain. Choose a vertical spread by delta or strike. Entries and exits are simulated locally using later quotes and displayed sizes. Indicative quotes are for reference only.
+- Native quote retrieval requires the desktop process to inherit `ALPACA_KEY_ID` and `ALPACA_SECRET_KEY`. Use paper credentials. No keys are entered in the window. OPRA access depends on entitlement. There is no automatic switch to indicative data. Selected-pair polling is optional.
+- The demo, imported snapshots and native quotes use separate local journals. Reopen the same source to resume. Switching sources or closing the window stops polling. Old standalone histories are not imported. The preview does not update Schwab positions, monitors or Premium Conditions.
+- Developers can run `node tools/alpaca/collect.mjs --help` for the separate GET-only snapshot utility. Its optional `--account` flag requests paper account information. Keep local exports private.
+
+Ported from [thinkandwin-Alpaca at 970e868](https://github.com/adamk/thinkandwin-Alpaca/tree/970e868372e42ae626ac018e8dcf1ff0f379b159). The [original MIT notice](tools/alpaca/LICENSE) applies to the Alpaca code and tests.
 
 ## Which Schwab API app do I need?
 

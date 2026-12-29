@@ -8,6 +8,8 @@ mod auth;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod broker;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod alpaca;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod brand;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod update;
@@ -59,7 +61,15 @@ fn main() {
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     let app = app.menu(brand::menu).on_menu_event(brand::handle);
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-    let app = app.invoke_handler(broker::guard(tauri::generate_handler![
+    let app = app.on_window_event(|window, event| {
+        if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+            use tauri::Manager;
+            if let Some(paper) = window.get_webview_window(alpaca::LABEL) {
+                let _ = paper.destroy();
+            }
+        }
+    }).invoke_handler(broker::guard(tauri::generate_handler![
+        alpaca::open_alpaca_paper, alpaca::alpaca_chain, alpaca::alpaca_pair,
         managed_profile, premium_reference, settlement::paper_spx_close, execution::execution_snapshot, market::context::journal_ranks, auth::disclosure::live_disclosure, auth::disclosure::accept_disclosure,
         brand::open_project, brand::check_updates, update::install_update, gex::local_gex, preview, market::schwab_snapshot, market::benchmark_market, market::monitor::monitor_pair, auth::begin_login, auth::finish_login, auth::forget_login,
         auth::account_begin, auth::account_finish, auth::account_check, auth::portfolio::account_dashboard, auth::funding::set_live_funding, auth::account_forget, auth::ticket::review_vertical, auth::ticket::review_condor, auth::ticket::arm_entries, auth::ticket::disarm_entries, auth::ticket::send_vertical,

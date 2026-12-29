@@ -52,6 +52,7 @@ impl Broker {
         use Capability::*;
         match (self, capability) {
             (Self::Schwab, Quotes | Account | Execution | Monitoring) => true,
+            (Self::Alpaca, Quotes) => true,
             (Self::Alpaca, _) => false,
         }
     }
@@ -93,7 +94,18 @@ fn matches_route(value: &Value, broker: Broker) -> bool {
     }
 }
 
-fn permitted(command: &str, body: &InvokeBody) -> bool {
+fn permitted(label: &str, command: &str, body: &InvokeBody) -> bool {
+    if label == crate::alpaca::LABEL {
+        return matches!(command, "alpaca_chain" | "alpaca_pair")
+            && Broker::Alpaca.supports(Capability::Quotes)
+            && matches!(body, InvokeBody::Json(v) if v.get("broker").and_then(Value::as_str)==Some("alpaca") && matches_route(v,Broker::Alpaca));
+    }
+    if label != "main" {
+        return false;
+    }
+    if command == "open_alpaca_paper" {
+        return matches!(body, InvokeBody::Json(v) if v.as_object().is_some_and(|o|o.is_empty()));
+    }
     match capability(command) {
         Some(required) => {
             // These handlers are exclusively Schwab, even after another adapter
@@ -120,7 +132,11 @@ pub(crate) fn guard<R: Runtime>(
     handler: impl Fn(Invoke<R>) -> bool + Send + Sync + 'static,
 ) -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
     move |request| {
-        if !permitted(request.message.command(), request.message.payload()) {
+        if !permitted(
+            request.message.webview_ref().label(),
+            request.message.command(),
+            request.message.payload(),
+        ) {
             request.resolver.reject("Broker or operation unavailable.");
             return true;
         }
@@ -146,11 +162,40 @@ mod tests {
         let mut count = 0;
         for path in commands.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             let name = path.rsplit("::").next().unwrap();
-            assert!(permitted(name, &InvokeBody::Json(json!({}))), "{name}");
+            let alpaca = InvokeBody::Json(json!({"broker":"alpaca","feed":"opra"}));
+            let quote = matches!(name, "alpaca_chain" | "alpaca_pair");
+            assert_eq!(
+                permitted(crate::alpaca::LABEL, name, &alpaca),
+                quote,
+                "{name}"
+            );
+            assert!(!permitted(
+                crate::alpaca::LABEL,
+                name,
+                &InvokeBody::Json(json!({}))
+            ));
+            assert!(!permitted(
+                crate::alpaca::LABEL,
+                name,
+                &InvokeBody::Json(json!({"broker":"alpaca","params":{"provider":"schwab"}}))
+            ));
+            assert!(!permitted("other", name, &alpaca));
+            if quote {
+                assert!(!permitted("main", name, &alpaca));
+                continue;
+            }
+            assert!(
+                permitted("main", name, &InvokeBody::Json(json!({}))),
+                "{name}"
+            );
             if let Some(required) = capability(name) {
                 count += 1;
-                assert!(!Broker::Alpaca.supports(required));
+                assert_eq!(
+                    Broker::Alpaca.supports(required),
+                    required == Capability::Quotes
+                );
                 assert!(permitted(
+                    "main",
                     name,
                     &InvokeBody::Json(json!({"broker":"schwab"}))
                 ));
@@ -161,9 +206,9 @@ mod tests {
                     json!({"broker":"schwab","order":{"brokerId":"alpaca"}}),
                     json!({"legs":[{"provider_id":"alpaca"}]}),
                 ] {
-                    assert!(!permitted(name, &InvokeBody::Json(bad)), "{name}");
+                    assert!(!permitted("main", name, &InvokeBody::Json(bad)), "{name}");
                 }
-                assert!(!permitted(name, &InvokeBody::Raw(vec![])));
+                assert!(!permitted("main", name, &InvokeBody::Raw(vec![])));
             }
         }
         assert!(count >= 30);
@@ -174,7 +219,14 @@ mod tests {
             "alpaca_cancel",
             "unknown",
         ] {
-            assert!(!permitted(name, &InvokeBody::default()));
+            assert!(!permitted("main", name, &InvokeBody::default()));
+            if !matches!(name, "alpaca_chain" | "alpaca_pair") {
+                assert!(!permitted(
+                    crate::alpaca::LABEL,
+                    name,
+                    &InvokeBody::Json(json!({"broker":"alpaca"}))
+                ));
+            }
         }
     }
 

@@ -18,3 +18,5 @@ src-tauri/gen/schemas/
 *.app/
 *.zip
 premium-reference.json
+
+/local-data/

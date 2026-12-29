@@ -1,0 +1,319 @@
+import demo from './demo.mjs';
+import { buildSpreads, chooseDelta, spreadRisk, expirationPnl, normalizeWorkbenchFile } from './workbench.mjs';
+import { PAPER_KEY, createPaperDesk, paperMetrics, paperCsv } from './paper.mjs';
+const $ = id => document.getElementById(id);
+let data = null, selected = null;
+let paperDesk = null, paperError = null, demoTick = 0;
+let journalKey;
+function selectJournal(source){
+  const key=PAPER_KEY+'.'+source;
+  if(key===journalKey)return;
+  journalKey=key;
+  paperDesk=null;
+  paperError=null;
+  try { paperDesk=createPaperDesk(window.localStorage,{key}); }
+  catch(e){ paperError=e.message; }
+  $('journalSource').textContent=source==='synthetic'?'Synthetic journal':
+    source==='native'?'Native quote journal':'Imported snapshot journal';
+}
+
+const money = n => Number.isFinite(n) ? n.toLocaleString('en-US',{style:'currency',currency:'USD'}) : '—';
+const fixed = (n,p=2) => Number.isFinite(n) ? n.toFixed(p) : '—';
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const when = n => Number.isFinite(n) ? new Date(n).toLocaleString('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',month:'short',day:'numeric',hour12:true})+' ET':'Unavailable';
+let available = [];
+function paint(){
+  if (!data) return;
+  const now=Date.parse(data.capturedAt);
+  const side=$('side').value,width=Number($('width').value),delta=Number($('delta').value);
+  const qty=Number($('qty').value), fee=Number($('fee').value);
+  const spot=Number.isFinite(data.spot)?data.spot:null;
+  available=buildSpreads(data.rows,{side,width,spot,now,expirationCode:data.expirationCode});
+  $('spot').textContent=spot==null?'UNAVAILABLE':spot.toLocaleString('en-US',{maximumFractionDigits:2});
+  $('spotTime').textContent=data.spotTime?when(data.spotTime):'No entitlement / unavailable';
+  $('contractCount').textContent=data.rows.length.toLocaleString();
+  $('captured').textContent=when(now).split(' ET')[0];
+  $('date').textContent='Expiration '+data.date;
+  const fresh=data.rows.filter(r=>Number.isFinite(r.time)&&now>=r.time&&now-r.time<15000).length;
+  $('dataQuality').textContent=`${fresh} / ${data.rows.length}`;
+  $('qualityDesc').textContent='Rows <15s old at capture';
+  $('sourceBadge').textContent=data.source.feedRequested.toUpperCase()+(data.source.feedRequested==='synthetic'?' DEMO':' REQUESTED');
+  $('sourceDetails').textContent=`${data.source.provider} · ${data.source.pages??1} page(s) · ${data.rows.length} usable quotes`;
+  $('warning').textContent=[...(data.warnings??[]),'No API writes or orders. Price improvement, queue position, and combo fills are unverified.'].join(' ');
+  let requestedStrike=Number($('strike').value);
+  let active = delta ? chooseDelta(available,delta) : available.find(p=>p.shortStrike===requestedStrike);
+  if (selected && selected.side===side && selected.width===width && available.some(p=>p.short===selected.short)) {
+    active = available.find(p=>p.short===selected.short);
+  }
+  // Deliberately retain manual row if previously clicked; changing side, width, or delta clears it.
+  selected=active||null;
+  $('pairCount').textContent=`${available.length} PAIRS`;
+  const rows=available.slice().sort((a,b)=>Math.abs(a.shortDelta??1)-Math.abs(b.shortDelta??1));
+  $('table').innerHTML=rows.length?rows.map((p,i)=>`<tr data-index="${i}" class="${p.short===selected?.short?'selected':''}">
+    <td><strong>${esc(p.shortStrike)} / ${esc(p.longStrike)} ${p.side}</strong><small>${p.width}-point vertical</small></td>
+    <td>${p.shortDelta==null?'N/A':fixed(100*Math.abs(p.shortDelta),1)+' Δ'}</td>
+    <td>${p.distance==null?'SPX spot unavailable':fixed(p.distance,1)+' pts'}</td>
+    <td>${fixed(p.naturalCredit)}</td><td>${fixed(p.midpoint)}</td>
+    <td>${p.maxDisplayedLots??'UNKNOWN'}</td>
+    <td><span class="tag">${p.referenceOnly?'REFERENCE':'OPRA REQUEST'}</span></td>
+  </tr>`).join(''):'<tr><td colspan="7">No fresh and valid pairs at this width in the selected expiration. Refresh a full snapshot or load the synthetic demo.</td></tr>';
+  for (const tr of $('table').querySelectorAll('tr[data-index]')) {
+    tr.onclick=()=>{selected=rows[Number(tr.dataset.index)];$('delta').value='0';$('strike').value=selected.shortStrike;paint();};
+  }
+  if (!selected){
+    $('selectionMsg').textContent=available.length?'No delta match. Select Manual strike or click a pair.':'No valid, fresh SPXW pair found.';
+    for(const id of ['shortLeg','longLeg','natural','mid','credit','maxProfit','maxLoss','breakeven','scenarioPnl'])$(id).textContent='—';
+    $('pairDetails').textContent='Select an eligible spread';$('chart').replaceChildren();return;
+  }
+  const credit=$('pricing').value==='mid'?selected.midpoint:selected.naturalCredit;
+  const risk=spreadRisk(selected,{credit,quantity:qty,feePerContractPerSide:fee});
+  $('shortLeg').textContent=`${selected.shortStrike} ${side==='P'?'PUT':'CALL'}`;
+  $('longLeg').textContent=`${selected.longStrike} ${side==='P'?'PUT':'CALL'}`;
+  $('pairDetails').textContent=`${selected.shortDelta==null?'Delta not available':fixed(Math.abs(selected.shortDelta)*100,1)+'-delta short'} · ${selected.distance==null?'Distance unknown':selected.distance+' pts from SPX'} · As of ${when(now)}`;
+  $('natural').textContent=fixed(selected.naturalCredit);
+  $('mid').textContent=fixed(selected.midpoint,3);
+  $('credit').textContent=fixed(credit,3);
+  $('maxProfit').textContent=risk?money(risk.maxProfitAfterEstimatedFees):'INVALID';
+  $('maxLoss').textContent=risk?money(risk.feeAdjustedMaxLoss):'INVALID';
+  $('breakeven').textContent=risk?fixed(risk.breakEvenAtExpiration):'—';
+  const s=Number($('futureSpot').value);
+  const pnl=expirationPnl(selected,{credit,quantity:qty,feePerContractPerSide:fee,spotAtExpiration:s});
+  $('scenarioPnl').textContent=money(pnl);
+  $('scenarioPnl').style.color=pnl===null?'var(--text)':pnl>=0?'#a3eed5':'var(--red)';
+  $('selectionMsg').textContent=selected.referenceOnly?'Reference-only feed: do NOT infer trade execution quality.':
+    `Spread selected. ${selected.maxDisplayedLots==null?'Displayed size unavailable.':`Min. displayed leg size ${selected.maxDisplayedLots} lots.`} Quoted market does not guarantee a complex-order fill.`;
+  drawChart(selected,credit,qty,fee,spot||s);
+}
+function drawChart(spread,credit,qty,fee,center){
+  const svg=$('chart'); svg.replaceChildren();
+  const NS='http://www.w3.org/2000/svg';
+  const add=(tag,attrs,text)=>{const x=document.createElementNS(NS,tag);Object.entries(attrs).forEach(([k,v])=>x.setAttribute(k,v));if(text!=null)x.textContent=text;svg.append(x);return x;};
+  const left=Math.min(spread.longStrike,spread.shortStrike,center)-spread.width*2;
+  const right=Math.max(spread.longStrike,spread.shortStrike,center)+spread.width*2;
+  const x=s=>60+(s-left)/(right-left)*790;
+  const y0=expirationPnl(spread,{credit,quantity:qty,feePerContractPerSide:fee,spotAtExpiration:left});
+  const y1=expirationPnl(spread,{credit,quantity:qty,feePerContractPerSide:fee,spotAtExpiration:right});
+  const maxAbs=Math.max(Math.abs(y0??0),Math.abs(y1??0),100);
+  const y=p=>135-(p/maxAbs)*93;
+  for(let p of [-maxAbs,0,maxAbs]){add('line',{x1:55,y1:y(p),x2:856,y2:y(p),stroke:p===0?'#83b5ae':'#2a414d','stroke-width':p===0?1.5:1});add('text',{x:5,y:y(p)+4,fill:'#a1b8bc','font-size':'11'},money(p).replace(/\.00$/,''));}
+  for(const strike of [spread.longStrike,spread.shortStrike]){add('line',{x1:x(strike),y1:30,x2:x(strike),y2:237,stroke:'#597786','stroke-dasharray':'3 6'});add('text',{x:x(strike)-16,y:258,fill:'#a1b8bc','font-size':'11'},String(strike));}
+  let d='';for(let i=0;i<=150;i++){const at=left+(right-left)*i/150;const pnl=expirationPnl(spread,{credit,quantity:qty,feePerContractPerSide:fee,spotAtExpiration:at});d+=`${i===0?'M':'L'}${x(at).toFixed(2)} ${y(pnl).toFixed(2)} `;}
+  add('path',{d,stroke:'#78d9c2',fill:'none','stroke-width':3,'stroke-linejoin':'round'});
+  const point=expirationPnl(spread,{credit,quantity:qty,feePerContractPerSide:fee,spotAtExpiration:center});
+  add('circle',{cx:x(center),cy:y(point),r:5,fill:'#e3b578',stroke:'#fff','stroke-width':1});
+}
+async function load(dataObj, {keepSelection=false,native=false}={}) {
+  try {
+    data=normalizeWorkbenchFile(dataObj);
+    selectJournal(native?'native':data.source.feedRequested==='synthetic'?'synthetic':'imported');
+    if (!keepSelection) {selected=null;$('strike').value='';}
+    if (!keepSelection) $('futureSpot').value=data.spot||6900;
+    paint();
+    if (paperDesk) {
+      try {paperDesk.observe(data);} catch(e) {paperError=e.message;}
+    }
+    renderPaper();
+  }
+  catch(e){$('warning').textContent='Cannot load snapshot: '+e.message;throw e;}
+}
+async function loadDemo(){await load(structuredClone(demo));}
+$('demo').onclick=()=>{cancelNativePolling();
+loadDemo().catch(e=>$('warning').textContent=e.message);};
+$('file').onchange=async ev=>{const f=ev.target.files?.[0];if(!f)return;cancelNativePolling();const generation=nativeGeneration;if(f.size>8*1024*1024){$('warning').textContent='Snapshot exceeds 8 MB.';return;}try{const body=await f.text();if(generation===nativeGeneration)await load(JSON.parse(body));}catch(e){$('warning').textContent='Invalid JSON: '+e.message;}finally{ev.target.value='';}};
+for(const id of ['side','width','delta'])$(''+id).onchange=()=>{selected=null;paint();};
+for(const id of ['qty','pricing','fee','strike','futureSpot'])$(id).oninput=()=>{if(id==='strike'){selected=null;$('delta').value='0';}paint();};
+
+function renderPaper(){
+  const availableDesk=Boolean(paperDesk)&&!paperError;
+  for(const id of ['paperEntry','paperClose','paperCancel','paperExport','paperReset','paperSettle'])$(id).disabled=!availableDesk;
+  if(!availableDesk){$('paperNotice').textContent=paperError||'Persistent Paper storage unavailable; no simulated orders allowed.';return;}
+  const s=paperDesk.snapshot(),m=paperMetrics(s);
+  $('paperBalance').textContent=money(m.balance);
+  $('paperEquity').textContent=money(m.equity);
+  $('paperPnl').textContent=money(m.pnl);
+  $('paperTrades').textContent=String(m.trades);
+  $('paperNotice').textContent=s.lastNotice;
+  $('paperArchives').textContent=s.previousAccounts.length ? s.previousAccounts.map(x=>`Previous account: ${money(x.seed)} → ${money(x.finalBalance)} (${x.closedTrades} closed trades)`).join(' · ') : 'No previous Paper accounts';
+  const p=s.position,w=s.working;
+  $('paperPosition').textContent=p ?
+    `${p.terms.shortStrike}/${p.terms.longStrike} ${p.terms.side==='P'?'put':'call'} spread · ${p.qty} contract(s) · SIMULATED ${p.credit.toFixed(2)} credit\nClosing debit mark ${fixed(p.markDebit)} · Marked P&L ${money(m.unrealized)}${w?'\nWorking '+w.reason+' '+w.kind+' limit '+fixed(w.limit):'\nAwaiting newer quotes'}` :
+    w ? `Working ${w.kind.toUpperCase()} ${w.terms.shortStrike}/${w.terms.longStrike} · Limit ${fixed(w.limit)} · ${w.qty} spread(s). Awaiting a NEW snapshot.` : 'No open Paper position or working order.';
+  $('paperEntry').disabled=!selected||Boolean(p||w)||data.source.feedRequested==='indicative';
+  $('paperClose').disabled=!p||Boolean(w);
+  $('paperCancel').disabled=!w;
+  $('paperReset').disabled=Boolean(p||w);
+  $('paperSettle').disabled=!p||Boolean(w);
+  drawPaperEquity(s, m);
+  const events=s.history.slice(-20).reverse();
+  $('paperHistory').innerHTML=events.length?events.map(x=>`<tr><td>${esc(x.at?when(x.at):'—')}</td><td>${esc(x.event)}</td><td>${esc(x.spread||'—')}</td><td>${x.price==null?'—':fixed(x.price)}</td><td>${x.pnl==null?'—':money(x.pnl)}</td></tr>`).join(''):'<tr><td colspan="5">No Paper activity</td></tr>';
+}
+function drawPaperEquity(s,m){
+  const svg=$('paperEquityChart');svg.replaceChildren();
+  const NS='http://www.w3.org/2000/svg';
+  const create=(name,attrs,label)=>{const el=document.createElementNS(NS,name);
+    for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));
+    if(label!=null)el.textContent=label;svg.append(el);return el;};
+  const points=[...s.equityCurve.map(x=>x.equity)];
+  if(s.position)points.push(m.equity); // Unrealized last point is only a mark.
+  const min=Math.min(...points),max=Math.max(...points);
+  const span=Math.max(1,max-min),low=min-span*.12,high=max+span*.12;
+  const X=i=>75+(points.length<2?0:i/(points.length-1)*775);
+  const Y=n=>120-(n-low)/(high-low)*88;
+  for(const tick of [min,max]){create('line',{x1:70,y1:Y(tick),x2:860,y2:Y(tick),stroke:'#294653'});
+    create('text',{x:8,y:Y(tick)+3,fill:'#9eb5b9','font-size':10},money(tick).replace(/\.00$/,''));}
+  const d=points.map((n,i)=>`${i?'L':'M'}${X(i)} ${Y(n)}`).join(' ');
+  create('path',{d,fill:'none',stroke:'#FCD72B','stroke-width':3,'stroke-linecap':'round'});
+  if(s.position)create('circle',{cx:X(points.length-1),cy:Y(m.equity),r:5,fill:'#e3b578'});
+  create('text',{x:80,y:138,fill:'#9eb5b9','font-size':10},
+    `${s.equityCurve.length-1} closed trade(s)${s.position?' · last dot is an unrealized mark':''}`);
+}
+function runPaper(action){
+  if(!paperDesk){renderPaper();return;}
+  try{action();paperError=null;}catch(e){paperError=null;$('paperNotice').textContent=e.message;return;}
+  renderPaper();
+}
+$('paperEntry').onclick=()=>runPaper(()=>{
+  if(!selected||!data)throw Error('Choose a fresh SPXW spread before queuing Paper entry.');
+  const limit=$('pricing').value==='mid'?selected.midpoint:selected.naturalCredit;
+  paperDesk.submitEntry({spread:selected,data,limitCredit:limit,qty:Number($('qty').value),
+    fee:Number($('fee').value),take:Number($('paperTake').value),stop:Number($('paperStop').value),
+    perTradeCap:Number($('paperCap').value),dailyLoss:Number($('paperDaily').value),
+    dailyEntries:Number($('paperEntries').value)});
+});
+$('paperClose').onclick=()=>runPaper(()=>{
+  if(!data)throw Error('Import a current quote snapshot first.');
+  paperDesk.queueExit({data,limitDebit:Number($('paperCloseLimit').value),reason:'MANUAL'});
+});
+$('paperCancel').onclick=()=>runPaper(()=>paperDesk.cancelWorking());
+$('paperReset').onclick=()=>runPaper(()=>{
+  if(!confirm('Reset the local Paper account? Previous trade history will be archived locally.'))return;
+  paperDesk.reset(Number($('paperSeed').value));
+});
+$('paperSettle').onclick=()=>runPaper(()=>{
+  const s=paperDesk.snapshot(),p=s.position;
+  if(!p)throw Error('No open Paper spread.');
+  const spot=Number($('paperSettlementSpot').value);
+  if(!Number.isFinite(spot)||spot<=0)throw Error('Enter a positive official final SPX level.');
+  if(!confirm('Record a MANUAL Paper-only expiration settlement using SPX '+spot+'? This is not an official broker settlement.'))return;
+  paperDesk.settle({spot,confirmation:'SETTLE '+p.date});
+});
+$('paperExport').onclick=()=>runPaper(()=>{
+  const csv=paperCsv(paperDesk.snapshot());
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download='thinkandwin-Alpaca-paper.csv';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+$('demoAdvance').onclick=()=>{
+  if(!data||data.source.feedRequested!=='synthetic'){
+    $('paperNotice').textContent='Advance synthetic ticks only after selecting Reset synthetic demo.';return;
+  }
+  const mode=$('demoMotion').value;
+  const s=paperDesk?.snapshot(),terms=s?.working?.terms||s?.position?.terms||selected;
+  const base=Date.parse(data.capturedAt);
+  demoTick+=1;
+  const rows=data.rows.map(r=>{
+    const x={...r,time:r.time+20000};
+    if(terms && r.symbol===terms.short && mode!=='flat') {
+      const diff=mode==='entry'?0.20:mode==='favorable'?-0.20:0.35;
+      x.bid=Math.max(0.01,Math.round((r.bid+diff)*100)/100);
+      x.ask=Math.max(x.bid,Math.round((r.ask+diff)*100)/100);
+    }
+    return x;
+  });
+  load({...data,capturedAt:new Date(base+20000).toISOString(),rows,
+    warnings:[`SYNTHETIC DEMO tick ${demoTick}. Manufactured prices are NOT real quotes or fills.`]},
+    {keepSelection:true}).catch(e=>$('paperNotice').textContent=e.message);
+};
+
+// Phase 4 read-only native market adapter. The webview never receives API keys.
+// Browser previews have no IPC and retain file-import/synthetic behavior only.
+let nativeChain=false;
+let nativeTimer = null, nativeRequest = false, nativeGeneration = 0;
+const hasNative = Boolean(window.__TAURI__?.core?.invoke);
+$('nativeControls').hidden = !hasNative;
+function verifyNative(snapshot,feed){
+  if(snapshot?.broker!=='alpaca'||snapshot.source?.provider!=='Alpaca'||
+     snapshot.source.feedRequested!==feed)throw Error('Unexpected Alpaca feed.');
+  normalizeWorkbenchFile(snapshot);
+}
+function cancelNativePolling() {
+  nativeChain=false;
+  nativeGeneration++;
+  clearTimeout(nativeTimer);
+  nativeTimer = null;
+  $('nativeAuto').checked = false;
+}
+function scheduleNative() {
+  clearTimeout(nativeTimer);
+  if (!hasNative || !$('nativeAuto').checked || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value) return;
+  nativeTimer = setTimeout(refreshNativePair, 10000);
+}
+async function refreshNativePair() {
+  if (!hasNative || !$('nativeAuto').checked || nativeRequest || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value) return;
+  const generation = nativeGeneration;
+  const s=paperDesk?.snapshot();
+  const target=s?.working?.terms || s?.position?.terms || selected;
+  if (!target?.short || !target?.long) {
+    $('nativeStatus').textContent='Select a quoted SPXW spread before automatic pair refresh.';
+    scheduleNative();return;
+  }
+  nativeRequest = true;
+  try {
+    const fresh=await window.__TAURI__.core.invoke('alpaca_pair', {
+      broker:'alpaca',short:target.short,long:target.long,feed:$('nativeFeed').value
+    });
+    if (generation !== nativeGeneration) return;
+    verifyNative(fresh,$('nativeFeed').value);
+    if(fresh.date!==data.date || fresh.rows.length!==2 ||
+       ![target.short,target.long].every(symbol=>fresh.rows.some(r=>r.symbol===symbol)))
+      throw Error('Pair identity mismatch.');
+    const rows=new Map(data.rows.map(row=>[row.symbol,row]));
+    for(const row of fresh.rows)rows.set(row.symbol,row);
+    // Retain other cached symbols for the board, but the existing 15s freshness
+    // check immediately excludes older quotes from selection and Paper fills.
+    await load({...fresh,rows:[...rows.values()],spot:data.spot,spotTime:data.spotTime,
+      source:{...data.source,feedRequested:fresh.source.feedRequested},
+      warnings:fresh.warnings},{keepSelection:true,native:true});
+    $('nativeStatus').textContent='Read-only selected-pair refresh: '+new Date().toLocaleTimeString()+
+      ' · '+fresh.rows.length+' legs · no orders';
+  } catch(error) {
+    if(generation===nativeGeneration){
+      const msg=String(error);
+      $('nativeStatus').textContent='Read-only refresh failed: '+msg;
+      // An HTTP rate-limit or rejected entitlement should not be retried
+      // automatically every 10 seconds.
+      if(/HTTP 4(01|03|29)|same-day SPXW/.test(msg))cancelNativePolling();
+    }
+  } finally {nativeRequest=false; if(generation===nativeGeneration)scheduleNative();}
+}
+$('nativeFetch').onclick=async()=>{
+  if(!hasNative||nativeRequest)return;
+  cancelNativePolling();nativeRequest=true;nativeChain=false;
+  $('nativeFetch').disabled=true;
+  $('nativeStatus').textContent='Retrieving read-only same-day SPXW chain…';
+  try {
+    const generation=nativeGeneration,feed=$('nativeFeed').value;
+    const snap=await window.__TAURI__.core.invoke('alpaca_chain',{broker:'alpaca',feed});
+    if(generation!==nativeGeneration)return;
+    verifyNative(snap,feed);
+    await load(snap,{native:true});nativeChain=true;
+    $('nativeStatus').textContent='Chain loaded · '+snap.rows.length+' quotes · '+(feed==='opra'?'OPRA access unverified':'Indicative · reference only');
+  }catch(error){$('nativeStatus').textContent='Chain unavailable: '+String(error);}
+  finally {nativeRequest=false;$('nativeFetch').disabled=false;}
+};
+$('nativeAuto').onchange=()=>{
+  nativeGeneration++;
+  clearTimeout(nativeTimer);
+  if($('nativeAuto').checked && (!nativeChain || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value)){
+    $('nativeAuto').checked=false;
+    $('nativeStatus').textContent='Fetch a live Alpaca chain before enabling automatic pair refresh.';
+  }
+  else scheduleNative();
+};
+$('nativeFeed').onchange=()=>{
+  cancelNativePolling();
+  $('nativeStatus').textContent='Feed changed. Fetch a fresh chain before enabling pair refresh.';
+};
+
+loadDemo().catch(e=>$('warning').textContent=e.message);

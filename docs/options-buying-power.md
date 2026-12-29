@@ -2,6 +2,12 @@
 
 The default source is Schwab’s `securitiesAccount.currentBalances.optionBuyingPower`. When the field is missing, Live blocks new entries by default. If a valid non-marginable balance is available on a margin account, the dashboard shows it separately as **Reference only** until you opt in.
 
+## Available funds on the Live dashboard
+
+The **Current** column shows Schwab’s `currentBalances` excluding working orders. **Projected** shows `projectedBalances` including working orders. Both columns come from the same account refresh. **General** uses `availableFunds` and **Non-marginable** uses `availableFundsNonMarginableTrade`. A dash means Schwab supplied no usable number. Zero and negative amounts appear as reported.
+
+These amounts are for comparison only. They never set buying power, position size, review limits or order authorization. The separate opt-in below still uses `buyingPowerNonMarginableTrade`.
+
 ## Optional fallback for margin accounts
 
 In **Live → Risk Settings**, check **Allow non-marginable buying power for Live trading** and select **Save buying power setting**. Verify the refreshed account and balance. Uncheck and save to disable it. The setting is off by default and stored locally for the linked account. A different account or a changed Schwab account hash requires its own opt-in.

@@ -156,3 +156,42 @@ test('a reference-only balance cannot size Live entries or hide zero options pow
   await window.loadPortfolio();
   assert.equal(window.ticketBudget,null);
 });
+
+test('Live available funds refresh independently and cannot change ticket funding',async()=>{
+  const html=readFileSync('ui/index.html','utf8');
+  const fields={},el=id=>fields[id]??={replaceChildren(){this.textContent='';}};
+  const ids=['CurrentAvailable','ProjectedAvailable','CurrentNonMarginable','ProjectedNonMarginable'];
+  const values=()=>ids.map(k=>el('broker'+k).textContent);
+  for(const k of ids){
+    const id='id="broker'+k+'"';
+    assert.equal(html.split(id).length,2);
+    assert.ok(html.indexOf(id)>html.indexOf('id="brokerData"'));
+  }
+  const data={suffix:'1234',equity:4000,power:null,powerSource:'unavailable',fundingId:'unchanged',
+    positions:[],orders:[],complete:true,limits:{loss:500000,trades:3},daily:{pnl:0,trades:0,flat:true},
+    referenceFunds:{current:{available:2000.25,nonMarginable:1500},projected:{available:0,nonMarginable:-75}}};
+  let calls=0,fail=false,review,managed;
+  const window={__TAURI__:{core:{invoke:async name=>{
+    assert.equal(name,'account_dashboard');calls++;if(fail)throw Error();return data;
+  }}},resetTicket(suffix,id){review=id;this.ticketBudget=null;},manageOrders(snapshot){managed=snapshot;}};
+  runInNewContext(['portfolio','limits'].map(n=>readFileSync('ui/'+n+'.js','utf8')).join('\n'),{window,el,dollars:String});
+  await window.loadPortfolio();
+  assert.equal(calls,1);
+  assert.deepEqual(values(),['$2,000.25','$0.00','$1,500.00','-$75.00']);
+  assert.equal(window.ticketBudget,null);
+  assert.equal(review,'unchanged');
+  assert.ok(!('referenceFunds' in managed));
+  Object.assign(data,{power:4000,powerSource:'options'});
+  await window.loadPortfolio();
+  assert.equal(window.ticketBudget.power,400000);
+  data.referenceFunds={current:{available:null},projected:{available:90000,nonMarginable:'99'}};
+  await window.loadPortfolio();
+  assert.deepEqual(values(),['—','$90,000.00','—','—']);
+  assert.equal(window.ticketBudget.power,400000);
+  assert.equal(review,'unchanged');
+  fail=true;
+  await window.loadPortfolio();
+  assert.deepEqual(values(),['—','—','—','—']);
+  assert.equal(window.ticketBudget,null);
+  assert.equal(calls,4);
+});

@@ -295,6 +295,16 @@
 <div id="brokerData" hidden>
 <div class="stats"><div>Net liquidation<strong id="brokerEquity"></strong></div><div>Cash balance<strong id="brokerCash"></strong></div><div><span id="brokerPowerLabel">Options buying power</span><strong id="brokerPower"></strong><small id="brokerPowerSource"></small></div>
 <div>Entries today (ET)<strong id="brokerEntries" title="Filled same-day SPXW opening orders in the account snapshot.">—</strong></div></div>
+<section class="fundsReference" aria-label="Schwab available funds">
+<table aria-describedby="fundsNote">
+<thead><tr><th scope="col">Available funds</th><th scope="col">Current</th><th scope="col">Projected</th></tr></thead>
+<tbody>
+<tr><th scope="row">General</th><td id="brokerCurrentAvailable">—</td><td id="brokerProjectedAvailable">—</td></tr>
+<tr><th scope="row">Non-marginable</th><td id="brokerCurrentNonMarginable">—</td><td id="brokerProjectedNonMarginable">—</td></tr>
+</tbody>
+</table>
+<small id="fundsNote">Reference only. Current excludes working orders. Projected includes them. Neither is used to authorize orders.</small>
+</section>
 <div class="dailyBudget">
 <span>Daily loss budget <small>· SPXW before fees (ET)</small></span>
 <progress id="brokerBudgetBar" aria-label="Live daily loss budget used" hidden></progress>

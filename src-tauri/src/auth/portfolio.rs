@@ -77,10 +77,12 @@ pub async fn account_dashboard() -> Result<V, String> {
     let _guard = ACCOUNT_SESSION.lock().await;
     super::funding::invalidate_replacement();
     let token = account_token().await?;
-    let (mut a, base) = entry_snapshot(&token).await?;
+    let (mut a, base, funds) = load(&token, true).await?;
     super::manage::recovery::decorate(&mut a, &base);
     a["limits"] = super::limits::settings();
     super::funding::display_replacement(&mut a);
+    // Attach display-only figures after all authorization bindings are complete.
+    a["referenceFunds"] = funds;
     Ok(a)
 }
 
@@ -102,14 +104,29 @@ pub(super) fn identity(linked: &V) -> Result<(&str, &str), String> {
 }
 
 pub(super) async fn snapshot(token: &str) -> Result<(V, String), String> {
-    load(token, false).await
+    let (view, base, _) = load(token, false).await?;
+    Ok((view, base))
 }
 
 pub(super) async fn entry_snapshot(token: &str) -> Result<(V, String), String> {
-    load(token, true).await
+    let (view, base, _) = load(token, true).await?;
+    Ok((view, base))
 }
 
-async fn load(token: &str, with_funding: bool) -> Result<(V, String), String> {
+fn reference_funds(account: &V) -> V {
+    let amounts = |balances: &V| {
+        json!({
+            "available": balances["availableFunds"].as_f64(),
+            "nonMarginable": balances["availableFundsNonMarginableTrade"].as_f64()
+        })
+    };
+    json!({
+        "current": amounts(&account["currentBalances"]),
+        "projected": amounts(&account["projectedBalances"])
+    })
+}
+
+async fn load(token: &str, with_funding: bool) -> Result<(V, String, V), String> {
     let linked = account_get(LINKED, token).await?;
     let (number, hash) = identity(&linked)?;
     let base = format!("https://api.schwabapi.com/trader/v1/accounts/{hash}");
@@ -166,7 +183,7 @@ async fn load(token: &str, with_funding: bool) -> Result<(V, String), String> {
     if with_funding {
         super::funding::attach(&mut view, a, &super::funding::account_key(number, hash));
     }
-    Ok((view, base))
+    Ok((view, base, reference_funds(a)))
 }
 
 #[test]
@@ -199,4 +216,31 @@ fn order_result_distinguishes_empty_partial_and_failed() {
         project_orders(Err("HTTP 400".into())).1.as_deref(),
         Some("HTTP 400")
     );
+}
+
+#[test]
+fn available_funds_are_independent_display_values() {
+    let account = json!({
+        "currentBalances": {"availableFunds": 1250.25, "availableFundsNonMarginableTrade": 850,
+                            "buyingPowerNonMarginableTrade": 9000, "accountNumber": "private"},
+        "projectedBalances": {"availableFunds": 0, "availableFundsNonMarginableTrade": -125.75}
+    });
+    assert_eq!(reference_funds(&account), json!({
+        "current": {"available": 1250.25, "nonMarginable": 850.0},
+        "projected": {"available": 0.0, "nonMarginable": -125.75}
+    }));
+}
+
+#[test]
+fn missing_funds_never_borrow_from_other_balances() {
+    for projected in [V::Null, json!([]), json!({"availableFunds": "45", "availableFundsNonMarginableTrade": false})] {
+        let funds = reference_funds(&json!({
+            "initialBalances": {"availableFunds": 500},
+            "currentBalances": {"availableFunds": 123, "buyingPowerNonMarginableTrade": 999},
+            "projectedBalances": projected
+        }));
+        assert_eq!(funds["current"]["available"], 123.0);
+        assert!(funds["current"]["nonMarginable"].is_null());
+        assert_eq!(funds["projected"], json!({"available": null, "nonMarginable": null}));
+    }
 }

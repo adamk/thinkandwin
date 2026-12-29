@@ -121,6 +121,11 @@ nav button[aria-pressed=true]{background:#203948;color:#c5f7ed}
 #shClosePanel,#shSettlement,#shModel[open]{grid-column:1/-1;width:100%}
 #shModel summary{cursor:pointer}
 #shModel[open] label{display:inline-block;max-width:235px;margin:6px}
+#portfolio .fundsReference{display:block;margin:0 0 14px;overflow-x:auto;font-variant-numeric:tabular-nums}
+#portfolio .fundsReference th{position:static}
+#portfolio .fundsReference tbody th{background:transparent;font-weight:normal}
+#portfolio .fundsReference :is(th,td){padding:6px 8px}
+#portfolio .fundsReference small{display:block;margin-top:6px;line-height:1.4}
 .dailyBudget{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:0 0 12px;color:#b8cede;font-size:13px}
 .dailyBudget progress{flex:1 1 80px;min-width:60px;height:9px;accent-color:#78edce}
 .dailyBudget strong{font-variant-numeric:tabular-nums;color:#e3f2ff}

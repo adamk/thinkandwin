@@ -7,6 +7,12 @@
   const refresh=el('brokerRefresh'),status=el('brokerStatus');
   const allow=el('allowNonMarginable'),save=el('saveFunding'),message=el('fundingStatus');
   let generation=0;
+  function showReferenceFunds(funds){
+    for(const [label,values] of [['Current',funds?.current],['Projected',funds?.projected]]){
+      el('broker'+label+'Available').textContent=usd(values?.available);
+      el('broker'+label+'NonMarginable').textContent=usd(values?.nonMarginable);
+    }
+  }
   function showFunding(data){
     const fallback=data.powerSource==='nonMarginable';
     el('brokerPowerLabel').textContent=fallback?'Buying power':'Options buying power';
@@ -46,6 +52,7 @@
   }
   window.clearPortfolio=()=>{
     generation++;
+    showReferenceFunds();
     allow.checked=false;
     allow.disabled=save.disabled=true;
     allow.onchange=save.onclick=null;
@@ -84,8 +91,9 @@
     refresh.disabled=true;
     status.textContent='Requesting Schwab snapshot…';
     try{
-      const data=await window.__TAURI__.core.invoke('account_dashboard');
+      const {referenceFunds,...data}=await window.__TAURI__.core.invoke('account_dashboard');
       if(request!==generation)return;
+      showReferenceFunds(referenceFunds);
       el('brokerTitle').textContent='Schwab •••• '+data.suffix;
       for(const key of ['Equity','Power','Cash']) el('broker'+key).textContent=usd(data[key.toLowerCase()]);
       table('brokerPositions',['Instrument','Qty','Market value','Unrealized P&L'],

@@ -51,6 +51,81 @@ fn clean_activity(o: &V) -> bool {
     })
 }
 
+// The positive quantities in this one shape count canceled contracts. Require
+// both raw responses to agree exactly before interpreting them that way.
+fn full_cancellation(order: &Order, row: &V, account: &V) -> bool {
+    let qty = Some(order.quantity() as f64);
+    if !standalone(order)
+        || !flat(account)
+        || row["quantity"].as_f64() != qty
+        || row["remainingQuantity"].as_f64() != Some(0.)
+        || row["cancelable"] != false
+        || row["editable"] != false
+        || row.get("executionId").is_some()
+        || row.get("replacedByOrderCollection").is_some()
+    {
+        return false;
+    }
+    let Some([event]) = row["orderActivityCollection"].as_array().map(Vec::as_slice) else {
+        return false;
+    };
+    let Some(legs) = event["executionLegs"].as_array() else {
+        return false;
+    };
+    let Some(expected) = row["orderLegCollection"].as_array() else {
+        return false;
+    };
+    event["activityType"] == "EXECUTION"
+        && event["executionType"] == "CANCELED"
+        && event["quantity"].as_f64() == qty
+        && zero_or_absent(event, "orderRemainingQuantity")
+        && event.as_object().is_some_and(|obj| {
+            obj.keys().all(|key| {
+                matches!(
+                    key.as_str(),
+                    "activityType"
+                        | "activityId"
+                        | "executionType"
+                        | "quantity"
+                        | "orderRemainingQuantity"
+                        | "executionLegs"
+                )
+            })
+        })
+        && legs.len() == 2
+        && expected.len() == 2
+        && legs[0]["legId"] != legs[1]["legId"]
+        && legs.iter().all(|leg| {
+            leg["legId"].as_u64().is_some_and(|id| id > 0)
+                && leg["quantity"].as_f64() == qty
+                && leg["price"].as_f64() == Some(0.)
+                && zero_or_absent(leg, "mismarkedQuantity")
+                && leg.as_object().is_some_and(|obj| {
+                    obj.keys().all(|key| {
+                        matches!(
+                            key.as_str(),
+                            "legId"
+                                | "instrumentId"
+                                | "quantity"
+                                | "mismarkedQuantity"
+                                | "price"
+                                | "time"
+                        )
+                    })
+                })
+                && expected.iter().any(|e| {
+                    e["legId"] == leg["legId"]
+                        && e["quantity"].as_f64() == qty
+                        && e.get("positionEffect").is_none_or(|v| v == "OPENING")
+                        && match (leg.get("instrumentId"), e["instrument"].get("instrumentId")) {
+                            (None, None) => true,
+                            (Some(a), Some(b)) => a.as_u64().is_some_and(|id| id > 0) && a == b,
+                            _ => false,
+                        }
+                })
+        })
+}
+
 fn verified(order: &Order, row: &V, id: u64) -> bool {
     row["orderId"].as_u64() == Some(id)
         && order.matches(row)
@@ -71,7 +146,6 @@ fn verified(order: &Order, row: &V, id: u64) -> bool {
         && row["orderLegCollection"]
             .as_array()
             .is_some_and(|legs| legs.iter().all(|l| zero_or_absent(l, "filledQuantity")))
-        && clean_activity(row)
 }
 
 pub(super) fn reconcile_phase(
@@ -97,7 +171,11 @@ pub(super) fn reconcile_phase(
     };
     let id_text = id.to_string();
     if verified(order, detail, id)
-        && history.is_some_and(|row| verified(order, row, id))
+        && history.is_some_and(|row| {
+            verified(order, row, id)
+                && ((clean_activity(detail) && clean_activity(row))
+                    || (row == detail && full_cancellation(order, detail, account)))
+        })
         && account["orders"].as_array().is_some_and(|rows| {
             let mut matching = rows.iter().filter(|r| r["id"] == id_text);
             matching

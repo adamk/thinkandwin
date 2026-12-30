@@ -192,3 +192,136 @@ fn manual_verification_requires_exact_account_order_and_flat_snapshot() {
         assert!(!proof(&o, &a, &row, Some(&bad)));
     }
 }
+
+// Synthetic contracts and identifiers. A cancellation can report the number
+// canceled on the activity and both legs despite zero total fills.
+fn full_cancel() -> (Order, V, V) {
+    let (mut order, mut row, mut account) = canceled();
+    account["suffix"] = json!("1234");
+    row["editable"] = json!(false);
+    row["cancelable"] = json!(false);
+    row["quantity"] = json!(4);
+    row["remainingQuantity"] = json!(0);
+    row["orderActivityCollection"][0]["quantity"] = json!(4);
+    for i in 0..2 {
+        order.payload["orderLegCollection"][i]["quantity"] = json!(4);
+        row["orderLegCollection"][i]["quantity"] = json!(4);
+        let leg = &mut row["orderActivityCollection"][0]["executionLegs"][i];
+        leg["quantity"] = json!(4);
+        leg["price"] = json!(0);
+    }
+    (order, row, account)
+}
+
+#[test]
+fn matching_full_cancellation_counts_pass_both_recovery_paths_only() {
+    let (o, row, a) = full_cancel();
+    assert_eq!(phase(&row), Phase::Partial);
+    assert_eq!(reconcile_phase(&o, &row, Some(&row), &a), Phase::NoFill);
+    assert!(cancellation::manual_proof(
+        &o,
+        &row,
+        Some(&row),
+        &a,
+        &o.base,
+        "1234",
+        42
+    ));
+}
+
+#[test]
+fn cancellation_counts_never_override_conflicting_or_missing_evidence() {
+    let (o, row, a) = full_cancel();
+    let blocked = |d: &V, h: Option<&V>, snapshot: &V| {
+        assert_ne!(reconcile_phase(&o, d, h, snapshot), Phase::NoFill);
+        assert!(!cancellation::manual_proof(
+            &o, d, h, snapshot, &o.base, "1234", 42
+        ));
+    };
+    blocked(&row, None, &a);
+    let mut flat_mismatch = a.clone();
+    flat_mismatch["positions"] = json!([{"symbol":"other","qty":1}]);
+    blocked(&row, Some(&row), &flat_mismatch);
+    flat_mismatch["positions"] = json!([]);
+    flat_mismatch["complete"] = json!(false);
+    blocked(&row, Some(&row), &flat_mismatch);
+    let mut bad_rows = vec![];
+    for (path, value) in [
+        ("/quantity", json!(3)),
+        ("/remainingQuantity", json!(4)),
+        ("/filledQuantity", json!(1)),
+        ("/editable", json!(true)),
+        ("/cancelable", json!(true)),
+        ("/orderLegCollection/1/quantity", json!(3)),
+        (
+            "/orderActivityCollection/0/activityType",
+            json!("ORDER_ACTION"),
+        ),
+        ("/orderActivityCollection/0/executionType", json!("FILL")),
+        ("/orderActivityCollection/0/quantity", json!(3)),
+        ("/orderActivityCollection/0/executionLegs/0/legId", json!(2)),
+        (
+            "/orderActivityCollection/0/executionLegs/0/quantity",
+            json!(3),
+        ),
+        (
+            "/orderActivityCollection/0/executionLegs/1/price",
+            json!(0.05),
+        ),
+        ("/orderActivityCollection/0/executionLegs/0/price", V::Null),
+    ] {
+        let mut bad = row.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        bad_rows.push(bad);
+    }
+    for (path, key, value) in [
+        ("", "executionId", json!(1)),
+        ("", "childOrderStrategies", json!([{}])),
+        ("", "replacingOrderCollection", json!([{}])),
+        (
+            "/orderActivityCollection/0",
+            "orderRemainingQuantity",
+            json!(1),
+        ),
+        ("/orderActivityCollection/0", "executionId", json!(1)),
+        (
+            "/orderActivityCollection/0/executionLegs/1",
+            "executionId",
+            json!(1),
+        ),
+        (
+            "/orderActivityCollection/0/executionLegs/1",
+            "mismarkedQuantity",
+            json!(1),
+        ),
+        (
+            "/orderActivityCollection/0/executionLegs/1",
+            "instrumentId",
+            json!(7),
+        ),
+    ] {
+        let mut bad = row.clone();
+        bad.pointer_mut(path).unwrap()[key] = value;
+        bad_rows.push(bad);
+    }
+    let mut mixed = row.clone();
+    mixed["orderActivityCollection"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"executionType":"FILL"}));
+    bad_rows.push(mixed);
+    for bad in bad_rows {
+        blocked(&bad, Some(&bad), &a);
+        blocked(&row, Some(&bad), &a);
+        blocked(&bad, Some(&row), &a);
+    }
+    let mut different = row.clone();
+    different["orderActivityCollection"][0]["activityId"] = json!(9);
+    blocked(&row, Some(&different), &a);
+    let mut missing = row.clone();
+    missing
+        .as_object_mut()
+        .unwrap()
+        .remove("orderActivityCollection");
+    blocked(&row, Some(&missing), &a);
+}

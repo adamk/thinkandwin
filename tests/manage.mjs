@@ -82,6 +82,17 @@ test('exit and cancellation confirmations are separate, reset on edit, and submi
   confirm.checked=true;confirm.oninput();await cancel.onclick();
   assert.equal(calls.length,2,'detached confirmation must not cancel an order');
 });
+const shortSymbol='SPXW  261230P07370000',longSymbol='SPXW  261230P07360000';
+function workingVertical(){
+  return {id:'101',editable:true,status:'WORKING',kind:'NET_CREDIT',price:'0.7',remaining:'4',
+    legs:'SELL_TO_OPEN 4 '+shortSymbol+' · BUY_TO_OPEN 4 '+longSymbol};
+}
+function editor(el){
+  const box=el('cancelPanel').children[1];
+  const [,,refresh,quote,,row,total,prompt,review,summary,send]=box.children;
+  const [minus,price,plus]=row.children;
+  return {box,refresh,quote,minus,price,plus,total,prompt,review,summary,send};
+}
 test('replace limit is limited to tracked working orders and binds confirmation to the price',async()=>{
   const nodes={},calls=[];
   const node=()=>({children:[],append(...v){this.children.push(...v);},replaceChildren(){this.children=[];}});
@@ -92,18 +103,30 @@ test('replace limit is limited to tracked working orders and binds confirmation 
   };
   const window={__TAURI__:{core:{invoke}},loadPortfolio:async()=>{}};
   runInNewContext(readFileSync('ui/costs.js','utf8')+'\n'+readFileSync('ui/manage.js','utf8'),{el,window,document:{createElement:node},setTimeout(){},clearTimeout(){}});
-  const order={id:'101',editable:true,status:'WORKING',kind:'NET_CREDIT',price:'0.7',legs:'mock'};
+  const order=workingVertical();
   const data={suffix:'1234',replacementId:'bound',replacementExpires:Date.now()+15000,complete:true,positions:[],management:{tracked:'99',cancel:[order]}};
   window.manageOrders(data);
   assert.equal(el('cancelPanel').children.length,1);
   data.management.tracked='101';window.manageOrders(data);
-  const [,,,price,,code,send]=el('cancelPanel').children[1].children;
-  price.value='0.66';price.oninput();
-  code.value='REPLACE 101 0.66';code.oninput();assert.equal(send.disabled,true);
-  price.value='0.65';price.oninput();assert.equal(code.value,'');
-  code.value='REPLACE 101 0.65';code.oninput();assert.equal(send.disabled,false);
+  const {box,price,review,send,total,summary,minus,plus}=editor(el);
+  box.open=true;
+  assert.equal(price.value,'0.70');assert.equal(review.disabled,true);
+  minus.onclick();assert.equal(price.value,'0.65');assert.match(total.textContent,/\$260.00/);
+  plus.onclick();assert.equal(price.value,'0.70');
+  for(const invalid of ['','0','-1','0.66','0.6501','10','15']){
+    price.value=invalid;price.oninput();review.onclick();await send.onclick();
+    assert.equal(send.disabled,true);
+  }
+  price.value='0.65';price.oninput();await send.onclick();
+  review.onclick();assert.equal(send.disabled,false);
+  assert.match(summary.textContent,/1234.*101.*4 ×.*0.70 → 0.65/);
+  price.value='0.60';await send.onclick();assert.equal(send.disabled,true);
+  price.value='0.65';price.oninput();review.onclick();minus.onclick();
+  assert.equal(send.disabled,true);plus.onclick();review.onclick();
+  assert.equal(calls.length,0);
   await Promise.all([send.onclick(),send.onclick()]);
   assert.equal(calls.length,1);assert.equal(calls[0].cmd,'replace_live');
+  assert.equal(calls[0].args.confirmation,'REPLACE 101 0.65');
   assert.equal(calls[0].args.limit,65);assert.equal(calls[0].args.replacementId,'bound');
   order.status='PARTIALLY_FILLED';window.manageOrders(data);
   assert.equal(el('cancelPanel').children.length,1);
@@ -135,14 +158,14 @@ test('opening replacements use a single dashboard authorization, independent of 
   }}},loadPortfolio:async()=>{}};
   runInNewContext(readFileSync('ui/costs.js','utf8')+'\n'+readFileSync('ui/manage.js','utf8'),
     {el,window,document:{createElement:node},Date:class extends Date{static now(){return now;}},setTimeout(){},clearTimeout(){}});
-  const order={id:'101',editable:true,status:'WORKING',kind:'NET_CREDIT',price:'0.7',legs:'mock'};
+  const order=workingVertical();
   const data={suffix:'1234',fundingId:'ordinary',replacementId:'original',replacementExpires:now+15000,
     complete:true,positions:[],management:{tracked:'101',cancel:[order]}};
   function edit(row){
     window.manageOrders(row);
-    const [,,,price,prompt,code,send]=el('cancelPanel').children[1].children;
+    const {box,price,prompt,review,send}=editor(el);box.open=true;
     price.value='0.65';price.oninput();
-    code.value='REPLACE 101 0.65';code.oninput();
+    review.onclick();
     return {prompt,send};
   }
   const first=edit(data);
@@ -160,9 +183,118 @@ test('opening replacements use a single dashboard authorization, independent of 
   await fresh.send.onclick();
   assert.equal(calls[0].args.replacementId,'new');
   assert.equal(edit({...data,replacementId:null,replacementExpires:now+5000}).send.disabled,true);
-  order.kind='NET_DEBIT';
+  order.kind='NET_DEBIT';order.legs='SELL_TO_CLOSE 4 '+longSymbol+' · BUY_TO_CLOSE 4 '+shortSymbol;
   const close=edit({...data,replacementId:null});
   assert.equal(close.send.disabled,false);
   await close.send.onclick();
   assert.equal(calls[1].args.replacementId,null);
+});
+
+function desk(){
+  let now=Date.parse('2026-12-30T15:00:00Z');
+  const nodes={},calls=[],timers=[];
+  const node=()=>({children:[],append(...v){this.children.push(...v);},replaceChildren(){this.children=[];}});
+  const el=id=>nodes[id]??=node();
+  const order=workingVertical();order.price='1.45';
+  const data={suffix:'5551',fundingAccount:'first',replacementId:'a',replacementExpires:now+15000,
+    complete:true,positions:[],management:{tracked:order.id,cancel:[order]}};
+  const quotes=[shortSymbol,longSymbol].map((symbol,i)=>({symbol,side:'P',strike:7370-i*10,
+    time:now,bid:i?0.50:1.90,ask:i?0.55:2}));
+  const window={__TAURI__:{core:{invoke:async(cmd,args)=>{
+    if(cmd==='monitor_status')return {};
+    calls.push({cmd,args});
+    if(cmd==='monitor_pair')return {date:'2026-12-30',quotes};
+  }}},loadPortfolio:async()=>{}};
+  runInNewContext(['book','costs','manage'].map(name=>readFileSync('ui/'+name+'.js','utf8')).join('\n'),
+    {el,window,document:{createElement:node},Date:class extends Date{static now(){return now;}},
+      setTimeout(fn,ms){timers.push({fn,ms});},clearTimeout(){}});
+  window.manageOrders(data);
+  const e=editor(el);e.box.open=true;
+  return {window,el,calls,timers,quotes,data,e,advance:ms=>now+=ms};
+}
+
+test('reference pair shows exact spread prices, expires, and never authorizes a replacement',async()=>{
+  const {calls,timers,e}=desk();
+  await e.box.ontoggle();
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].cmd,'monitor_pair');
+  assert.equal(calls[0].args.short,shortSymbol);
+  assert.equal(calls[0].args.long,longSymbol);
+  assert.match(e.quote.textContent,/bid 1.35 · Mid 1.425 · Ask 1.50/);
+  assert.match(e.total.textContent,/\$580\.00/);
+  timers.find(t=>t.ms===5000).fn();
+  assert.match(e.quote.textContent,/stale/);
+  assert.equal(e.send.disabled,true);
+});
+
+test('stale, skewed, or wrong-contract quotes have no displayed price',async()=>{
+  for(const change of [q=>q[0].time-=1501,q=>q.forEach(r=>r.time-=5000),q=>q[1].symbol=shortSymbol]){
+    const {e,quotes}=desk();change(quotes);
+    await e.box.ontoggle();assert.match(e.quote.textContent,/unavailable/);
+  }
+});
+
+test('inline refresh retains a draft only on the identical account and working order',async()=>{
+  for(const action of ['same','changed','account','filled','incomplete']){
+    const {e,window,el,calls,data,advance}=desk();
+    e.minus.onclick();e.review.onclick();advance(15000);
+    const next=structuredClone(data);next.replacementId='b';next.replacementExpires+=15000;
+    if(action==='changed')next.management.cancel[0].price='1.55';
+    if(action==='account')next.fundingAccount='other';
+    if(action==='filled')next.management.cancel=[];
+    if(action==='incomplete')next.complete=false;
+    window.loadPortfolio=async({replacement}={})=>{
+      window.manageOrders();window.manageOrders(next,replacement);
+    };
+    await e.refresh.onclick();await e.send.onclick();assert.equal(calls.length,0);
+    if(action==='filled'||action==='incomplete'){
+      assert.ok(el('cancelPanel').children.length<2);continue;
+    }
+    const fresh=editor(el);
+    assert.equal(!!fresh.box.open,action==='same');
+    assert.equal(fresh.send.disabled,true);
+    assert.equal(fresh.price.value,action==='same'?'1.40':action==='changed'?'1.55':'1.45');
+    if(action==='same'){
+      fresh.review.onclick();await fresh.send.onclick();
+      assert.equal(calls.length,1);assert.equal(calls[0].args.replacementId,'b');
+    }
+  }
+});
+
+test('closing the editor, re-rendering, losing disclosure or leaving Live invalidates review',async()=>{
+  for(const action of ['close','render','disclosure','tab','mutated']){
+    const {data,window,el,calls,e}=desk();
+    e.minus.onclick();e.review.onclick();
+    if(action==='close'){e.box.open=false;await e.box.ontoggle();e.box.open=true;}
+    if(action==='render')window.manageOrders(data);
+    if(action==='disclosure'){el('liveTicket').hidden=true;el('riskSummaryText').focus=()=>{};}
+    if(action==='tab')el('portfolio').hidden=true;
+    if(action==='mutated')data.management.cancel[0].status='FILLED';
+    await e.send.onclick();assert.equal(calls.length,0);
+  }
+});
+
+test('inline recheck uses the account dashboard and cannot send after a failed refresh',async()=>{
+  const {e,window,el,data,advance}=desk();
+  const calls=[];
+  const next={...data,orders:[],replacementId:'renewed',asOf:'2026-12-30T15:00:16Z',replacementExpires:data.replacementExpires+16000};
+  window.__TAURI__.core.invoke=async command=>{
+    calls.push(command);
+    if(calls.length>1)throw Error('offline');
+    return next;
+  };
+  runInNewContext(readFileSync('ui/portfolio.js','utf8'),{window,el});
+  e.minus.onclick();advance(16000);
+  await e.refresh.onclick();
+  const fresh=editor(el);
+  assert.equal(fresh.price.value,'1.40');
+  assert.equal(fresh.box.open,true);
+  assert.equal(fresh.send.disabled,true);
+  fresh.review.onclick();
+  assert.equal(fresh.send.disabled,false);
+  await fresh.refresh.onclick();
+  await fresh.send.onclick();
+  assert.deepEqual(calls,['account_dashboard','account_dashboard']);
+  assert.match(el('brokerStatus').textContent,/unavailable/);
+  assert.equal(el('cancelPanel').children.length,0);
 });

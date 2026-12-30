@@ -166,7 +166,137 @@ function monitorHealth(status,now){
     for(const input of Object.values(controls).filter(Boolean))input.oninput=()=>{reset();params();};
     params();
   }
-  window.manageOrders=data=>{
+  // Parse only the two exact SPXW instructions rendered by manage.rs. These
+  // symbols are for indicative prices only. Never rebuild the broker order.
+  function replacementPair(order,opening){
+    const legs=order.legs.split(' · ').map(s=>/^(\w+) (\d+) (SPXW  \d{6}[PC]\d{8})$/.exec(s));
+    if(legs.length!==2||legs.some(l=>!l))return;
+    const short=legs.find(l=>l[1]===(opening?'SELL_TO_OPEN':'BUY_TO_CLOSE'));
+    const long=legs.find(l=>l[1]===(opening?'BUY_TO_OPEN':'SELL_TO_CLOSE'));
+    if(!short||!long||short[2]!==long[2]||short[3].slice(0,13)!==long[3].slice(0,13))return;
+    const qty=Number(short[2]);
+    const width=(Number(short[3].slice(13))-Number(long[3].slice(13)))*(short[3][12]==='P'?1:-1)/10;
+    if(!Number.isSafeInteger(qty)||qty<1||qty!==Number(order.remaining)||width<=0)return;
+    return {short:short[3],long:long[3],qty,width};
+  }
+  let managementRevision=0;
+  function replacementEditor(cancels,data,order,draft){
+    const opening=order.kind==='NET_CREDIT',pair=replacementPair(order,opening);
+    if(!pair||(!opening&&order.kind!=='NET_DEBIT'))return;
+    const {suffix,fundingAccount}=data,{qty,width,short,long}=pair;
+    const revision=managementRevision,identity=JSON.stringify(order);
+    const original=Math.round(Number(order.price)*100);
+    if(!Number.isSafeInteger(original)||original<=0||original>=width)return;
+    const restored=draft&&fundingAccount&&draft.account===fundingAccount&&draft.suffix===suffix&&draft.order===identity;
+    const edit=node('details'),label=node('label',opening?'New minimum credit (pts)':'New maximum debit (pts)');
+    edit.className='replaceEditor';
+    const button=text=>{const b=node('button',text);b.type='button';return b;};
+    const refresh=button('Refresh & Recheck'),quote=node('p'),amount=node('input');
+    const minus=button('−0.05'),plus=button('+0.05'),row=node('div'),total=node('strong');
+    const prompt=node('p'),review=button('Review replacement'),summary=node('p'),send=button('Confirm real replacement');
+    amount.type='number';amount.min='0.05';amount.step='0.05';
+    amount.value=restored?draft.price:pts(original);
+    amount.id='replacePrice'+order.id;label.htmlFor=amount.id;
+    row.className='replaceSteps';row.append(minus,amount,plus);
+    prompt.setAttribute?.('role','status');summary.setAttribute?.('aria-live','polite');
+    send.className='replaceConfirm';
+    edit.append(node('summary','Replace limit · #'+order.id+' · '+pts(original)+' pts'),
+      node('p','Schwab •••• '+suffix+' · '+order.legs+' · DAY. The original may fill first.'),
+      refresh,quote,label,row,total,prompt,review,summary,send);
+    cancels.append(edit);
+    let reviewed=null,submitted=false,loading=false,staleTimer;
+    const current=()=>revision===managementRevision&&snapshot===data&&!el('portfolio').hidden;
+    const eligible=()=>current()&&edit.open&&!busy&&!submitted&&order.editable&&order.status==='WORKING'&&
+      data.complete&&data.suffix===suffix&&data.fundingAccount===fundingAccount&&JSON.stringify(order)===identity;
+    const limit=()=>{
+      const value=Number(amount.value),n=Math.round(value*100);
+      return Number.isSafeInteger(n)&&n>0&&n<width&&n%5===0&&Math.abs(value*100-n)<1e-6?n:null;
+    };
+    function update(){
+      const n=limit();
+      const expired=opening&&(!data.replacementId||!Number.isSafeInteger(data.replacementExpires)||Date.now()>=data.replacementExpires);
+      const valid=!expired&&n!==null&&n!==original;
+      if(!valid||reviewed?.limit!==n||reviewed?.id!==data.replacementId)reviewed=null;
+      minus.disabled=submitted||!n||n<=5;
+      plus.disabled=submitted||!n||n+5>=width;
+      total.textContent=n?(opening?'Minimum credit':'Maximum debit')+' at limit · $'+(n*qty).toFixed(2)+' for '+qty+' spread'+(qty===1?'':'s')+' before fees':'';
+      prompt.textContent=expired?'Opening funds need a fresh check. Use Refresh & Recheck. The original may still fill.':
+        !n?'Use 0.05 steps above zero and below the spread width.':n===original?'Choose a different price.':'';
+      review.disabled=submitted||!valid||!!reviewed;
+      send.hidden=send.disabled=submitted||!reviewed;
+      summary.textContent=reviewed?'Schwab •••• '+suffix+' · Replace #'+order.id+' · '+qty+' × '+(opening?'opening credit':'closing debit')+
+        ' · '+pts(original)+' → '+pts(n)+' pts · $'+(n*qty).toFixed(2)+' total before fees. Only the DAY limit changes.':'';
+      return valid?n:null;
+    }
+    function reset(){reviewed=null;update();}
+    amount.oninput=reset;
+    function move(step){
+      if(!eligible()||!limit())return;
+      const value=limit()+step;
+      if(value>0&&value<width){amount.value=pts(value);reset();}
+    }
+    minus.onclick=()=>move(-5);plus.onclick=()=>move(5);
+    async function showQuote(){
+      if(!current()||!edit.open||loading||submitted)return;
+      loading=true;
+      clearTimeout(staleTimer);
+      quote.textContent='Checking spread quotes…';
+      try{
+        const chain=await schwabDesk.pair(short,long);
+        if(!current()||!edit.open||submitted)return;
+        const now=Date.now(),q=paperPair(chain,short,long,now);
+        const until=Math.min(q.shortTime,q.longTime)+5000;
+        if(until<=now||Math.abs(q.shortTime-q.longTime)>1500||q.credit<0||q.debit<q.credit||q.debit>q.width)throw Error();
+        const fmt=n=>(n/10000).toFixed(n%100?3:2);
+        quote.textContent='Spread bid '+fmt(q.credit)+' · Mid '+fmt((q.credit+q.debit)/2)+' · Ask '+fmt(q.debit)+' pts · Reference only';
+        staleTimer=setTimeout(()=>{quote.textContent='Quote stale · Refresh & Recheck for current prices.';},until-now);
+      }catch(error){
+        notePairLimit(error);
+        quote.textContent='Spread quote unavailable · Schwab will recheck before replacement.';
+      }finally{loading=false;}
+    }
+    edit.ontoggle=()=>{reset();if(edit.open)return showQuote();};
+    refresh.onclick=async()=>{
+      if(!current()||!edit.open||busy||submitted||refresh.disabled)return;
+      reset();
+      refresh.disabled=true;
+      try{await window.loadPortfolio({replacement:{account:fundingAccount,suffix,order:identity,price:amount.value}});}
+      finally{refresh.disabled=false;}
+    };
+    review.onclick=()=>{
+      const n=update();
+      if(!eligible()||review.disabled||!n)return;
+      reviewed={limit:n,id:data.replacementId,confirmation:'REPLACE '+order.id+' '+pts(n)};
+      update();
+    };
+    send.onclick=async()=>{
+      const n=update();
+      if(!eligible()||send.disabled||!n||!reviewed)return;
+      if(opening&&el('liveTicket').hidden){
+        el('riskDisclosure').open=true;
+        el('riskSummaryText').focus();
+        reset();return;
+      }
+      const {confirmation,id}=reviewed;
+      submitted=busy=amount.disabled=refresh.disabled=true;
+      reset();
+      receipt.textContent='Rechecking order before replacement…';
+      try{receipt.textContent=await call('replace_live',{order,suffix,limit:n,confirmation,replacementId:opening?id:null});}
+      catch(e){receipt.textContent=typeof e==='string'?e:'Replacement unconfirmed. Verify at Schwab.';}
+      finally{
+        busy=false;
+        await sync();
+        if(!el('portfolio').hidden)await window.loadPortfolio();
+      }
+    };
+    update();
+    if(opening&&Number.isSafeInteger(data.replacementExpires)){
+      setTimeout(()=>{if(current())update();},Math.max(0,data.replacementExpires-Date.now()));
+    }
+    if(restored)edit.open=true;
+  }
+  window.manageOrders=(data,draft)=>{
+    managementRevision++;
     const cancels=el('cancelPanel'),exits=el('exitPanel');
     const panel=el('livePositions');
     panel.replaceChildren();panel.hidden=true;
@@ -215,52 +345,7 @@ function monitorHealth(status,now){
       authorize(box,'CANCEL '+order.id,'Request cancellation','cancel_live',()=>({order,suffix}));
       cancels.append(box);
       if((data.management.tracked===order.id||data.management.pending?.some(p=>p.id===order.id))&&order.editable&&order.status==='WORKING'&&data.complete){
-        const edit=node('details'),label=node('label',order.kind==='NET_CREDIT'?'New minimum credit (pts)':'New maximum debit (pts)');
-        const amount=node('input'),prompt=node('label'),code=node('input'),send=node('button','Replace real order');
-        amount.type='number';amount.min='0.05';amount.step='0.05';
-        code.autocomplete='off';
-        edit.append(node('summary','Replace limit · #'+order.id+' · '+order.price+' pts'),node('p','Schwab •••• '+suffix+' · '+order.legs+' · DAY. The original may fill first.'),label,amount,prompt,code,send);
-        const opening=order.kind==='NET_CREDIT';
-        const check=()=>{
-          if(opening&&(!data.replacementId||!Number.isSafeInteger(data.replacementExpires)||
-            Date.now()>=data.replacementExpires)){
-            code.value='';
-            send.disabled=true;
-            prompt.textContent='Refresh the account to recheck opening funds. The original order may still fill.';
-            return;
-          }
-          const x=Number(amount.value),limit=Math.round(x*100);
-          const valid=Number.isSafeInteger(limit)&&limit>0&&limit%5===0&&Math.abs(x*100-limit)<1e-6&&x!==Number(order.price);
-          const phrase='REPLACE '+order.id+' '+pts(limit);
-          prompt.textContent=valid?'Type '+phrase+' to confirm a '+(order.kind==='NET_CREDIT'?'credit':'debit')+' of $'+limit+' per spread before fees.':'Enter a different price in 0.05 steps.';
-          send.disabled=!valid||code.value!==phrase;
-          return limit;
-        };
-        amount.oninput=()=>{code.value='';check();};
-        code.oninput=check;check();
-        if(opening&&data.replacementId&&Number.isSafeInteger(data.replacementExpires)){
-          setTimeout(()=>{if(snapshot===data)check();},Math.max(0,data.replacementExpires-Date.now()));
-        }
-        send.onclick=async()=>{
-          const limit=check();
-          if(el('portfolio').hidden||busy||send.disabled||snapshot!==data)return;
-          if(order.kind==='NET_CREDIT'&&el('liveTicket').hidden){
-            el('riskDisclosure').open=true;
-            el('riskSummaryText').focus();
-            code.value='';check();return;
-          }
-          const confirmation=code.value;
-          code.value='';busy=send.disabled=amount.disabled=code.disabled=true;
-          receipt.textContent='Rechecking order before replacement…';
-          try{receipt.textContent=await call('replace_live',{order,suffix,limit,confirmation,replacementId:opening?data.replacementId:null});}
-          catch(e){receipt.textContent=typeof e==='string'?e:'Replacement unconfirmed. Verify at Schwab.';}
-          finally{
-            busy=false;
-            await sync();
-            if(!el('portfolio').hidden)await window.loadPortfolio();
-          }
-        };
-        cancels.append(edit);
+        replacementEditor(cancels,data,order,draft);
       }
     }
     if(fill?.working||data.complete===false||data.management.tracked||data.management.unresolved)return;

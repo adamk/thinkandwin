@@ -84,7 +84,7 @@
     for(const values of rows) row(values,'td');
     box.replaceChildren(grid);
   }
-  window.loadPortfolio=async()=>{
+  window.loadPortfolio=async(options)=>{
     if(el('portfolio').hidden||refresh.disabled)return;
     window.clearPortfolio();
     const request=generation;
@@ -121,9 +121,14 @@
       window.entryArm?.bind(data.fundingAccount,data.suffix);
       window.resetTicket?.(data.suffix,data.fundingId);
       window.showLimits?.(data);
-      window.manageOrders?.(data);
+      window.manageOrders?.(data,options?.replacement);
       status.textContent='Snapshot · '+time(data.asOf)+' · Manual refresh';
       el('brokerData').hidden=false;
+      if(options?.replacement){
+        const editor=el('cancelPanel').querySelector?.('.replaceEditor[open]');
+        if(editor)editor.scrollIntoView?.({block:'nearest'});
+        else status.textContent+=' · Replacement draft cleared. Check order status and fills.';
+      }
     }catch{
       if(request!==generation)return;
       window.clearPortfolio();

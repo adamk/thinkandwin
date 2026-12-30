@@ -262,3 +262,11 @@ section.tradeRisk,section#shPosition{display:block}
 #shPicker[data-expired] button{cursor:default;opacity:.6}
 #portfolio #ltSend:not(:disabled){background:#a51f32;color:white;font-weight:700;padding:12px 16px;white-space:normal;height:auto}
 #portfolio input[type=checkbox]{width:auto;accent-color:#61e1bd}
+
+#cancelPanel .replaceSteps{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#portfolio #cancelPanel .replaceSteps input{width:7rem;min-width:0;text-align:center;font-variant-numeric:tabular-nums}
+#cancelPanel .replaceEditor strong{display:block;color:#ffce9f;font-variant-numeric:tabular-nums}
+#cancelPanel .replaceEditor p{overflow-wrap:anywhere}
+#cancelPanel .replaceEditor p:empty{display:none}
+#portfolio #cancelPanel button.replaceConfirm{background:#ff967c;font-weight:700}
+#cancelPanel .replaceEditor button[hidden]{display:none}

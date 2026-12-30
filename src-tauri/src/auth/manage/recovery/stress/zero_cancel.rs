@@ -1,0 +1,130 @@
+use super::*;
+use cancellation::reconcile_phase;
+
+fn canceled() -> (Order, V, V) {
+    let (order, mut row) = fixture();
+    row["status"] = json!("CANCELED");
+    row["orderLegCollection"][0]["legId"] = json!(1);
+    row["orderLegCollection"][1]["legId"] = json!(2);
+    row["orderActivityCollection"] = json!([{"activityType":"EXECUTION","executionType":"CANCELED",
+        "quantity":0,"executionLegs":[{"legId":1,"quantity":0,"price":0},{"legId":2,"quantity":0}]}]);
+    (
+        order,
+        row,
+        json!({"complete":true,"positions":[],"orders":[{"id":"42","status":"CANCELED","filled":0}]}),
+    )
+}
+
+#[test]
+fn exact_zero_cancellation_reaches_normal_no_fill_cleanup_after_reload() {
+    let (order, row, a) = canceled();
+    let raw = serde_json::to_vec(&Journal::Order(order)).unwrap();
+    let Journal::Order(o) = serde_json::from_slice(&raw).unwrap() else {
+        panic!()
+    };
+    assert_eq!(phase(&row), Phase::Partial);
+    assert_eq!(reconcile_phase(&o, &row, Some(&row), &a), Phase::NoFill);
+    let mut plain = row.clone();
+    plain
+        .as_object_mut()
+        .unwrap()
+        .remove("orderActivityCollection");
+    for detail in [&row, &plain] {
+        assert_eq!(reconcile_phase(&o, detail, Some(&plain), &a), Phase::NoFill);
+        assert_ne!(reconcile_phase(&o, detail, None, &a), Phase::NoFill);
+    }
+}
+
+#[test]
+fn either_source_can_veto_release() {
+    let (o, row, a) = canceled();
+    for (path, value) in [
+        ("/orderId", json!(43)),
+        ("/status", json!("PENDING_CANCEL")),
+        ("/status", json!("REPLACED")),
+        ("/filledQuantity", json!(1)),
+        ("/filledQuantity", V::Null),
+        ("/filledQuantity", json!("0")),
+        ("/remainingQuantity", json!(0.5)),
+        ("/price", json!(0.65)),
+        ("/orderLegCollection/1/quantity", json!(2)),
+        ("/orderLegCollection/0/instrument/symbol", json!("other")),
+        ("/orderActivityCollection", json!({})),
+        (
+            "/orderActivityCollection",
+            json!([{"executionType":"FILL"}]),
+        ),
+        (
+            "/orderActivityCollection/0/executionType",
+            json!("PARTIAL_FILL"),
+        ),
+        ("/orderActivityCollection/0/quantity", json!(1)),
+        ("/orderActivityCollection/0/executionLegs", V::Null),
+        (
+            "/orderActivityCollection/0/executionLegs/0/quantity",
+            json!(1),
+        ),
+        (
+            "/orderActivityCollection/0/executionLegs/1/quantity",
+            V::Null,
+        ),
+        (
+            "/orderActivityCollection/0/executionLegs/0/price",
+            json!(0.01),
+        ),
+        ("/orderActivityCollection/0/executionLegs/1/legId", json!(1)),
+    ] {
+        let mut bad = row.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        for (detail, history) in [(&row, &bad), (&bad, &row)] {
+            assert_ne!(
+                reconcile_phase(&o, detail, Some(history), &a),
+                Phase::NoFill,
+                "{path}"
+            );
+        }
+    }
+}
+
+#[test]
+fn incomplete_or_overlapping_account_stays_locked() {
+    let (o, row, a) = canceled();
+    for (key, value) in [
+        ("complete", json!(false)),
+        ("positions", V::Null),
+        (
+            "positions",
+            json!([{"symbol":"SPXW  261216P06890000","qty":-1}]),
+        ),
+        ("orders", json!([])),
+        (
+            "orders",
+            json!([{"id":"42","status":"CANCELED","filled":1}]),
+        ),
+        (
+            "orders",
+            json!([{"id":"42","status":"REPLACED","filled":0}]),
+        ),
+        ("orders", json!([a["orders"][0], a["orders"][0]])),
+        ("orders", json!([a["orders"][0],{"status":"WORKING"}])),
+    ] {
+        let mut bad = a.clone();
+        bad[key] = value;
+        assert_ne!(reconcile_phase(&o, &row, Some(&row), &bad), Phase::NoFill);
+    }
+}
+
+#[test]
+fn no_exception_for_replacements_closes_adds_or_condors() {
+    let (order, row, a) = canceled();
+    for i in 0..4 {
+        let mut o = order.clone();
+        match i {
+            0 => o.previous = Some(41),
+            1 => o.fill = Some(json!({})),
+            2 => o.prior = Some(json!({})),
+            _ => o.payload["complexOrderStrategyType"] = json!(condor::STRATEGY),
+        }
+        assert_eq!(reconcile_phase(&o, &row, Some(&row), &a), Phase::Partial);
+    }
+}

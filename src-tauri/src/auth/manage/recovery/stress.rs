@@ -286,3 +286,5 @@ fn scheduled_entry_without_trace_preserves_separate_exit_authorization() {
     assert_eq!(rules["buffer"], 15);
     assert_eq!(rules["take"], 100);
 }
+
+mod zero_cancel;

@@ -77,7 +77,7 @@ pub async fn account_dashboard() -> Result<V, String> {
     let _guard = ACCOUNT_SESSION.lock().await;
     super::funding::invalidate_replacement();
     let token = account_token().await?;
-    let (mut a, base, funds) = load(&token, true).await?;
+    let (mut a, base, funds, _) = load(&token, true, None).await?;
     super::manage::recovery::decorate(&mut a, &base);
     a["limits"] = super::limits::settings();
     super::funding::display_replacement(&mut a);
@@ -104,12 +104,12 @@ pub(super) fn identity(linked: &V) -> Result<(&str, &str), String> {
 }
 
 pub(super) async fn snapshot(token: &str) -> Result<(V, String), String> {
-    let (view, base, _) = load(token, false).await?;
+    let (view, base, _, _) = load(token, false, None).await?;
     Ok((view, base))
 }
 
 pub(super) async fn entry_snapshot(token: &str) -> Result<(V, String), String> {
-    let (view, base, _) = load(token, true).await?;
+    let (view, base, _, _) = load(token, true, None).await?;
     Ok((view, base))
 }
 
@@ -126,7 +126,19 @@ fn reference_funds(account: &V) -> V {
     })
 }
 
-async fn load(token: &str, with_funding: bool) -> Result<(V, String, V), String> {
+// Keep raw order evidence native-only. The dashboard projection discards activity.
+pub(super) async fn recovery_snapshot(token: &str, id: Option<u64>) -> Result<(V, String, Option<V>), String> {
+    let (view, base, _, row) = load(token, false, id).await?;
+    Ok((view, base, row))
+}
+
+fn unique_history_row(raw: &V, id: u64) -> Option<V> {
+    let mut rows = raw.as_array()?.iter().filter(|o| o["orderId"].as_u64() == Some(id));
+    let row = rows.next()?;
+    rows.next().is_none().then(|| row.clone())
+}
+
+async fn load(token: &str, with_funding: bool, tracked: Option<u64>) -> Result<(V, String, V, Option<V>), String> {
     let linked = account_get(LINKED, token).await?;
     let (number, hash) = identity(&linked)?;
     let base = format!("https://api.schwabapi.com/trader/v1/accounts/{hash}");
@@ -172,6 +184,7 @@ async fn load(token: &str, with_funding: bool) -> Result<(V, String, V), String>
     let local:Vec<u64>=raw.as_ref().ok().and_then(V::as_array).into_iter().flatten()
         .filter(|o|!super::manage::positions::terminal(o) && super::manage::recovery::owned(o,&base))
         .filter_map(|o|o["orderId"].as_u64()).collect();
+    let evidence = tracked.and_then(|id| unique_history_row(raw.as_ref().ok()?, id));
     let (mut list, issue) = project_orders(raw);
     for row in &mut list {
         if local.iter().any(|id|row["id"]==id.to_string()){row["local"]=json!(true)}
@@ -183,7 +196,7 @@ async fn load(token: &str, with_funding: bool) -> Result<(V, String, V), String>
     if with_funding {
         super::funding::attach(&mut view, a, &super::funding::account_key(number, hash));
     }
-    Ok((view, base, reference_funds(a)))
+    Ok((view, base, reference_funds(a), evidence))
 }
 
 #[test]
@@ -242,5 +255,14 @@ fn missing_funds_never_borrow_from_other_balances() {
         assert_eq!(funds["current"]["available"], 123.0);
         assert!(funds["current"]["nonMarginable"].is_null());
         assert_eq!(funds["projected"], json!({"available": null, "nonMarginable": null}));
+    }
+}
+
+#[test]
+fn recovery_requires_one_exact_history_record() {
+    let row = json!({"orderId":42,"orderActivityCollection":[{"executionType":"FILL"}]});
+    assert_eq!(unique_history_row(&json!([row]), 42), Some(row.clone()));
+    for raw in [json!([]), json!([row,row]), json!([{"orderId":41}]), V::Null] {
+        assert!(unique_history_row(&raw, 42).is_none());
     }
 }

@@ -8,6 +8,7 @@ use std::{
     sync::OnceLock,
 };
 mod scale;
+mod cancellation;
 const STORAGE: &str = "Order journal unavailable. Keep live actions paused and verify at Schwab.";
 const PENDING: &str = "Unresolved order. Reconcile with Schwab before another submission.";
 const PARTIAL: &str =
@@ -507,7 +508,8 @@ async fn reconcile(protected:&mut bool) -> Result<bool, String> {
     let Some(j) = read()? else { return Ok(false) };
     *protected=matches!(&j,Journal::Order(o) if o.protection.is_some() && o.id.is_some() && o.day==today() && session());
     let token = account_token().await?;
-    let (a, base) = snapshot(&token).await?;
+    let tracked = match &j { Journal::Order(o) => o.id, Journal::Armed(_) => None };
+    let (a, base, history) = crate::auth::portfolio::recovery_snapshot(&token, tracked).await?;
     let mut order = match j {
         Journal::Armed(p) => {
             if p.base != base {
@@ -578,7 +580,7 @@ async fn reconcile(protected:&mut bool) -> Result<bool, String> {
         "Entry"
     };
     let mut text = format!("{label} #{id} · {status}");
-    let mut state = phase(&broker);
+    let mut state = cancellation::reconcile_phase(&order, &broker, history.as_ref(), &a);
     let filled=broker["filledQuantity"].as_f64();
     let terminal=matches!(state,Phase::Filled|Phase::NoFill) || (state==Phase::Partial && matches!(status,"CANCELED"|"EXPIRED"|"REJECTED"));
     let observed_status=if status=="FILLED" && state!=Phase::Filled {"UNCONFIRMED"} else {status};
@@ -636,6 +638,9 @@ async fn reconcile(protected:&mut bool) -> Result<bool, String> {
             }
             message(format!("{text} · {PARTIAL}"));
             return Ok(true);
+        }
+        Phase::Unknown if status == "CANCELED" && filled == Some(0.) => {
+            return Err(format!("{text} · Could not verify zero fills. Entry remains locked."));
         }
         Phase::Unknown => return Err(PENDING.into()),
         Phase::NoFill => {

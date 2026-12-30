@@ -18,7 +18,7 @@ function matchDelta(snapshot,side,width,target,now,pricing,validate=paperPair,on
       const p=validate(snapshot,q.symbol,wing.symbol,now);
       if(p.credit<=0||p.debit>=p.width)continue;
       const raw=pricing==='Mid'?(p.credit+p.debit)/2:p.credit;
-      if(['Mid','Natural'].includes(pricing)&&Math.ceil(raw/500)*500>=p.width)continue;
+      if(['Mid','Natural','Mid5','Mid10'].includes(pricing)&&Math.ceil(raw/500)*500>=p.width)continue;
     } catch(e) {
       if(onRejected&&(!rejected||error<rejected.error))rejected={error,reason:e.message};
       continue;

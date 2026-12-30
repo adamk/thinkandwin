@@ -33,7 +33,14 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
     Object.assign(el('ltSide'),{value:side});
     el('ltFee').value='0.65';el('ltWidth').value='20';el('ltCap').value=side==='P'?'2000':'4000';el('ltDelta').value='10';
     await el('ltQuote').onclick();
+    assert.equal(el('ltPricing').value,'Mid');
     assert.equal(el('ltPrice').value,'0.75');
+    for(const mode of ['Mid5','Mid10']){
+      el('ltPricing').value=mode;el('ltPricing').oninput();
+      assert.equal(el('ltPrice').value,'0.70');
+      assert.match(el('ltCosts').textContent,/500 less credit/);
+    }
+    el('ltPricing').value='Mid';el('ltPricing').oninput();
     assert.match(el('ltCosts').textContent,/round trip 260 .*Net at target 4240/);
     assert.match(el('ltMoney').textContent,/Max ROC 3.90%/);
     assert.equal(el('ltTake').value,'60');
@@ -200,4 +207,24 @@ test('Live auto add shows weighted limits and requires specific authority for ca
   assert.equal(el('ltSend').disabled,false);
   el('ltQty').value='2';el('ltQty').oninput();
   assert.equal(el('ltSend').disabled,true);
+});
+
+test('vertical presets step from rounded midpoint, respect natural and reset for packages',()=>{
+  const ctx={};
+  runInNewContext(read('costs'),ctx);
+  const fields={Side:{value:'P'},Price:{},Pricing:{value:'Mid',options:[{value:'Mid5'},{value:'Mid10'}]}};
+  const field=k=>fields[k],pair={credit:14000,debit:15500,width:100000};
+  for(const [mode,expected] of [['Mid',15000],['Mid5',14500],['Mid10',14000],['Natural',14000]]){
+    fields.Pricing.value=mode;
+    assert.equal(ctx.entryCredit(field,pair),expected);
+    assert.equal(fields.Price.value,(expected/10000).toFixed(2));
+  }
+  fields.Pricing.value='Mid10';
+  assert.equal(ctx.entryCredit(field,{...pair,credit:14600}),15000);
+  for(const credit of [0,-1000,20000])assert.throws(()=>ctx.entryCredit(field,{...pair,credit}));
+  fields.Side.value='RIC';ctx.setEntryMode(field);
+  assert.equal(fields.Pricing.value,'Mid');
+  assert.ok(fields.Pricing.options.every(o=>o.hidden&&o.disabled));
+  fields.Side.value='C';ctx.setEntryMode(field);
+  assert.ok(fields.Pricing.options.every(o=>!o.hidden&&!o.disabled));
 });

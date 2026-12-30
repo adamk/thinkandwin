@@ -68,7 +68,7 @@ fn capability(command: &str) -> Option<Capability> {
         | "accept_disclosure" | "set_limits" | "pause_entries" => Account,
         "review_vertical" | "review_condor" | "send_vertical" | "arm_entries"
         | "disarm_entries" | "manual_close" | "cancel_live" | "replace_live" => Execution,
-        "restore_orders" | "arm_live" | "arm_condor" | "disarm_live" | "monitor_status" => {
+        "restore_orders" | "verify_cancellation" | "arm_live" | "arm_condor" | "disarm_live" | "monitor_status" => {
             Monitoring
         }
         _ => return None,

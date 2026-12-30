@@ -192,19 +192,26 @@ function monitorHealth(status,now){
     edit.className='replaceEditor';
     const button=text=>{const b=node('button',text);b.type='button';return b;};
     const refresh=button('Refresh & Recheck'),quote=node('p'),amount=node('input');
+    const minus10=button('−0.10'),plus10=button('+0.10');
     const minus=button('−0.05'),plus=button('+0.05'),row=node('div'),total=node('strong');
     const prompt=node('p'),review=button('Review replacement'),summary=node('p'),send=button('Confirm real replacement');
     amount.type='number';amount.min='0.05';amount.step='0.05';
     amount.value=restored?draft.price:pts(original);
     amount.id='replacePrice'+order.id;label.htmlFor=amount.id;
-    row.className='replaceSteps';row.append(minus,amount,plus);
+    row.className='replaceSteps';row.append(minus10,minus,amount,plus,plus10);
+    const elapsed=node('small'),entered=Date.parse(data.orders?.find(o=>o.id===order.id)?.entered);
+    function showElapsed(){
+      const seconds=Math.floor((Date.now()-entered)/1000);
+      elapsed.textContent=Number.isFinite(seconds)&&seconds>=0?'Order age · '+Math.floor(seconds/60)+'m '+seconds%60+'s':'Order age unavailable';
+    }
+    showElapsed();
     prompt.setAttribute?.('role','status');summary.setAttribute?.('aria-live','polite');
     send.className='replaceConfirm';
     edit.append(node('summary','Replace limit · #'+order.id+' · '+pts(original)+' pts'),
       node('p','Schwab •••• '+suffix+' · '+order.legs+' · DAY. The original may fill first.'),
-      refresh,quote,label,row,total,prompt,review,summary,send);
+      refresh,quote,label,row,total,prompt,review,summary,send,elapsed);
     cancels.append(edit);
-    let reviewed=null,submitted=false,loading=false,staleTimer;
+    let reviewed=null,submitted=false,loading=false,staleTimer,pairTimer,cycle=0;
     const current=()=>revision===managementRevision&&snapshot===data&&!el('portfolio').hidden;
     const eligible=()=>current()&&edit.open&&!busy&&!submitted&&order.editable&&order.status==='WORKING'&&
       data.complete&&data.suffix===suffix&&data.fundingAccount===fundingAccount&&JSON.stringify(order)===identity;
@@ -217,9 +224,15 @@ function monitorHealth(status,now){
       const expired=opening&&(!data.replacementId||!Number.isSafeInteger(data.replacementExpires)||Date.now()>=data.replacementExpires);
       const valid=!expired&&n!==null&&n!==original;
       if(!valid||reviewed?.limit!==n||reviewed?.id!==data.replacementId)reviewed=null;
+      minus10.disabled=submitted||!n||n<=10;
+      plus10.disabled=submitted||!n||n+10>=width;
       minus.disabled=submitted||!n||n<=5;
       plus.disabled=submitted||!n||n+5>=width;
       total.textContent=n?(opening?'Minimum credit':'Maximum debit')+' at limit · $'+(n*qty).toFixed(2)+' for '+qty+' spread'+(qty===1?'':'s')+' before fees':'';
+      if(n&&n!==original){
+        total.textContent+=' · $'+(Math.abs(n-original)*qty).toFixed(2)+(n<original?' less ':' more ')+
+          (opening?'credit':'debit')+' than the working limit';
+      }
       prompt.textContent=expired?'Opening funds need a fresh check. Use Refresh & Recheck. The original may still fill.':
         !n?'Use 0.05 steps above zero and below the spread width.':n===original?'Choose a different price.':'';
       review.disabled=submitted||!valid||!!reviewed;
@@ -235,15 +248,26 @@ function monitorHealth(status,now){
       const value=limit()+step;
       if(value>0&&value<width){amount.value=pts(value);reset();}
     }
+    minus10.onclick=()=>move(-10);plus10.onclick=()=>move(10);
     minus.onclick=()=>move(-5);plus.onclick=()=>move(5);
+    function schedulePair(){
+      clearTimeout(pairTimer);
+      if(current()&&edit.open&&!submitted)pairTimer=setTimeout(showQuote,Math.max(entryCadence(),entryWait()));
+    }
     async function showQuote(){
-      if(!current()||!edit.open||loading||submitted)return;
+      if(!current()||!edit.open||submitted)return;
+      showElapsed();
+      if(document.hidden||entryWait()||loading||busy||refresh.disabled){
+        quote.textContent='Reference quote paused';
+        schedulePair();return;
+      }
+      const request=cycle;
       loading=true;
       clearTimeout(staleTimer);
       quote.textContent='Checking spread quotes…';
       try{
         const chain=await schwabDesk.pair(short,long);
-        if(!current()||!edit.open||submitted)return;
+        if(!current()||!edit.open||submitted||request!==cycle||document.hidden)return;
         const now=Date.now(),q=paperPair(chain,short,long,now);
         const until=Math.min(q.shortTime,q.longTime)+5000;
         if(until<=now||Math.abs(q.shortTime-q.longTime)>1500||q.credit<0||q.debit<q.credit||q.debit>q.width)throw Error();
@@ -252,10 +276,13 @@ function monitorHealth(status,now){
         staleTimer=setTimeout(()=>{quote.textContent='Quote stale · Refresh & Recheck for current prices.';},until-now);
       }catch(error){
         notePairLimit(error);
-        quote.textContent='Spread quote unavailable · Schwab will recheck before replacement.';
-      }finally{loading=false;}
+        if(current()&&request===cycle)quote.textContent='Spread quote unavailable · Schwab will recheck before replacement.';
+      }finally{loading=false;schedulePair();}
     }
-    edit.ontoggle=()=>{reset();if(edit.open)return showQuote();};
+    edit.ontoggle=()=>{
+      cycle++;clearTimeout(pairTimer);clearTimeout(staleTimer);
+      quote.textContent='';reset();if(edit.open)return showQuote();
+    };
     refresh.onclick=async()=>{
       if(!current()||!edit.open||busy||submitted||refresh.disabled)return;
       reset();
@@ -279,6 +306,7 @@ function monitorHealth(status,now){
       }
       const {confirmation,id}=reviewed;
       submitted=busy=amount.disabled=refresh.disabled=true;
+      clearTimeout(pairTimer);clearTimeout(staleTimer);quote.textContent='';
       reset();
       receipt.textContent='Rechecking order before replacement…';
       try{receipt.textContent=await call('replace_live',{order,suffix,limit:n,confirmation,replacementId:opening?id:null});}
@@ -294,6 +322,34 @@ function monitorHealth(status,now){
       setTimeout(()=>{if(current())update();},Math.max(0,data.replacementExpires-Date.now()));
     }
     if(restored)edit.open=true;
+  }
+  function reconciliation(panel,data){
+    for(const item of data.management.pending??[]){
+      if(!item.verifiable||!data.orders?.some(o=>o.id===item.id&&o.status==='CANCELED'&&o.filled===0))continue;
+      const verify=node('button','Verify & Reconcile'),box=node('div');
+      verify.type='button';
+      verify.disabled=!data.complete||data.management.unresolved===true||data.positions.length>0||
+        data.orders.some(o=>!['FILLED','CANCELED','REPLACED','REJECTED','EXPIRED'].includes(o.status));
+      box.append(node('strong','Canceled entry #'+item.id+' · Schwab •••• '+data.suffix),
+        node('p','Recheck both legs and order history when flat. Only a verified zero fill clears this local record. No order will be sent.'),verify);
+      panel.append(box);
+      const revision=managementRevision;
+      verify.onclick=async()=>{
+        if(verify.disabled||busy||revision!==managementRevision||snapshot!==data||el('portfolio').hidden)return;
+        busy=verify.disabled=true;
+        receipt.textContent='Verifying cancellation #'+item.id+' with Schwab…';
+        let result;
+        try{
+          result=await call('verify_cancellation',{index:item.slot,id:item.id,suffix:data.suffix});
+        }catch(e){
+          result=typeof e==='string'?e:'Verification unavailable. Check Schwab and refresh the account.';
+        }finally{busy=false;}
+        if(revision!==managementRevision||snapshot!==data||el('portfolio').hidden)return;
+        receipt.textContent=result;
+        await window.loadPortfolio();
+        await sync();
+      };
+    }
   }
   window.manageOrders=(data,draft)=>{
     managementRevision++;
@@ -334,8 +390,11 @@ function monitorHealth(status,now){
     window.renderPosition?.(data,monitor);
     window.riskActions?.(data,monitor);
     cancels.replaceChildren();exits.replaceChildren();
+    const recovery=el('reconcilePanel');
+    recovery.replaceChildren();
     if(!data?.management)return;
     if(data.management.unresolved)cancels.append(node('p','Order acknowledgement missing. Further submissions blocked. Check Schwab before refreshing.'));
+    reconciliation(recovery,data);
     const {suffix,management:{fill,cancel}}=data;
     for(const order of cancel){
       const box=node('details');

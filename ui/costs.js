@@ -137,11 +137,17 @@ function costPreview(pair,limit,qty,take,fee,extra=0){
 
 // Account cents per spread. Never substitute an automatic limit for invalid input.
 function setEntryMode(field){
+  const pricing=field('Pricing'),packageOrder=['IC','RIC'].includes(field('Side')?.value);
+  for(const option of Array.from(pricing.options??[])){
+    if(isOffset(option.value))option.disabled=option.hidden=packageOrder;
+  }
+  if(packageOrder&&isOffset(pricing.value))pricing.value='Mid';
   const price=field('Price');
   price.readOnly=field('Pricing').value!=='Custom';
   price.placeholder=price.readOnly?'Auto':'Required';
   price.value='';
 }
+function isOffset(mode){return mode==='Mid5'||mode==='Mid10';}
 function entryCredit(field,pair){
   const mode=field('Pricing').value, price=field('Price');
   let limit;
@@ -149,11 +155,16 @@ function entryCredit(field,pair){
     if(!/^(?:[0-9]+|[0-9]*[.][0-9]{1,2})$/.test(price.value))throw Error('Enter a custom credit in 0.05-point steps.');
     limit=Math.round(Number(price.value)*10000);
   }else{
-    if(mode!=='Mid'&&mode!=='Natural')throw Error('Choose entry pricing.');
-    const raw=mode==='Mid'?(pair.credit+pair.debit)/2:pair.credit;
+    if(mode!=='Mid'&&mode!=='Natural'&&!isOffset(mode))throw Error('Choose entry pricing.');
+    const raw=mode==='Natural'?pair.credit:(pair.credit+pair.debit)/2;
     limit=Math.ceil(raw/500)*500;
+    if(isOffset(mode)){
+      if(!(pair.credit>0&&pair.debit>=pair.credit&&pair.debit<pair.width))throw Error('Check spread quotes.');
+      // Step from the actual rounded midpoint limit, never through natural.
+      limit=Math.max(Math.ceil(pair.credit/500)*500,limit-(mode==='Mid5'?500:1000));
+    }
     if(!Number.isSafeInteger(limit)||limit<=0||limit>=pair.width)
-      throw Error((mode==='Mid'?'Midpoint':'Natural')+' quote '+(raw/10000).toFixed(3)+' pts cannot produce a valid limit for a '+pair.width/10000+'-point spread. Refresh or choose another pair.');
+      throw Error((mode==='Natural'?'Natural':'Midpoint')+' quote '+(raw/10000).toFixed(3)+' pts cannot produce a valid limit for a '+pair.width/10000+'-point spread. Refresh or choose another pair.');
   }
   if(!Number.isSafeInteger(limit)||limit<500||limit%500||limit>=pair.width)
     throw Error('Use a positive credit below the width in 0.05-point steps.');

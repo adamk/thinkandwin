@@ -90,8 +90,8 @@ function workingVertical(){
 function editor(el){
   const box=el('cancelPanel').children[1];
   const [,,refresh,quote,,row,total,prompt,review,summary,send]=box.children;
-  const [minus,price,plus]=row.children;
-  return {box,refresh,quote,minus,price,plus,total,prompt,review,summary,send};
+  const [minus10,minus,price,plus,plus10]=row.children;
+  return {box,refresh,quote,minus10,minus,price,plus,plus10,total,prompt,review,summary,send};
 }
 test('replace limit is limited to tracked working orders and binds confirmation to the price',async()=>{
   const nodes={},calls=[];
@@ -297,4 +297,75 @@ test('inline recheck uses the account dashboard and cannot send after a failed r
   assert.deepEqual(calls,['account_dashboard','account_dashboard']);
   assert.match(el('brokerStatus').textContent,/unavailable/);
   assert.equal(el('cancelPanel').children.length,0);
+});
+
+test('ten-cent edits show the total difference and cancel confirmation without submitting',async()=>{
+  const {e,calls}=desk();
+  e.minus10.onclick();
+  assert.equal(e.price.value,'1.35');
+  assert.match(e.total.textContent,/\$40.00 less credit/);
+  e.review.onclick();assert.equal(e.send.disabled,false);
+  e.plus10.onclick();await e.send.onclick();
+  assert.equal(e.price.value,'1.45');assert.equal(calls.length,0);
+  e.price.value='0.10';e.price.oninput();e.minus10.onclick();
+  assert.equal(e.price.value,'0.10');
+  e.price.value='9.90';e.price.oninput();e.plus10.onclick();
+  assert.equal(e.price.value,'9.90');
+});
+
+test('replacement quote polling never walks the draft and stops when closed',async()=>{
+  const {window,el,data,timers,calls,advance,quotes}=desk();
+  data.orders=[{id:'101',entered:'2026-12-30T14:58:57Z'}];
+  window.manageOrders(data);
+  const e=editor(el);e.box.open=true;await e.box.ontoggle();
+  assert.match(e.box.children.at(-1).textContent,/1m 3s/);
+  e.minus10.onclick();advance(5000);
+  quotes.forEach(q=>q.time+=5000);
+  await timers.at(-1).fn();
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(c=>c.cmd==='monitor_pair'));
+  assert.equal(e.price.value,'1.35');assert.equal(e.send.disabled,true);
+  e.box.open=false;await e.box.ontoggle();await timers.at(-1).fn();
+  assert.equal(calls.length,2);
+});
+
+test('reconcile targets one canceled entry, ignores stale UI and never invokes a broker write',async()=>{
+  const {window,el,data,calls}=desk();
+  const item={id:'101',slot:2,verifiable:true};
+  data.management={cancel:[],pending:[item],tracked:item.id};
+  data.orders=[{id:item.id,status:'CANCELED',filled:0}];
+  const draw=()=>{
+    window.manageOrders(data);
+    return el('reconcilePanel').children[0]?.children.at(-1);
+  };
+  const old=draw();data.positions=[{}];assert.equal(draw().disabled,true);
+  data.positions=[];data.complete=false;assert.equal(draw().disabled,true);
+  data.complete=true;data.orders[0].filled=1;assert.equal(draw(),undefined);
+  data.orders[0].filled=0;item.verifiable=false;assert.equal(draw(),undefined);
+  item.verifiable=true;data.orders[0].status='WORKING';assert.equal(draw(),undefined);
+  data.orders[0].status='CANCELED';const button=draw();
+  await old.onclick();assert.equal(calls.length,0);
+  let refreshed=0;window.loadPortfolio=async()=>{refreshed++;};
+  await Promise.all([button.onclick(),button.onclick()]);
+  assert.deepEqual(calls.map(c=>c.cmd),['verify_cancellation']);
+  assert.deepEqual({...calls[0].args},{index:2,id:'101',suffix:'5551'});
+  assert.equal(refreshed,1);
+});
+
+test('failed cancellation verification preserves restart guard and reports broker disagreement',async()=>{
+  const {window,el,data}=desk();
+  const item={id:'101',slot:1,verifiable:true};
+  data.management={cancel:[],pending:[item],tracked:item.id};
+  data.orders=[{id:item.id,status:'CANCELED',filled:0}];
+  window.liveRestartBlocked=true;
+  window.__TAURI__.core.invoke=async name=>{
+    if(name==='monitor_status')return {};
+    assert.equal(name,'verify_cancellation');
+    throw 'Entry remains locked.';
+  };
+  window.manageOrders(data);
+  await el('reconcilePanel').children[0].children.at(-1).onclick();
+  assert.equal(el('liveReceipt').textContent,'Entry remains locked.');
+  assert.equal(window.liveRestartBlocked,true);
+  assert.equal(data.management.tracked,'101');
 });

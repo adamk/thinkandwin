@@ -83,6 +83,7 @@ const condorView=(()=>{
     const getQuote=live===false?condor.paperQuote:condor.quote;
     const p=getQuote(o,chain,now),mode=f('Pricing').value;
     o.times=p.times;
+    if(!['Mid','Natural','Custom'].includes(mode))throw Error('Choose package pricing.');
     o.limit=condor.limit(o,mode==='Custom'?optional(f,'Price'):mode==='Natural'?condor.natural(o,p.entry,true):Math.round(p.mid/500)*500);
     if(mode!=='Custom')f('Price').value=pts(o.limit);
     return {o,p};

@@ -13,7 +13,7 @@
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.1-beta.5.51 · Public</p>
+<p id="aboutVersion">Version 0.1.1-beta.5.52 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>
@@ -102,7 +102,7 @@
 </div>
 <div id="shPicker" class="strikePicker" hidden></div>
 <label>Spreads<input id="shQty" type="number" value="1" min="1" max="30"></label>
-<label id="shPricingRow">Entry pricing<select id="shPricing"><option value="Mid">Midpoint</option><option value="Natural">Natural</option><option value="Custom">Custom</option></select></label>
+<label id="shPricingRow">Entry pricing<select id="shPricing"><option value="Mid">Midpoint</option><option value="Mid5">Mid − 0.05</option><option value="Mid10">Mid − 0.10</option><option value="Natural">Natural</option><option value="Custom">Custom</option></select></label>
 <label id="shPriceRow"><span id="shPremium">Limit credit (pts)</span><input id="shPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
 
 <div class="icFields" id="shVerticalRules">
@@ -321,7 +321,7 @@
 <small>Only when Schwab omits options buying power. Equivalence is unverified. This can enable real entries, adds and opening replacements for this account on this computer.</small>
 <button id="saveFunding" disabled>Save buying power setting</button> <small role="status" id="fundingStatus"></small>
 </div></details>
-<div id="liveReceipt" role="alert"></div><section id="livePositions" hidden aria-label="Live strategies"></section><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
+<div id="liveReceipt" role="alert"></div><section id="reconcilePanel" aria-label="Canceled entry verification"></section><section id="livePositions" hidden aria-label="Live strategies"></section><div id="spreadPanel" hidden></div><div id="exitPanel"></div>
 <details id="liveTicket" hidden><summary>New SPXW spread · 0DTE</summary>
 <div class="entryRefresh"><span id="armStatus" role="status"></span>
 <input id="armPhrase" aria-label="Live session confirmation" autocomplete="off" spellcheck="false" size="12">
@@ -344,7 +344,7 @@
 </div>
 <div id="ltPicker" class="strikePicker" hidden></div>
 <label>Spreads<input id="ltQty" type="number" min="1" max="30" step="1" value="1"></label>
-<label>Entry pricing<select id="ltPricing"><option value="Mid">Midpoint</option><option value="Natural">Natural</option><option value="Custom">Custom</option></select></label>
+<label>Entry pricing<select id="ltPricing"><option value="Mid">Midpoint</option><option value="Mid5">Mid − 0.05</option><option value="Mid10">Mid − 0.10</option><option value="Natural">Natural</option><option value="Custom">Custom</option></select></label>
 <label><span id="ltPremium">Limit credit (pts)</span><input id="ltPrice" type="number" min=".05" step=".05" readonly placeholder="Auto"></label>
 
 <button id="ltQuote">Fetch quotes</button><button id="ltReview" disabled>Review order</button>

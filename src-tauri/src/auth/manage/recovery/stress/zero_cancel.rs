@@ -128,3 +128,67 @@ fn no_exception_for_replacements_closes_adds_or_condors() {
         assert_eq!(reconcile_phase(&o, &row, Some(&row), &a), Phase::Partial);
     }
 }
+
+#[test]
+fn manual_verification_requires_exact_account_order_and_flat_snapshot() {
+    let (o, row, mut a) = canceled();
+    a["suffix"] = json!("1234");
+    let proof = |order: &Order, account: &V, detail: &V, history: Option<&V>| {
+        cancellation::manual_proof(order, detail, history, account, "demo", "1234", 42)
+    };
+    assert!(proof(&o, &a, &row, Some(&row)));
+    assert!(!proof(&o, &a, &row, None));
+    for (base, suffix, id) in [
+        ("foreign", "1234", 42),
+        ("demo", "5555", 42),
+        ("demo", "1234", 43),
+    ] {
+        assert!(!cancellation::manual_proof(
+            &o,
+            &row,
+            Some(&row),
+            &a,
+            base,
+            suffix,
+            id
+        ));
+    }
+    for (key, value) in [
+        ("complete", json!(false)),
+        ("positions", json!([{"symbol":"unrelated","qty":1}])),
+        (
+            "orders",
+            json!([a["orders"][0],{"id":"7","status":"WORKING","local":true,"symbols":["other"]}]),
+        ),
+    ] {
+        let mut changed = a.clone();
+        changed[key] = value;
+        assert!(!proof(&o, &changed, &row, Some(&row)));
+    }
+    for i in 0..7 {
+        let mut other = o.clone();
+        match i {
+            0 => other.previous = Some(41),
+            1 => other.prior = Some(json!({})),
+            2 => other.fill = Some(json!({})),
+            3 => other.id = None,
+            4 => other.cancel_requested = true,
+            5 => other.payload["orderLegCollection"][0]["instruction"] = json!("SELL_TO_CLOSE"),
+            _ => other.payload["complexOrderStrategyType"] = json!(condor::STRATEGY),
+        }
+        assert!(!proof(&other, &a, &row, Some(&row)));
+    }
+    for (path, v) in [
+        ("/status", json!("EXPIRED")),
+        ("/status", json!("WORKING")),
+        ("/filledQuantity", json!(1)),
+        ("/orderId", json!(43)),
+        ("/orderActivityCollection/0/executionType", json!("FILL")),
+        ("/orderLegCollection/0/instrument/symbol", json!("other")),
+    ] {
+        let mut bad = row.clone();
+        *bad.pointer_mut(path).unwrap() = v;
+        assert!(!proof(&o, &a, &bad, Some(&row)));
+        assert!(!proof(&o, &a, &row, Some(&bad)));
+    }
+}

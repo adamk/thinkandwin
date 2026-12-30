@@ -198,6 +198,10 @@
       riskView(field,ticketRisk({...window.ticketBudget,...exit,fullWidth:true,qty,width:pair.width,limit,
         fees:4*contractCost(field('Fee').value),cap:Math.round(Number(field('Cap').value)*100),
         trigger:pct?Math.ceil(limit*Number(field('Stop').value)/5000)*500:0}));
+      if(isOffset(field('Pricing').value)){
+        const midLimit=Math.ceil((pair.credit+pair.debit)/1000)*500;
+        field('Costs').textContent+=' · '+dollars((midLimit-limit)*qty)+' less credit than rounded midpoint at limit · Stops at natural';
+      }
       if(additionId&&!pct)field('EstimateNote').textContent='Additional spreads only · Existing exit rules carry over.';
       review.disabled=sending||Boolean(pct&&pct!==100&&target<5);
       timer=setTimeout(()=>{invalidate();note('Quotes expired. Fetch again.');},Math.max(0,Math.min(pair.shortTime,pair.longTime)+15000-Date.now()));

@@ -112,3 +112,110 @@ pub(super) fn reconcile_phase(
         Phase::Unknown
     }
 }
+
+// Manual verification is strictly narrower than normal recovery. Never start
+// a watcher, arm exits, or adopt a different order in response to this action.
+pub(super) fn standalone(o: &Order) -> bool {
+    o.id.is_some_and(|id| id > 0)
+        && o.fill.is_none()
+        && o.prior.is_none()
+        && o.protection.is_none()
+        && o.previous.is_none()
+        && !o.cancel_requested
+        && o.payload["complexOrderStrategyType"] == "VERTICAL"
+        && o.payload["orderType"] == "NET_CREDIT"
+        && single(&o.payload)
+        && o.payload["orderLegCollection"]
+            .as_array()
+            .is_some_and(|legs| {
+                legs.len() == 2
+                    && ["SELL_TO_OPEN", "BUY_TO_OPEN"].iter().all(|action| {
+                        legs.iter().any(|l| {
+                            l["instruction"] == *action
+                                && l["quantity"].as_u64() == Some(o.quantity())
+                        })
+                    })
+            })
+}
+
+pub(super) fn manual_proof(
+    o: &Order,
+    detail: &V,
+    history: Option<&V>,
+    a: &V,
+    base: &str,
+    suffix: &str,
+    id: u64,
+) -> bool {
+    standalone(o)
+        && o.base == base
+        && o.id == Some(id)
+        && a["suffix"] == suffix
+        && suffix.len() == 4
+        && suffix.bytes().all(|b| b.is_ascii_digit())
+        && flat(a)
+        && detail["status"] == "CANCELED"
+        && reconcile_phase(o, detail, history, a) == Phase::NoFill
+}
+
+fn available(tracking: bool, plan: bool, busy: bool, attempted: bool) -> bool {
+    !tracking && !plan && !busy && !attempted
+}
+
+fn idle() -> bool {
+    let s = state().lock().unwrap();
+    available(running(), s.plan.is_some(), s.busy, s.attempted)
+}
+
+#[test]
+fn active_recovery_or_exit_state_prevents_manual_cleanup() {
+    for flags in 0..16 {
+        assert_eq!(
+            available(
+                flags & 1 != 0,
+                flags & 2 != 0,
+                flags & 4 != 0,
+                flags & 8 != 0
+            ),
+            flags == 0
+        );
+    }
+}
+
+pub(super) async fn verify(id: &str, suffix: &str) -> Result<String, String> {
+    if !idle() {
+        return Err("Monitor active. Wait for recovery to finish and refresh.".into());
+    }
+    let Some(Journal::Order(o)) = read()? else {
+        return Err(CHANGED.into());
+    };
+    let number = o.id.ok_or(CHANGED)?;
+    if !standalone(&o) || id != number.to_string() {
+        return Err(CHANGED.into());
+    }
+    let token = account_token().await?;
+    let (a, base, history) =
+        crate::auth::portfolio::recovery_snapshot(&token, Some(number)).await?;
+    if base != o.base || a["suffix"] != suffix || !flat(&a) {
+        return Err(CHANGED.into());
+    }
+    let detail = crate::auth::account_get(&format!("{base}/orders/{number}"), &token).await?;
+    if !manual_proof(&o, &detail, history.as_ref(), &a, &base, suffix, number) {
+        return Err("Could not verify cancellation with zero fills. Check both legs at Schwab. Entry remains locked.".into());
+    }
+    let Some(Journal::Order(latest)) = read()? else {
+        return Err(CHANGED.into());
+    };
+    if !idle()
+        || serde_json::to_vec(&latest).map_err(|_| STORAGE)?
+            != serde_json::to_vec(&o).map_err(|_| STORAGE)?
+    {
+        return Err(CHANGED.into());
+    }
+    clear()?;
+    empty()?;
+    let text = format!("Entry #{id} · Canceled · Zero fills verified. Local order reconciled.");
+    finish(text.clone());
+    crate::execution::observed(&o.trace, "CANCELED", Some(0.), None, true, None);
+    Ok(text)
+}

@@ -270,3 +270,14 @@ section.tradeRisk,section#shPosition{display:block}
 #cancelPanel .replaceEditor p:empty{display:none}
 #portfolio #cancelPanel button.replaceConfirm{background:#ff967c;font-weight:700}
 #cancelPanel .replaceEditor button[hidden]{display:none}
+
+#reconcilePanel>div{padding:12px;border:1px solid #74583b;background:#25232a;border-radius:10px;margin:10px 0}
+#reconcilePanel strong{color:#ffce9f}
+#reconcilePanel p{margin:6px 0 10px}
+#portfolio #reconcilePanel button:disabled{opacity:.5;cursor:default}
+#cancelPanel .replaceEditor small{display:block;margin-top:6px;font-variant-numeric:tabular-nums}
+@media(max-width:560px){
+  #cancelPanel .replaceSteps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  #portfolio #cancelPanel .replaceSteps input{grid-row:1;grid-column:1/-1;width:100%;box-sizing:border-box}
+  #portfolio #cancelPanel .replaceSteps button{padding:8px 2px;margin:0}
+}

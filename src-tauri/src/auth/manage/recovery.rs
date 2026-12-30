@@ -343,6 +343,13 @@ fn start() {
     }));
 }
 #[tauri::command]
+pub async fn verify_cancellation(index: usize, id: String, suffix: String) -> Result<String, String> {
+    if index >= SLOTS { return Err(CHANGED.into()); }
+    let _guard = ACCOUNT_SESSION.lock().await;
+    SLOT.scope(index, cancellation::verify(&id, &suffix)).await
+}
+
+#[tauri::command]
 pub async fn restore_orders() -> Result<(), String> {
     let _guard = ACCOUNT_SESSION.lock().await;
     let mut result=Ok(());
@@ -951,7 +958,7 @@ pub(in crate::auth) fn decorate(a: &mut V, base: &str) {
                     }
                 }
             }
-            tracked.push(json!({"protected":o.protection.is_some(),"id":o.id.unwrap().to_string(),"slot":i,"symbols":positions::payload_symbols(&o.payload)}));
+            tracked.push(json!({"verifiable":cancellation::standalone(&o),"protected":o.protection.is_some(),"id":o.id.unwrap().to_string(),"slot":i,"symbols":positions::payload_symbols(&o.payload)}));
         }
     }
     a["management"]["tracked"]=tracked.first().map(|r|r["id"].clone()).unwrap_or(V::Null);

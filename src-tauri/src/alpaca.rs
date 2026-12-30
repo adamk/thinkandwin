@@ -1,8 +1,9 @@
 // Isolated, GET-only Alpaca index-options market-data adapter.
-// Credential input is native process environment for this developer preview;
-// no secret or API response body is ever passed to the webview. No order routes.
+// The native store never returns keys to the webview. No order routes.
+pub mod keys;
 use chrono::{DateTime, Utc};
 use chrono_tz::America::New_York;
+use keys::credentials;
 use reqwest::{redirect::Policy, Client};
 use serde_json::{json, Value};
 use std::{collections::HashSet, sync::OnceLock, time::Duration};
@@ -25,17 +26,63 @@ fn http() -> Result<Client, String> {
         .map_err(|_| "Alpaca market-data transport unavailable")?;
     Ok(CLIENT.get_or_init(|| c).clone())
 }
-fn credentials() -> Result<(String, String), String> {
-    let read = |name| {
-        std::env::var(name)
-            .ok()
-            .filter(|s| !s.is_empty() && s.len() <= 512 && s.bytes().all(|c| c.is_ascii_graphic()))
+// Serialise credential changes with complete requests, including all pages.
+fn exclusive() -> Result<tokio::sync::MutexGuard<'static, ()>, String> {
+    static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    BUSY.try_lock()
+        .map_err(|_| "Alpaca is busy. Wait for the current request to finish.".into())
+}
+fn diagnostic(code: u16) -> String {
+    let hint = match code {
+        401 => "Authentication rejected. Check the paper key pair.",
+        403 => "Access denied. Check the key pair and index options or feed access.",
+        429 => "Rate limited. Wait before checking again.",
+        500..=599 => "Market data service unavailable.",
+        _ => "Market data request rejected.",
     };
-    Ok((
-        read("ALPACA_KEY_ID").ok_or("Set ALPACA_KEY_ID in the native app process environment")?,
-        read("ALPACA_SECRET_KEY")
-            .ok_or("Set ALPACA_SECRET_KEY in the native app process environment")?,
-    ))
+    format!("Alpaca HTTP {code}. {hint}")
+}
+fn sensitive(value: &str) -> Result<reqwest::header::HeaderValue, String> {
+    let mut header = reqwest::header::HeaderValue::from_str(value)
+        .map_err(|_| "Invalid Alpaca credential format.")?;
+    header.set_sensitive(true);
+    Ok(header)
+}
+fn probe_result(body: &Value, code: &str) -> Result<bool, String> {
+    let contracts = body
+        .get("snapshots")
+        .and_then(Value::as_object)
+        .ok_or("Missing Alpaca snapshots.")?;
+    if contracts.is_empty() {
+        return Ok(false);
+    }
+    if contracts.len() != 1
+        || !contracts
+            .iter()
+            .all(|(s, row)| symbol_ok(s, code) && row.is_object())
+    {
+        return Err("Unexpected SPXW response.".into());
+    }
+    Ok(true)
+}
+#[tauri::command]
+pub async fn alpaca_check_feed(feed: String) -> Result<bool, String> {
+    let feed = feed_name(&feed)?;
+    let _guard = exclusive()?;
+    let auth = credentials().await?;
+    let date = today();
+    let body = get_json(
+        CHAIN_URL,
+        &[
+            ("feed", feed),
+            ("expiration_date", &date),
+            ("root_symbol", "SPXW"),
+            ("limit", "1"),
+        ],
+        &auth,
+    )
+    .await?;
+    probe_result(&body, &exp_code(&date))
 }
 fn feed_name(feed: &str) -> Result<&str, String> {
     match feed {
@@ -128,8 +175,8 @@ async fn get_json(
     }
     let mut response = http()?
         .get(url)
-        .header("APCA-API-KEY-ID", auth.0.as_str())
-        .header("APCA-API-SECRET-KEY", auth.1.as_str())
+        .header("APCA-API-KEY-ID", sensitive(&auth.0)?)
+        .header("APCA-API-SECRET-KEY", sensitive(&auth.1)?)
         .header("Accept", "application/json")
         .query(params)
         .send()
@@ -137,9 +184,7 @@ async fn get_json(
         .map_err(|_| "Alpaca market-data GET failed")?;
     if !response.status().is_success() {
         let code = response.status().as_u16();
-        return Err(format!(
-            "Alpaca market-data GET returned HTTP {code} (check credentials, feed and rate limits)"
-        ));
+        return Err(diagnostic(code));
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response
@@ -160,7 +205,8 @@ pub async fn alpaca_chain(feed: String) -> Result<Value, String> {
     let feed = feed_name(&feed)?;
     let date = today();
     let code = exp_code(&date);
-    let auth = credentials()?;
+    let _guard = exclusive()?;
+    let auth = credentials().await?;
     let mut page_token: Option<String> = None;
     let mut tokens = HashSet::new();
     let mut contracts = HashSet::new();
@@ -224,7 +270,8 @@ pub async fn alpaca_pair(short: String, long: String, feed: String) -> Result<Va
     if !valid_pair(&short, &long, &code) {
         return Err("Expected two distinct same-day SPXW call or put contracts".into());
     }
-    let auth = credentials()?;
+    let _guard = exclusive()?;
+    let auth = credentials().await?;
     let symbol_list = format!("{short},{long}");
     let body = get_json(
         SNAPSHOTS_URL,
@@ -264,6 +311,44 @@ pub async fn alpaca_pair(short: String, long: String, feed: String) -> Result<Va
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn probe_distinguishes_empty_wrong_and_expected_contracts() {
+        let result = |body: Value| probe_result(&body, "261220");
+        assert_eq!(result(json!({"snapshots":{}})), Ok(false));
+        assert_eq!(
+            result(json!({"snapshots":{"SPXW261220P06900000":{}}})),
+            Ok(true)
+        );
+        for invalid in [
+            json!({}),
+            json!({"snapshots":{"SPXW261221P06900000":{}}}),
+            json!({"snapshots":{"SPXW261220P06900000":null}}),
+            json!({"snapshots":{"SPXW261220P06900000":{},"SPXW261220P06910000":{}}}),
+        ] {
+            assert!(result(invalid).is_err());
+        }
+    }
+    #[test]
+    fn private_headers_and_safe_diagnostics() {
+        let header = sensitive("mock-value").unwrap();
+        assert!(header.is_sensitive());
+        assert!(!format!("{header:?}").contains("mock-value"));
+        assert!(!sensitive("mock-value\n")
+            .unwrap_err()
+            .contains("mock-value"));
+        assert!(diagnostic(401).contains("Authentication"));
+        assert!(diagnostic(403).contains("Access denied"));
+        assert!(diagnostic(429).contains("Rate limited"));
+        assert!(diagnostic(503).contains("unavailable"));
+    }
+    #[test]
+    fn credential_changes_and_quotes_cannot_overlap() {
+        let first = exclusive().unwrap();
+        assert!(exclusive().is_err());
+        drop(first);
+        assert!(exclusive().is_ok());
+    }
+
     #[test]
     fn rejects_invalid_pair_identity_and_expiry() {
         assert!(valid_pair(

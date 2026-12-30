@@ -69,6 +69,7 @@ fn main() {
             }
         }
     }).invoke_handler(broker::guard(tauri::generate_handler![
+        alpaca::keys::alpaca_save_keys, alpaca::keys::alpaca_forget_keys, alpaca::keys::alpaca_key_status, alpaca::alpaca_check_feed,
         alpaca::open_alpaca_paper, alpaca::alpaca_chain, alpaca::alpaca_pair,
         managed_profile, premium_reference, settlement::paper_spx_close, execution::execution_snapshot, market::context::journal_ranks, auth::disclosure::live_disclosure, auth::disclosure::accept_disclosure,
         brand::open_project, brand::check_updates, update::install_update, gex::local_gex, preview, market::schwab_snapshot, market::benchmark_market, market::monitor::monitor_pair, auth::begin_login, auth::finish_login, auth::forget_login,

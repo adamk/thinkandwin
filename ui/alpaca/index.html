@@ -9,10 +9,21 @@
 <main>
 <section class="intro"><div><p class="eyebrow">SPXW · 0DTE · VERTICAL CREDIT SPREADS</p><h1>SPXW Credit Spreads</h1><p class="sub">Explore SPXW quotes and simulate local Paper spreads. Quote-level fills are hypothetical—not proof that Alpaca or an exchange would execute the combination.</p></div><div class="sourcecard"><div class="cardTitle">DATA SOURCE</div><div id="sourceBadge" class="sourceValue">SYNTHETIC DEMO</div><div class="sourceMeta" id="sourceDetails">Offline fixture · no broker session</div><label class="filebtn">Load read-only snapshot JSON<input id="file" type="file" accept=".json,application/json" hidden></label><button class="btn outline" id="demo">Reset synthetic demo</button>
 <div class="nativeInputs" id="nativeControls" hidden>
+<details id="connection">
+<summary>Connection · Alpaca paper keys</summary>
+<div class="keySettings">
+<small>Use a paper key pair for market data. Save stores both values on this device and replaces any previous pair.</small>
+<label>API key ID<input id="keyId" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="512"></label>
+<label>Secret key<input id="keySecret" type="password" autocomplete="new-password" spellcheck="false" autocapitalize="none" maxlength="512"></label>
+<button type="button" class="btn" id="keySave">Save paper keys</button>
+<button type="button" class="btn outline" id="keyForget">Forget saved keys</button>
+<small id="keyStatus" role="status">Open Connection to check local storage.</small>
+</div></details>
 <label>Alpaca option feed<select id="nativeFeed"><option value="opra">OPRA (requires entitlement)</option><option value="indicative">Indicative (reference only)</option></select></label>
+<button type="button" class="btn outline" id="feedCheck">Test selected feed</button>
 <button class="btn outline" id="nativeFetch">Fetch live SPXW chain (read-only)</button>
 <label><input id="nativeAuto" type="checkbox"> Auto-refresh selected/open pair (10s interval)</label>
-<small id="nativeStatus" role="status">Native read-only connector: awaiting credentials from application environment.</small>
+<small id="nativeStatus" role="status">No feed checked yet. Testing requests one same-day SPXW snapshot.</small>
 </div></div></section>
 <strong id="journalSource"></strong><p>Switching sources pauses the previous simulation. Reopen its source to resume.</p><div id="warning" class="warning" role="status">Sample data only. No trading credentials, broker connection, or order-submission capability.</div>
 <section class="stats"><article><span>SPX SPOT</span><strong id="spot">—</strong><small id="spotTime">Index value unavailable</small></article><article><span>CHAIN CONTRACTS</span><strong id="contractCount">—</strong><small>Exact SPXW root</small></article><article><span>CAPTURED</span><strong id="captured">—</strong><small id="date">—</small></article><article><span>DATA QUALITY</span><strong id="dataQuality">—</strong><small id="qualityDesc">Time-gated quotes</small></article></section>

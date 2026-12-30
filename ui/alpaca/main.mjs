@@ -226,9 +226,9 @@ $('demoAdvance').onclick=()=>{
     {keepSelection:true}).catch(e=>$('paperNotice').textContent=e.message);
 };
 
-// Phase 4 read-only native market adapter. The webview never receives API keys.
+// The webview can submit new keys but cannot retrieve stored values.
 // Browser previews have no IPC and retain file-import/synthetic behavior only.
-let nativeChain=false;
+let nativeChain=false,connectionBusy=false;
 let nativeTimer = null, nativeRequest = false, nativeGeneration = 0;
 const hasNative = Boolean(window.__TAURI__?.core?.invoke);
 $('nativeControls').hidden = !hasNative;
@@ -246,11 +246,11 @@ function cancelNativePolling() {
 }
 function scheduleNative() {
   clearTimeout(nativeTimer);
-  if (!hasNative || !$('nativeAuto').checked || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value) return;
+  if (connectionBusy || !nativeChain || !hasNative || !$('nativeAuto').checked || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value) return;
   nativeTimer = setTimeout(refreshNativePair, 10000);
 }
 async function refreshNativePair() {
-  if (!hasNative || !$('nativeAuto').checked || nativeRequest || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value) return;
+  if (connectionBusy || !nativeChain || !hasNative || !$('nativeAuto').checked || nativeRequest || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value) return;
   const generation = nativeGeneration;
   const s=paperDesk?.snapshot();
   const target=s?.working?.terms || s?.position?.terms || selected;
@@ -288,24 +288,25 @@ async function refreshNativePair() {
   } finally {nativeRequest=false; if(generation===nativeGeneration)scheduleNative();}
 }
 $('nativeFetch').onclick=async()=>{
-  if(!hasNative||nativeRequest)return;
+  if(!hasNative||nativeRequest||connectionBusy)return;
   cancelNativePolling();nativeRequest=true;nativeChain=false;
+  const generation=nativeGeneration;
   $('nativeFetch').disabled=true;
   $('nativeStatus').textContent='Retrieving read-only same-day SPXW chain…';
   try {
-    const generation=nativeGeneration,feed=$('nativeFeed').value;
+    const feed=$('nativeFeed').value;
     const snap=await window.__TAURI__.core.invoke('alpaca_chain',{broker:'alpaca',feed});
     if(generation!==nativeGeneration)return;
     verifyNative(snap,feed);
     await load(snap,{native:true});nativeChain=true;
     $('nativeStatus').textContent='Chain loaded · '+snap.rows.length+' quotes · '+(feed==='opra'?'OPRA access unverified':'Indicative · reference only');
-  }catch(error){$('nativeStatus').textContent='Chain unavailable: '+String(error);}
+  }catch(error){if(generation===nativeGeneration)$('nativeStatus').textContent='Chain unavailable: '+String(error);}
   finally {nativeRequest=false;$('nativeFetch').disabled=false;}
 };
 $('nativeAuto').onchange=()=>{
   nativeGeneration++;
   clearTimeout(nativeTimer);
-  if($('nativeAuto').checked && (!nativeChain || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value)){
+  if($('nativeAuto').checked && (connectionBusy || !nativeChain || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value)){
     $('nativeAuto').checked=false;
     $('nativeStatus').textContent='Fetch a live Alpaca chain before enabling automatic pair refresh.';
   }
@@ -317,3 +318,71 @@ $('nativeFeed').onchange=()=>{
 };
 
 loadDemo().catch(e=>$('warning').textContent=e.message);
+
+// Keep credential operations separate from the simulation and its journal.
+function clearKeys(){
+  $('keyId').value='';
+  $('keySecret').value='';
+}
+async function connection(command){
+  const test=command==='alpaca_check_feed',status=command==='alpaca_key_status';
+  const output=$(test?'nativeStatus':'keyStatus');
+  if(!hasNative||connectionBusy||nativeRequest){
+    if(!status)output.textContent='Wait for the current request and try again.';
+    return;
+  }
+  const args={broker:'alpaca'};
+  if(command==='alpaca_save_keys'){
+    args.keyId=$('keyId').value;
+    args.secret=$('keySecret').value;
+    clearKeys();
+    if(![args.keyId,args.secret].every(v=>/^[!-~]{1,512}$/.test(v))){
+      output.textContent='Enter both values without spaces or control characters.';
+      return;
+    }
+  }
+  if(test)args.feed=$('nativeFeed').value;
+  if(!status&&!test){
+    cancelNativePolling();
+    $('nativeStatus').textContent='Quote refresh stopped. Fetch a new chain before resuming.';
+  }
+  const generation=nativeGeneration;
+  const controls=['keySave','keyForget','feedCheck','nativeFetch','keyId','keySecret'];
+  connectionBusy=true;
+  controls.forEach(id=>$(id).disabled=true);
+  output.textContent=test?'Checking selected feed…':'Checking secure storage…';
+  try{
+    const result=await window.__TAURI__.core.invoke(command,args);
+    if(test){
+      if(generation!==nativeGeneration)return;
+      const label=args.feed==='opra'?'OPRA':'Indicative';
+      output.textContent=label+(result?' request succeeded · SPXW snapshot returned.':' request accepted · No same-day SPXW snapshot returned.')+
+        (args.feed==='opra'?' Entitlement not independently verified.':' Reference only.');
+    }else if(status){
+      output.textContent=result?'Paper keys saved on this device.':'No paper keys saved.';
+    }else{
+      output.textContent=command==='alpaca_save_keys'?'Saved locally. Test the selected feed to check access.':'Saved keys removed from this device.';
+    }
+  }catch(error){
+    // Never render a credential IPC exception or its argument values.
+    if(!test)output.textContent='Could not verify secure storage. Check OS access and reopen Connection.';
+    else if(generation===nativeGeneration)output.textContent='Feed check failed. '+String(error);
+  }finally{
+    delete args.keyId;
+    delete args.secret;
+    connectionBusy=false;
+    controls.forEach(id=>$(id).disabled=false);
+    if(nativeChain&&$('nativeAuto').checked)scheduleNative();
+  }
+}
+$('connection').ontoggle=()=>{
+  if($('connection').open)return connection('alpaca_key_status');
+  clearKeys();
+};
+$('keySave').onclick=()=>connection('alpaca_save_keys');
+$('keyForget').onclick=()=>{
+  clearKeys();
+  if(confirm('Remove saved Alpaca keys from this device and stop quote polling?'))return connection('alpaca_forget_keys');
+};
+$('feedCheck').onclick=()=>connection('alpaca_check_feed');
+window.addEventListener?.('pagehide',clearKeys);

@@ -13,3 +13,8 @@
 .nativeInputs label{font-size:12px;display:block}
 .nativeInputs select{width:100%;max-width:260px;display:block;margin-top:5px}
 .nativeInputs small{display:block;line-height:1.35}
+#connection{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:12px}
+#connection summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:13px}
+.keySettings{display:grid;gap:10px;margin-top:12px;min-width:0}
+.keySettings input{display:block;width:100%;min-width:0;margin-top:5px;padding:9px;border-radius:6px;color:var(--text);background:var(--panel);border:1px solid var(--line)}
+#keyStatus,#nativeStatus{overflow-wrap:anywhere;line-height:1.5}

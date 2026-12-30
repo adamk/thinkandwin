@@ -47,11 +47,56 @@ test('launch, demo, native quotes and feed changes stay isolated from Schwab',as
    assert.equal(entries.size,3);
    assert.equal(entries.get('thinkandwin.shadow.v1'),'existing');
    assert.deepEqual(calls,Array(2).fill(['alpaca_chain',{broker:'alpaca',feed:'opra'}]));
+   const originalEntries=[...entries];
+   const authCalls=[];
+   window.__TAURI__.core.invoke=async(command,args)=>{
+     authCalls.push([command,Object.keys(args).sort()]);
+     assert.equal(args.broker,'alpaca');
+     if(command==='alpaca_save_keys'){
+       assert.equal(args.keyId,'fixture-id');
+       assert.equal(args.secret,'fixture-secret');
+       assert.equal(ids.get('keySecret').value,'');
+     }
+     return false;
+   };
+   const click=id=>ids.get(id).onclick();
+   ids.get('connection').open=true;
+   await ids.get('connection').ontoggle();
+   assert.match(ids.get('keyStatus').textContent,/No paper keys/);
+   await click('keySave');
+   assert.equal(authCalls.length,1);
+   ids.get('keyId').value='fixture-id';
+   ids.get('keySecret').value='fixture-secret';
+   ids.get('nativeAuto').checked=true;
+   await click('keySave');
+   assert.equal(ids.get('keyId').value,'');
+   assert.equal(ids.get('nativeAuto').checked,false);
+   assert.match(ids.get('keyStatus').textContent,/Saved locally/);
+   await click('feedCheck');
+   assert.match(ids.get('nativeStatus').textContent,/OPRA.*No same-day/);
+   globalThis.confirm=()=>false;
+   await click('keyForget');
+   assert.equal(authCalls.length,3);
+   globalThis.confirm=()=>true;
+   await click('keyForget');
+   assert.match(ids.get('keyStatus').textContent,/removed/);
+   assert.deepEqual(authCalls,[
+     ['alpaca_key_status',['broker']],['alpaca_save_keys',['broker','keyId','secret']],
+     ['alpaca_check_feed',['broker','feed']],['alpaca_forget_keys',['broker']]
+   ]);
+   ids.get('keyId').value='fixture-id';
+   ids.get('keySecret').value='fixture-secret';
+   window.__TAURI__.core.invoke=async()=>{throw Error('fixture-secret');};
+   await click('keySave');
+   assert.equal(ids.get('keySecret').value,'');
+   assert.doesNotMatch(ids.get('keyStatus').textContent,/fixture/);
+   assert.deepEqual([...entries],originalEntries);
+   window.__TAURI__.core.invoke=(cmd,args)=>{calls.push([cmd,args]);return new Promise(r=>respond=r);};
    ids.set('alpacaPaper',node());ids.set('alpacaStatus',node());
    await import('../ui/alpaca-launch.js');
    const launch=ids.get('alpacaPaper').onclick();
    respond();
    await launch;
    assert.deepEqual(calls.at(-1),['open_alpaca_paper',{}]);
- }finally{ delete globalThis.document;delete globalThis.window; }
+ }finally{ delete globalThis.confirm;delete globalThis.document;delete globalThis.window; }
 });

@@ -96,8 +96,15 @@ fn matches_route(value: &Value, broker: Broker) -> bool {
 
 fn permitted(label: &str, command: &str, body: &InvokeBody) -> bool {
     if label == crate::alpaca::LABEL {
-        return matches!(command, "alpaca_chain" | "alpaca_pair")
-            && Broker::Alpaca.supports(Capability::Quotes)
+        return matches!(
+            command,
+            "alpaca_chain"
+                | "alpaca_pair"
+                | "alpaca_key_status"
+                | "alpaca_save_keys"
+                | "alpaca_forget_keys"
+                | "alpaca_check_feed"
+        ) && Broker::Alpaca.supports(Capability::Quotes)
             && matches!(body, InvokeBody::Json(v) if v.get("broker").and_then(Value::as_str)==Some("alpaca") && matches_route(v,Broker::Alpaca));
     }
     if label != "main" {
@@ -163,10 +170,18 @@ mod tests {
         for path in commands.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             let name = path.rsplit("::").next().unwrap();
             let alpaca = InvokeBody::Json(json!({"broker":"alpaca","feed":"opra"}));
-            let quote = matches!(name, "alpaca_chain" | "alpaca_pair");
+            let allowed = matches!(
+                name,
+                "alpaca_chain"
+                    | "alpaca_pair"
+                    | "alpaca_key_status"
+                    | "alpaca_save_keys"
+                    | "alpaca_forget_keys"
+                    | "alpaca_check_feed"
+            );
             assert_eq!(
                 permitted(crate::alpaca::LABEL, name, &alpaca),
-                quote,
+                allowed,
                 "{name}"
             );
             assert!(!permitted(
@@ -180,7 +195,7 @@ mod tests {
                 &InvokeBody::Json(json!({"broker":"alpaca","params":{"provider":"schwab"}}))
             ));
             assert!(!permitted("other", name, &alpaca));
-            if quote {
+            if allowed {
                 assert!(!permitted("main", name, &alpaca));
                 continue;
             }
@@ -215,6 +230,9 @@ mod tests {
         for name in [
             "alpaca_chain",
             "alpaca_pair",
+            "alpaca_get_keys",
+            "alpaca_orders",
+            "alpaca_submit",
             "alpaca_send",
             "alpaca_cancel",
             "unknown",

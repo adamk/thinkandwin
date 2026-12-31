@@ -94,8 +94,19 @@ fn updater(args: &[&str]) -> Result<String, ()> {
     if std::env::current_exe().ok().as_deref() != Some(Path::new(INSTALLED)) {
         return Err(());
     }
-    let output = adapter("updater")
-        .ok_or(())?
+    let app = Path::new(INSTALLED).ancestors().nth(3).ok_or(())?;
+    let resources = app.join("Contents/Resources");
+    for name in ["updater", "local_update.py"] {
+        if !resources.join(name).symlink_metadata().is_ok_and(|m| m.is_file()) {
+            return Err(());
+        }
+    }
+    let output = Command::new("/opt/homebrew/bin/python3")
+        .env_clear()
+        .current_dir(&resources)
+        .args(["-IB", "-c", include_str!("managed_slot.py")])
+        .arg(app)
+        .arg(option_env!("MANAGED_VERSION").ok_or(())?)
         .args(args)
         .output()
         .map_err(|_| ())?;

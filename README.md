@@ -155,6 +155,10 @@ On early closes with a reference installed, **Details** offers an experimental c
 
 ## Checking for updates
 
+**Managed macOS betas.** Install 5.56 normally to enable direct upgrades. A compatible publisher can then replace a pending beta with a newer signed release after verifying the direct upgrade from your installed build. For example, you can stay on 5.56 while 5.57 is pending and choose **Check for Updates** → **Update and Restart** when 5.58 is ready. Skipped versions require explicit confirmation. If the offer changes, check again. Existing Paper and Live restart restrictions still apply.
+
+The publisher retains separate copies of the installed build and the displaced offer. A shared lock protects the signed bundle and signature during publication and installation. An interrupted publication blocks updates until the publisher verifies and restores the previous pair. This protocol applies only to the managed channel.
+
 Install beta.12 manually if you have beta.4 or earlier. The Windows and macOS apps check the public GitHub releases API at launch. Beta builds include newer prereleases that have a package for your platform. The check sends no Schwab credentials, account data or positions.
 
 Click the fox logo to see the installed version or select **Check for Updates**. Starting with beta.5, **Update and Restart** downloads a newer package, verifies its signature and version, installs it and relaunches the app. **View releases** opens the manual downloads. The ZIP is for manual Mac installation. The .tar.gz and .sig assets support in-app updates.

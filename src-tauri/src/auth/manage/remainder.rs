@@ -73,7 +73,7 @@ pub(super) fn position(rows: &[V], pos: &[V], day: &str) -> Option<V> {
     let mut ordered = history
         .into_iter()
         .map(|o| {
-            let t = chrono::DateTime::parse_from_rfc3339(o["enteredTime"].as_str()?).ok()?;
+            let t = super::super::limits::order_time(o["enteredTime"].as_str()?)?;
             Some((t, o))
         })
         .collect::<Option<Vec<_>>>()?;
@@ -188,6 +188,7 @@ pub(super) fn reconcile(a: &V, prior: &V, o: &V) -> Option<(bool, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::limits;
     fn setup() -> (V, V) {
         let mut o = json!({"orderId":1,"orderStrategyType":"SINGLE","orderType":"NET_CREDIT","complexOrderStrategyType":"VERTICAL","duration":"DAY","status":"FILLED","filledQuantity":30,"enteredTime":"2026-12-16T16:00:00Z",
           "orderLegCollection":[{"quantity":30,"instruction":"SELL_TO_OPEN","legId":1,"instrument":{"symbol":"SPXW  261216P06890000","assetType":"OPTION"}},{"quantity":30,"instruction":"BUY_TO_OPEN","legId":2,"instrument":{"symbol":"SPXW  261216P06880000","assetType":"OPTION"}}]});
@@ -215,6 +216,23 @@ mod tests {
         ];
         let orders: Vec<_> = rows.iter().map(|o| json!({"status":o["status"]})).collect();
         json!({"positions":pos,"complete":true,"orders":orders,"management":actions(rows,&pos,"261216")})
+    }
+    #[test]
+    fn compact_offsets_sort_by_instant_and_keep_ambiguous_reductions_blocked() {
+        let (mut entry, f) = setup();
+        entry["enteredTime"] = json!("2026-12-16T16:00:00+0000");
+        let mut exit = close(&f, 2, 10, 10, "FILLED");
+        exit["enteredTime"] = json!("2026-12-16T11:01:00-0500");
+        let rows = [exit.clone(), entry.clone()];
+        let a = account(&rows, 20);
+        assert_eq!(a["management"]["fill"]["quantity"], 20);
+        let mut d = limits::summarize(&rows, "261216").unwrap();
+        limits::reconcile(&mut d, a["positions"].as_array().unwrap(), &a["management"]).unwrap();
+        assert_eq!(d["trades"], 1);
+        assert!(d["reserved"].as_i64().unwrap() > 0);
+        assert!(account(&rows, 19)["management"]["fills"].is_null());
+        exit["enteredTime"] = json!("2026-12-16T11:00:00-0500");
+        assert!(account(&[exit, entry], 20)["management"]["fills"].is_null());
     }
     #[test]
     fn cancellation_race_rechecks_final_size_and_preserves_fractional_basis() {

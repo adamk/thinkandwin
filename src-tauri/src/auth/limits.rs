@@ -140,6 +140,25 @@ pub(super) fn leg_total(o: &V, leg: &V, q: i64) -> Option<i64> {
     }
     (count == q).then_some(total)
 }
+
+// Schwab order history can encode an explicit numeric offset without a
+// colon. Normalize only that suffix, then use the same strict date parser.
+// Never assume a timezone or use the local machine's date for a fill.
+pub(super) fn order_time(raw: &str) -> Option<chrono::DateTime<chrono::FixedOffset>> {
+    if let Ok(time) = chrono::DateTime::parse_from_rfc3339(raw) {
+        return Some(time);
+    }
+    let (stamp, zone) = raw.split_at_checked(raw.len().checked_sub(5)?)?;
+    if !matches!(zone.as_bytes()[0], b'+' | b'-')
+        || !zone.as_bytes()[1..].iter().all(u8::is_ascii_digit)
+        || zone == "-0000"
+    {
+        return None;
+    }
+    let (hours, minutes) = zone.split_at(3);
+    chrono::DateTime::parse_from_rfc3339(&format!("{stamp}{hours}:{minutes}")).ok()
+}
+
 pub(super) fn summarize(rows: &[V], day: &str) -> Option<V> {
     let prefix = format!("SPXW  {day}");
     let mut trades = 0u64;
@@ -173,12 +192,10 @@ pub(super) fn summarize(rows: &[V], day: &str) -> Option<V> {
         {
             continue;
         }
-        let time = chrono::DateTime::parse_from_rfc3339(
-            o["closeTime"]
-                .as_str()
-                .or_else(|| o["enteredTime"].as_str())?,
-        )
-        .ok()?;
+        let time = order_time(match &o["closeTime"] {
+            V::Null => o["enteredTime"].as_str()?,
+            value => value.as_str()?,
+        })?;
         if time.with_timezone(&New_York).format("%y%m%d").to_string() != day {
             continue;
         }
@@ -351,5 +368,58 @@ mod tests {
         assert!(check(&Settings::default(), &a, 1, "261216").is_err());
         a["complete"] = json!(false);
         assert!(check(&s, &a, 1, "261216").is_err());
+    }
+
+    #[test]
+    fn order_offsets_are_explicit_and_preserve_the_eastern_day() {
+        let utc = order_time("2026-12-17T04:59:59.123Z").unwrap();
+        for raw in [
+            "2026-12-17T04:59:59.123+0000",
+            "2026-12-16T23:59:59.123-0500",
+            "2026-12-17T10:29:59.123+0530",
+            "2026-12-17T04:59:59.123+00:00",
+        ] {
+            assert_eq!(order_time(raw), Some(utc));
+        }
+        assert_eq!(utc.with_timezone(&New_York).format("%y%m%d").to_string(), "261216");
+        for raw in ["", "ééé", "2026-02-30T12:00:00+0000", "2026-12-16T12:00:00",
+            "2026-12-16T12:00:00+2400", "2026-12-16T12:00:00-0560",
+            "2026-12-16T12:00:00+000", "2026-12-16T12:00:00+0000junk",
+            "2026-12-16T12:00:00-0000", "2026-12-16T12:00:00Z+0000"] {
+            assert!(order_time(raw).is_none(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn compact_close_times_count_split_fills_once_and_preserve_risk_limits() {
+        let mut entry = order(true);
+        entry["enteredTime"] = json!("2026-12-16T14:59:59+0000");
+        let mut exit = order(false);
+        exit["closeTime"] = json!("2026-12-17T04:59:59+0000");
+        exit["orderActivityCollection"][0]["executionLegs"][0]["price"] = json!(0.95);
+        exit["orderActivityCollection"][0]["executionLegs"][1]["price"] = json!(1.00);
+        let mut daily = summarize(&[exit.clone(), entry.clone()], "261216").unwrap();
+        assert_eq!(daily["trades"], 1);
+        assert_eq!(daily["pnl"], 500);
+        assert!(reconcile(&mut daily, &[json!({"symbol":"unexpected","qty":1})],
+                           &json!({"fills":[]})).is_none());
+        reconcile(&mut daily, &[], &json!({"fills":[]})).unwrap();
+        let mut view = json!({"complete":true,"daily":daily});
+        let mut settings = Settings { loss: 20000, trades: 2, paused: false };
+        assert!(check(&settings, &view, 20000, "261216").is_ok());
+        assert!(check(&settings, &view, 20001, "261216").is_err());
+        settings.trades = 1;
+        assert!(check(&settings, &view, 1, "261216").is_err());
+        settings.trades = 2;
+        view["complete"] = json!(false);
+        assert!(check(&settings, &view, 1, "261216").is_err());
+        assert!(summarize(&[exit.clone(), exit.clone()], "261216").is_none());
+        exit["closeTime"] = json!("2026-12-17T05:00:00+0000");
+        assert_eq!(summarize(&[entry, exit.clone()], "261216").unwrap()["flat"], false);
+        // A malformed close must never fall back to a plausible entry time.
+        for bad in [json!("2026-12-16T15:00:00"), json!(""), json!(123)] {
+            exit["closeTime"] = bad;
+            assert!(summarize(&[exit.clone()], "261216").is_none());
+        }
     }
 }

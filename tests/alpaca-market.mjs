@@ -68,3 +68,21 @@ test('manual spread works despite missing all 0DTE Greeks', () => {
   const result=selectManualSpread(rows,{side:'P',shortStrike:6890,width:10,expirationCode:'261216',now:NOW});
   assert.equal(result.shortStrike,6890);
 });
+
+test('pair synchronization is inclusive at 1,500 ms and rejects two fresh legs 13 seconds apart',()=>{
+  for(const side of ['P','C']){
+    for(const skew of [0,1500,1501,13000]){
+      for(const flipped of [false,true]){
+        const rows=[q(6890,side,side==='P'?-.1:.1,1,1.1,1000+(flipped?skew:0)),
+          q(side==='P'?6880:6900,side,null,.25,.30,1000+(flipped?0:skew))];
+        assert.ok(rows.every(r=>isFresh(r,NOW)));
+        const pair=quotePair(...rows,NOW,10);
+        assert.equal(Boolean(pair),skew<=1500);
+        if(pair)assert.equal(pair.skewMs,skew);
+        const params={side,width:10,deltaTarget:10,shortStrike:6890,expirationCode:'261216',now:NOW};
+        assert.equal(Boolean(matchShortDelta(rows,params)),skew<=1500);
+        assert.equal(Boolean(selectManualSpread(rows,params)),skew<=1500);
+      }
+    }
+  }
+});

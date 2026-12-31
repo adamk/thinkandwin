@@ -1,6 +1,6 @@
 [package]
 name = "thinkandwin"
-version = "0.1.1-beta.5.52"
+version = "0.1.1-beta.5.53"
 edition = "2021"
 license = "MIT"
 publish = false

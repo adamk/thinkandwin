@@ -55,8 +55,14 @@ export function isFresh(row, now, maxAgeMs = QUOTE_MAX_AGE_MS) {
     now >= row.time && now - row.time < maxAgeMs;
 }
 
+export const PAIR_MAX_SKEW_MS = 1_500;
+export function synchronizedPair(short, long, now) {
+  return isFresh(short, now) && isFresh(long, now) &&
+    Math.abs(short.time - long.time) <= PAIR_MAX_SKEW_MS;
+}
+
 export function quotePair(short, long, now, width) {
-  if (!isFresh(short, now) || !isFresh(long, now)) return null;
+  if (!synchronizedPair(short, long, now)) return null;
   if (!Number.isFinite(width) || width <= 0) return null;
   if (short.symbol === long.symbol || short.expirationCode !== long.expirationCode ||
       short.side !== long.side || short.root !== 'SPXW' || long.root !== 'SPXW') return null;
@@ -77,6 +83,7 @@ export function quotePair(short, long, now, width) {
     naturalCredit,
     naturalCloseDebit,
     midpoint: (naturalCredit + naturalCloseDebit) / 2,
+    skewMs: Math.abs(short.time-long.time),
     oldestQuoteTime: Math.min(short.time, long.time),
     referenceOnly: short.feed !== 'opra' || long.feed !== 'opra',
   });

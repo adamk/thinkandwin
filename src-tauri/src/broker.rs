@@ -68,9 +68,12 @@ fn capability(command: &str) -> Option<Capability> {
         | "accept_disclosure" | "set_limits" | "pause_entries" => Account,
         "review_vertical" | "review_condor" | "send_vertical" | "arm_entries"
         | "disarm_entries" | "manual_close" | "cancel_live" | "replace_live" => Execution,
-        "restore_orders" | "verify_cancellation" | "arm_live" | "arm_condor" | "disarm_live" | "monitor_status" => {
-            Monitoring
-        }
+        "restore_orders"
+        | "verify_cancellation"
+        | "arm_live"
+        | "arm_condor"
+        | "disarm_live"
+        | "monitor_status" => Monitoring,
         _ => return None,
     })
 }
@@ -95,6 +98,10 @@ fn matches_route(value: &Value, broker: Broker) -> bool {
 }
 
 fn permitted(label: &str, command: &str, body: &InvokeBody) -> bool {
+    if command == "focus_main_window" {
+        return label == crate::alpaca::LABEL
+            && matches!(body, InvokeBody::Json(v) if v.as_object().is_some_and(|o| o.len()==1 && v["broker"]=="alpaca"));
+    }
     if label == crate::alpaca::LABEL {
         return matches!(
             command,
@@ -170,6 +177,27 @@ mod tests {
         for path in commands.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             let name = path.rsplit("::").next().unwrap();
             let alpaca = InvokeBody::Json(json!({"broker":"alpaca","feed":"opra"}));
+            if name == "focus_main_window" {
+                let navigation = InvokeBody::Json(json!({"broker":"alpaca"}));
+                assert!(permitted(crate::alpaca::LABEL, name, &navigation));
+                for label in ["main", "other"] {
+                    assert!(!permitted(label, name, &navigation));
+                }
+                for bad in [
+                    json!({}),
+                    json!({"broker":"schwab"}),
+                    json!({"broker":"alpaca","target":"main"}),
+                    json!({"broker":"alpaca","order":{}}),
+                ] {
+                    assert!(!permitted(
+                        crate::alpaca::LABEL,
+                        name,
+                        &InvokeBody::Json(bad)
+                    ));
+                }
+                assert!(!permitted(crate::alpaca::LABEL, name, &alpaca));
+                continue;
+            }
             let allowed = matches!(
                 name,
                 "alpaca_chain"

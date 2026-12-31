@@ -48,6 +48,19 @@ test('launch, demo, native quotes and feed changes stay isolated from Schwab',as
    assert.equal(entries.get('thinkandwin.shadow.v1'),'existing');
    assert.deepEqual(calls,Array(2).fill(['alpaca_chain',{broker:'alpaca',feed:'opra'}]));
    const originalEntries=[...entries];
+   const clock=Date.now;
+   try{
+     Date.now=()=>Date.parse(opra.capturedAt)+15000;
+     ids.get('paperEntry').onclick();
+     assert.match(ids.get('paperNotice').textContent,/Refresh Alpaca quotes/);
+     Date.now=()=>Date.parse(opra.capturedAt);
+     const failed=ids.get('nativeFetch').onclick();
+     respond({...opra,broker:'schwab'});
+     await failed;
+     ids.get('paperEntry').onclick();
+     assert.match(ids.get('paperNotice').textContent,/Refresh Alpaca quotes/);
+     assert.deepEqual([...entries],originalEntries);
+   }finally{Date.now=clock;}
    const authCalls=[];
    window.__TAURI__.core.invoke=async(command,args)=>{
      authCalls.push([command,Object.keys(args).sort()]);
@@ -92,11 +105,57 @@ test('launch, demo, native quotes and feed changes stay isolated from Schwab',as
    assert.doesNotMatch(ids.get('keyStatus').textContent,/fixture/);
    assert.deepEqual([...entries],originalEntries);
    window.__TAURI__.core.invoke=(cmd,args)=>{calls.push([cmd,args]);return new Promise(r=>respond=r);};
-   ids.set('alpacaPaper',node());ids.set('alpacaStatus',node());
+   const picker={...node(),dataset:{current:'schwab'}};
+   ids.set('brokerSelector',picker);ids.set('brokerSwitchStatus',node());
+   ids.set('portfolio',{hidden:true});
    await import('../ui/alpaca-launch.js');
-   const launch=ids.get('alpacaPaper').onclick();
+   assert.equal(picker.value,'schwab');
+   picker.value='alpaca';
+   const launch=picker.onchange();
+   assert.equal(picker.value,'schwab');
+   assert.equal(picker.disabled,true);
    respond();
    await launch;
    assert.deepEqual(calls.at(-1),['open_alpaca_paper',{}]);
+   assert.equal(picker.disabled,false);
+   assert.deepEqual([...entries],originalEntries);
  }finally{ delete globalThis.confirm;delete globalThis.document;delete globalThis.window; }
+});
+
+test('broker switch is focus-only, locks outgoing Live entries and recovers from errors',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  for(const home of ['schwab','alpaca']){
+    const main=home==='schwab',destination=main?'alpaca':'schwab';
+    const ids={brokerSelector:{dataset:{current:home}},brokerSwitchStatus:{},portfolio:{hidden:false}};
+    const picker=ids.brokerSelector,calls=[];
+    let finish,locks=0;
+    const window={entryArm:{lock(){locks++;}},__TAURI__:{core:{invoke(cmd,args){
+      calls.push([cmd,JSON.stringify(args)]);
+      return new Promise((resolve,reject)=>{finish={resolve,reject};});
+    }}}};
+    runInNewContext(readFileSync('ui/alpaca-launch.js','utf8'),{document:{getElementById:id=>ids[id]},window});
+    const select=value=>{picker.value=value;return picker.onchange();};
+    assert.equal(picker.value,home);
+    await select('unknown');await select(home);
+    assert.equal(calls.length,0);
+    const first=select(destination);
+    await select(destination);
+    assert.equal(picker.disabled,true);
+    assert.deepEqual(calls,[main?['open_alpaca_paper','{}']:['focus_main_window','{"broker":"alpaca"}']]);
+    assert.equal(locks,main?1:0);
+    finish.reject(Error('private error'));await first;
+    assert.equal(picker.value,home);
+    assert.equal(picker.disabled,false);
+    assert.match(ids.brokerSwitchStatus.textContent,/Could not/);
+    assert.doesNotMatch(ids.brokerSwitchStatus.textContent,/private error/);
+    const next=select(destination);
+    finish.resolve();await next;
+    assert.equal(ids.brokerSwitchStatus.textContent,'');
+    assert.equal(picker.value,home);
+    assert.equal(calls.length,2);
+    const html=main?readFileSync('ui/index.html','utf8'):content('index.html');
+    assert.ok(html.includes('data-current="'+home+'"'));
+    assert.match(html,/alpaca-launch\.js/);
+    assert.equal((html.match(/id="brokerSelector"/g)||[]).length,1);
+  }
 });

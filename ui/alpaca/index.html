@@ -4,8 +4,13 @@
 <title>thinkandwin · Alpaca Local Paper</title>
 <link rel="stylesheet" href="./style.css">
 <script type="module" defer src="./main.mjs"></script>
+<link rel="stylesheet" href="../broker-selector.css">
+<script defer src="../alpaca-launch.js"></script>
 </head><body>
-<header class="top"><div class="brand"><span class="brandmark">F</span><div><strong>thinkandwin<span class="accent">-Alpaca</span></strong><small>FOXCHASE TRADING  /  SPXW WORKBENCH</small></div></div><div class="topright"><span class="pill amber">DEVELOPMENT PREVIEW</span><span class="pill green">LOCAL PAPER · NO BROKER ORDERS</span></div></header>
+<header class="top"><div class="brand"><span class="brandmark">F</span><div><strong>thinkandwin</strong><small>FOXCHASE TRADING  /  SPXW WORKBENCH</small></div></div><label class="brokerSwitch">Broker<select id="brokerSelector" data-current="alpaca" autocomplete="off" aria-label="Switch broker window">
+<option value="schwab">Schwab</option><option value="alpaca" selected>Alpaca · Local Paper</option>
+</select></label>
+<div class="topright"><span class="pill amber">DEVELOPMENT PREVIEW</span><span class="pill green">LOCAL PAPER · NO BROKER ORDERS</span></div><span id="brokerSwitchStatus" role="status"></span></header>
 <main>
 <section class="intro"><div><p class="eyebrow">SPXW · 0DTE · VERTICAL CREDIT SPREADS</p><h1>SPXW Credit Spreads</h1><p class="sub">Explore SPXW quotes and simulate local Paper spreads. Quote-level fills are hypothetical—not proof that Alpaca or an exchange would execute the combination.</p></div><div class="sourcecard"><div class="cardTitle">DATA SOURCE</div><div id="sourceBadge" class="sourceValue">SYNTHETIC DEMO</div><div class="sourceMeta" id="sourceDetails">Offline fixture · no broker session</div><label class="filebtn">Load read-only snapshot JSON<input id="file" type="file" accept=".json,application/json" hidden></label><button class="btn outline" id="demo">Reset synthetic demo</button>
 <div class="nativeInputs" id="nativeControls" hidden>

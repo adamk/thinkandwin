@@ -1,6 +1,8 @@
 # Alpaca Local Paper in thinkandwin
 
-From **Paper**, select **Open Alpaca Local Paper**. The separate window starts with synthetic data. It has no access to Schwab order commands or to Alpaca order endpoints. All Alpaca entries, fills, exits and cancellations are local simulations.
+In the header, select **Broker → Alpaca · Local Paper**. To return, choose **Broker → Schwab**. Switching from Schwab Live locks entries without stopping protective monitoring. The selector focuses the existing window if it is already open. The separate window starts with synthetic data. It has no access to Schwab order commands or to Alpaca order endpoints. All Alpaca entries, fills, exits and cancellations are local simulations.
+
+Both legs must be less than 15 seconds old at capture and no more than 1,500 ms apart. Out-of-sync pairs cannot enter the spread list, mark positions, trigger exits, or simulate fills. A working simulation waits for another eligible pair.
 
 ## Connect the desktop
 
@@ -29,7 +31,7 @@ The [option chain endpoint](https://docs.alpaca.markets/us/reference/optionchain
 
 ## Implementation and provenance
 
-The [native adapter](../../src-tauri/src/alpaca.rs) sends credentials only to fixed Alpaca data endpoints, disables redirects and limits response size. The [broker guard](../../src-tauri/src/broker.rs) requires the Alpaca window and an explicit Alpaca identity. Allowed operations are local key management, feed testing, chain retrieval and pair refresh. The [simulator](../../ui/alpaca/paper.mjs) has separate synthetic, imported and native journals. Standalone journals are not migrated.
+The [native adapter](../../src-tauri/src/alpaca.rs) sends credentials only to fixed Alpaca data endpoints, disables redirects and limits response size. The [broker guard](../../src-tauri/src/broker.rs) requires the Alpaca window and an explicit Alpaca identity. Allowed operations are local key management, feed testing, chain retrieval, pair refresh and returning focus to the existing main window. The focus command accepts no destination or trading parameters. The [simulator](../../ui/alpaca/paper.mjs) has separate synthetic, imported and native journals. Standalone journals are not migrated.
 
 The integrated work derives from Foxchase Trading's `adamk/thinkandwin-Alpaca` commit `970e868372e42ae626ac018e8dcf1ff0f379b159` under the [original MIT license](../../tools/alpaca/LICENSE). The integration landed in thinkandwin at `bfc48667bea87911c8b697569e4f2a9497df88ba`. The historical records below preserve earlier decisions, limitations and proposed gates for any future execution work.
 

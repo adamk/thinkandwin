@@ -71,3 +71,12 @@ test('import refuses foreign providers and mismatched contract metadata',()=>{
     assert.throws(()=>normalizeWorkbenchFile(d));
   }
 });
+
+test('skewed OPRA quotes are excluded from the board and fill model',()=>{
+  const p=chooseDelta(sp(),10);
+  const rows=demo.rows.map(x=>({...x,feed:'opra',time:x.time-(x.symbol===p.short?13000:0)}));
+  assert.ok(!buildSpreads(rows,{side:'P',width:10,spot:6900,now}).some(x=>x.short===p.short));
+  const result=eligibleAtQuote(p,rows,{limitCredit:.2,quantity:1,now});
+  assert.equal(result.eligible,false);
+  assert.match(result.reason,/unsynchronized/);
+});

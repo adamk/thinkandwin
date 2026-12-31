@@ -177,3 +177,42 @@ test('manual exit cannot switch a synthetic spread to OPRA',()=>{
  assert.equal(desk.snapshot().working,null);
  assert.equal(desk.snapshot().position.source,'synthetic');
 });
+
+test('skewed pairs cannot queue, fill, mark, trigger stops or close, including fallback debit quotes',()=>{
+  for(const source of [opra(),demo]){
+    const spread=getPair(source),desk=createPaperDesk(mem());
+    const skew=d=>{
+      const changed=copy(d);
+      changed.rows.find(r=>r.symbol===spread.long).time-=13000;
+      return changed;
+    };
+    assert.throws(()=>entry(desk,skew(source),{spread}),/Fresh/);
+    entry(desk,source);
+    const next=tick(source);
+    desk.observe(skew(next));
+    assert.equal(desk.snapshot().position,null);
+    assert.equal(desk.snapshot().working.kind,'entry');
+    const fill=tick(next);
+    desk.observe(fill);
+    const original=desk.snapshot().position;
+    assert.ok(original);
+    const adverse=tick(fill,{shortShift:.35});
+    desk.observe(skew(adverse));
+    assert.equal(desk.snapshot().working,null);
+    assert.deepEqual(desk.snapshot().position,original);
+    const fallback=tick(adverse);
+    fallback.rows.find(r=>r.symbol===spread.short).bid=0;
+    desk.observe(skew(fallback));
+    assert.deepEqual(desk.snapshot().position,original);
+    assert.equal(desk.snapshot().working,null);
+    assert.throws(()=>desk.queueExit({data:skew(fallback),limitDebit:1}),/Fresh/);
+    const fresh=tick(fallback);
+    desk.queueExit({data:fresh,limitDebit:1});
+    const close=tick(fresh);
+    desk.observe(skew(close));
+    assert.equal(desk.snapshot().working.kind,'exit');
+    assert.deepEqual(desk.snapshot().position,original);
+    desk.observe(tick(close));
+    assert.equal(desk.snapshot().position,null);
+  }
+});

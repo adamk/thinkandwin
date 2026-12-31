@@ -3,7 +3,7 @@
  * Does not import network code; has no order transport or broker credentials.
  * Quote-level eligibility is NOT proof of a complex-book execution.
  */
-import { isFresh, quotePair, parseSpxwSymbol } from './market.mjs';
+import { synchronizedPair, quotePair, parseSpxwSymbol } from './market.mjs';
 
 export const PAPER_KEY = 'app.thinkandwin.alpaca.paper.v1';
 export const PAPER_SCHEMA = 1;
@@ -63,7 +63,7 @@ function spreadInfo(spread) {
 function quote(s, data, now, {opening = false} = {}) {
   const short = data.rows.find(r => r.symbol === s.short);
   const long = data.rows.find(r => r.symbol === s.long);
-  if (!short || !long || !isFresh(short, now) || !isFresh(long, now)) return null;
+  if (!synchronizedPair(short, long, now)) return null;
   const openingPair = quotePair(short, long, now, s.width);
   const naturalCredit=short.bid-long.ask, naturalCloseDebit=short.ask-long.bid;
   const p = openingPair || (!opening && Number.isFinite(naturalCredit) &&

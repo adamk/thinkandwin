@@ -1,4 +1,4 @@
-import { parseSpxwSymbol, isFresh, matchShortDelta, quotePair } from './market.mjs';
+import { parseSpxwSymbol, synchronizedPair, matchShortDelta, quotePair } from './market.mjs';
 
 /** Pure UI-side calculations. No broker write paths. SPXW multiplier: 100. */
 const round = (n, places = 2) => Number(n.toFixed(places));
@@ -67,7 +67,7 @@ export function expirationPnl(spread, {credit, quantity = 1, feePerContractPerSi
 export function eligibleAtQuote(spread, rows, {limitCredit, quantity = 1, afterTime = -Infinity, now} = {}) {
   // Conservative model feasibility check, NOT evidence of complex-order fill.
   const short = rows.find(r => r.symbol === spread?.short), long = rows.find(r => r.symbol === spread?.long);
-  if (!short || !long || !isFresh(short, now) || !isFresh(long, now)) return {eligible: false, reason: 'Stale or missing quotes'};
+  if (!synchronizedPair(short, long, now)) return {eligible: false, reason: 'Stale, missing or unsynchronized quotes'};
   if (short.feed !== 'opra' || long.feed !== 'opra') return {eligible: false, reason: 'Indicative feed not eligible for execution modeling'};
   if (short.time <= afterTime || long.time <= afterTime) return {eligible: false, reason: 'No newer quote after order'};
   if (![short.bidSize, long.askSize].every(n => Number.isSafeInteger(n) && n >= quantity && quantity > 0)) {

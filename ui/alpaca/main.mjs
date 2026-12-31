@@ -1,10 +1,20 @@
 import demo from './demo.mjs';
+import { synchronizedPair } from './market.mjs';
 import { buildSpreads, chooseDelta, spreadRisk, expirationPnl, normalizeWorkbenchFile } from './workbench.mjs';
 import { PAPER_KEY, createPaperDesk, paperMetrics, paperCsv } from './paper.mjs';
 const $ = id => document.getElementById(id);
 let data = null, selected = null;
 let paperDesk = null, paperError = null, demoTick = 0;
-let journalKey;
+let journalKey, nativeReady=false;
+// Replays use their capture clock. Native actions must still have a valid
+// snapshot and a synchronized pair when the user clicks.
+function requireCurrentPair(terms){
+  if(journalKey!==PAPER_KEY+'.native')return;
+  const leg=symbol=>data.rows.find(r=>r.symbol===symbol);
+  if(!nativeReady||nativeRequest||!terms||!synchronizedPair(leg(terms.short),leg(terms.long),Date.now())){
+    throw Error('Refresh Alpaca quotes. Both legs must be fresh and within 1.5s of each other.');
+  }
+}
 function selectJournal(source){
   const key=PAPER_KEY+'.'+source;
   if(key===journalKey)return;
@@ -36,7 +46,7 @@ function paint(){
   $('date').textContent='Expiration '+data.date;
   const fresh=data.rows.filter(r=>Number.isFinite(r.time)&&now>=r.time&&now-r.time<15000).length;
   $('dataQuality').textContent=`${fresh} / ${data.rows.length}`;
-  $('qualityDesc').textContent='Rows <15s old at capture';
+  $('qualityDesc').textContent='Rows <15s old at capture · Pairs ≤1.5s apart';
   $('sourceBadge').textContent=data.source.feedRequested.toUpperCase()+(data.source.feedRequested==='synthetic'?' DEMO':' REQUESTED');
   $('sourceDetails').textContent=`${data.source.provider} · ${data.source.pages??1} page(s) · ${data.rows.length} usable quotes`;
   $('warning').textContent=[...(data.warnings??[]),'No API writes or orders. Price improvement, queue position, and combo fills are unverified.'].join(' ');
@@ -61,7 +71,7 @@ function paint(){
     tr.onclick=()=>{selected=rows[Number(tr.dataset.index)];$('delta').value='0';$('strike').value=selected.shortStrike;paint();};
   }
   if (!selected){
-    $('selectionMsg').textContent=available.length?'No delta match. Select Manual strike or click a pair.':'No valid, fresh SPXW pair found.';
+    $('selectionMsg').textContent=available.length?'No delta match. Select Manual strike or click a pair.':'No eligible SPXW pair. Check quote age and the 1.5s leg timing limit.';
     for(const id of ['shortLeg','longLeg','natural','mid','credit','maxProfit','maxLoss','breakeven','scenarioPnl'])$(id).textContent='—';
     $('pairDetails').textContent='Select an eligible spread';$('chart').replaceChildren();return;
   }
@@ -69,7 +79,7 @@ function paint(){
   const risk=spreadRisk(selected,{credit,quantity:qty,feePerContractPerSide:fee});
   $('shortLeg').textContent=`${selected.shortStrike} ${side==='P'?'PUT':'CALL'}`;
   $('longLeg').textContent=`${selected.longStrike} ${side==='P'?'PUT':'CALL'}`;
-  $('pairDetails').textContent=`${selected.shortDelta==null?'Delta not available':fixed(Math.abs(selected.shortDelta)*100,1)+'-delta short'} · ${selected.distance==null?'Distance unknown':selected.distance+' pts from SPX'} · As of ${when(now)}`;
+  $('pairDetails').textContent=`${selected.shortDelta==null?'Delta not available':fixed(Math.abs(selected.shortDelta)*100,1)+'-delta short'} · ${selected.distance==null?'Distance unknown':selected.distance+' pts from SPX'} · Legs ${selected.skewMs} ms apart · As of ${when(now)}`;
   $('natural').textContent=fixed(selected.naturalCredit);
   $('mid').textContent=fixed(selected.midpoint,3);
   $('credit').textContent=fixed(credit,3);
@@ -105,6 +115,7 @@ function drawChart(spread,credit,qty,fee,center){
 async function load(dataObj, {keepSelection=false,native=false}={}) {
   try {
     data=normalizeWorkbenchFile(dataObj);
+    nativeReady=native;
     selectJournal(native?'native':data.source.feedRequested==='synthetic'?'synthetic':'imported');
     if (!keepSelection) {selected=null;$('strike').value='';}
     if (!keepSelection) $('futureSpot').value=data.spot||6900;
@@ -174,6 +185,7 @@ function runPaper(action){
 }
 $('paperEntry').onclick=()=>runPaper(()=>{
   if(!selected||!data)throw Error('Choose a fresh SPXW spread before queuing Paper entry.');
+  requireCurrentPair(selected);
   const limit=$('pricing').value==='mid'?selected.midpoint:selected.naturalCredit;
   paperDesk.submitEntry({spread:selected,data,limitCredit:limit,qty:Number($('qty').value),
     fee:Number($('fee').value),take:Number($('paperTake').value),stop:Number($('paperStop').value),
@@ -182,6 +194,7 @@ $('paperEntry').onclick=()=>runPaper(()=>{
 });
 $('paperClose').onclick=()=>runPaper(()=>{
   if(!data)throw Error('Import a current quote snapshot first.');
+  requireCurrentPair(paperDesk.snapshot().position?.terms);
   paperDesk.queueExit({data,limitDebit:Number($('paperCloseLimit').value),reason:'MANUAL'});
 });
 $('paperCancel').onclick=()=>runPaper(()=>paperDesk.cancelWorking());
@@ -238,6 +251,7 @@ function verifyNative(snapshot,feed){
   normalizeWorkbenchFile(snapshot);
 }
 function cancelNativePolling() {
+  nativeReady=false;
   nativeChain=false;
   nativeGeneration++;
   clearTimeout(nativeTimer);
@@ -268,6 +282,8 @@ async function refreshNativePair() {
     if(fresh.date!==data.date || fresh.rows.length!==2 ||
        ![target.short,target.long].every(symbol=>fresh.rows.some(r=>r.symbol===symbol)))
       throw Error('Pair identity mismatch.');
+    if(!synchronizedPair(fresh.rows[0],fresh.rows[1],Date.parse(fresh.capturedAt)))
+      throw Error('Stale or unsynchronized Alpaca pair.');
     const rows=new Map(data.rows.map(row=>[row.symbol,row]));
     for(const row of fresh.rows)rows.set(row.symbol,row);
     // Retain other cached symbols for the board, but the existing 15s freshness
@@ -279,6 +295,7 @@ async function refreshNativePair() {
       ' · '+fresh.rows.length+' legs · no orders';
   } catch(error) {
     if(generation===nativeGeneration){
+      nativeReady=false;
       const msg=String(error);
       $('nativeStatus').textContent='Read-only refresh failed: '+msg;
       // An HTTP rate-limit or rejected entitlement should not be retried

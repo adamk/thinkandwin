@@ -262,6 +262,16 @@ pub async fn alpaca_chain(feed: String) -> Result<Value, String> {
     Err("Alpaca chain exceeded pagination limit; refused partial market data".into())
 }
 
+// Keep in sync with ui/alpaca/market.mjs. Only a targeted response
+// represents a proposed pair. A chain may contain unrelated older rows.
+fn synchronized_pair(rows: &[Value], now: i64) -> bool {
+    let [first, second] = rows else { return false };
+    let (Some(a), Some(b)) = (first["time"].as_i64(), second["time"].as_i64()) else {
+        return false;
+    };
+    a <= now && b <= now && now.abs_diff(a.min(b)) < 15_000 && a.abs_diff(b) <= 1_500
+}
+
 #[tauri::command]
 pub async fn alpaca_pair(short: String, long: String, feed: String) -> Result<Value, String> {
     let feed = feed_name(&feed)?;
@@ -303,6 +313,12 @@ pub async fn alpaca_pair(short: String, long: String, feed: String) -> Result<Va
     if date != today() {
         return Err("Eastern date changed during pair retrieval".into());
     }
+    if !synchronized_pair(&rows, Utc::now().timestamp_millis()) {
+        return Err(
+            "Alpaca pair unavailable. Quotes must be under 15s old and within 1.5s of each other."
+                .into(),
+        );
+    }
     let mut snapshot = response_snapshot(&date, feed, rows, 1);
     snapshot["source"]["targetedContracts"] = json!(true);
     Ok(snapshot)
@@ -311,6 +327,23 @@ pub async fn alpaca_pair(short: String, long: String, feed: String) -> Result<Va
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn targeted_pairs_require_fresh_synchronized_timestamps() {
+        let valid =
+            |a: i64, b: i64| synchronized_pair(&[json!({"time":a}), json!({"time":b})], 20_000);
+        assert!(valid(5_001, 6_501));
+        assert!(valid(20_000, 18_500));
+        assert!(!valid(5_000, 5_000));
+        assert!(!valid(20_001, 20_000));
+        assert!(!valid(18_499, 20_000));
+        assert!(!valid(19_000, 6_000));
+        assert!(!synchronized_pair(
+            &[json!({"time":19_000}), json!({})],
+            20_000
+        ));
+        assert!(!synchronized_pair(&[], 20_000));
+    }
+
     #[test]
     fn probe_distinguishes_empty_wrong_and_expected_contracts() {
         let result = |body: Value| probe_result(&body, "261220");
@@ -390,6 +423,19 @@ mod tests {
 // A separate webview keeps the simulation out of Schwab's ticket, journal
 // and monitor lifecycle. No navigation or secondary popups are needed.
 pub const LABEL: &str = "alpaca-paper";
+
+// Fixed navigation only. No caller-supplied destination or trading action.
+#[tauri::command]
+pub async fn focus_main_window(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let main = app
+        .get_webview_window("main")
+        .ok_or("Main window unavailable")?;
+    main.unminimize()
+        .map_err(|_| "Cannot restore main window")?;
+    main.set_focus()
+        .map_err(|_| "Cannot focus main window".into())
+}
 
 #[tauri::command]
 pub async fn open_alpaca_paper(app: tauri::AppHandle) -> Result<(), String> {

@@ -1,0 +1,6 @@
+.brokerSwitch{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;font:600 12px system-ui;letter-spacing:normal;color:#a9c1d1}
+.brokerSwitch select{width:auto;max-width:100%;min-width:0;margin:0;padding:7px 9px;border:1px solid #406275;border-radius:8px;background:#10232f;color:#c5f7ed;font:600 13px system-ui;cursor:pointer}
+.brokerSwitch select:focus-visible{outline:2px solid #85e6ca;outline-offset:3px}
+.brokerSwitch select:disabled{opacity:.7;cursor:wait}
+#brokerSwitchStatus:empty{display:none}
+#brokerSwitchStatus{flex-basis:100%;color:#ffcc85;font:500 13px/1.5 system-ui;letter-spacing:normal}

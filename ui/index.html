@@ -5,15 +5,20 @@
 <link rel="stylesheet" href="desk.css">
 <link rel="stylesheet" href="brand.css">
 <link rel="stylesheet" href="premium.css">
+<link rel="stylesheet" href="broker-selector.css">
 <body>
-<header><button type="button" id="brandButton" title="About thinkandwin" aria-label="About thinkandwin" aria-haspopup="dialog"><img src="fox.png" alt="" width="36" height="36"><strong>thinkandwin</strong><span id="updateBadge" hidden>Update available</span></button><nav aria-label="Trading mode">
+<header><button type="button" id="brandButton" title="About thinkandwin" aria-label="About thinkandwin" aria-haspopup="dialog"><img src="fox.png" alt="" width="36" height="36"><strong>thinkandwin</strong><span id="updateBadge" hidden>Update available</span></button>
+<label class="brokerSwitch">Broker<select id="brokerSelector" data-current="schwab" autocomplete="off" aria-label="Switch broker window">
+<option value="schwab">Schwab</option><option value="alpaca">Alpaca · Local Paper</option>
+</select></label>
+<nav aria-label="Trading mode">
 <button id="paperTab" aria-pressed="true" aria-controls="shadow">Paper</button>
 <button id="liveTab" aria-pressed="false" aria-controls="portfolio">Live</button>
-</nav><b id="modeBadge">● Paper · Simulated</b></header>
+</nav><b id="modeBadge">● Paper · Simulated</b><span id="brokerSwitchStatus" role="status"></span></header>
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.1-beta.5.52 · Public</p>
+<p id="aboutVersion">Version 0.1.1-beta.5.53 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>
@@ -66,7 +71,6 @@
 </details>
 <main id="shadow" hidden>
 <div class="feedBar"><h2>Paper · SPXW 0DTE · Real quotes, simulated orders</h2><button id="shFetch">Fetch quotes</button></div>
-<div><button id="alpacaPaper" type="button">Open Alpaca Local Paper ↗</button> <small id="alpacaStatus" role="status">Separate simulation · No broker orders</small></div>
 <section id="shPositions" hidden aria-label="Paper strategies"></section><div id="shChecks" role="status" hidden></div>
 <div class="entryRefresh"><label><input type="checkbox" id="shAuto" checked> Auto-refresh · <span id="shCadence">5s</span></label><small id="shAge"></small></div>
 <div class="markGrid" id="paperBalances">

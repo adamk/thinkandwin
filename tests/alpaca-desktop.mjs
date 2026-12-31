@@ -73,6 +73,51 @@ test('launch, demo, native quotes and feed changes stay isolated from Schwab',as
    assert.equal(entries.get('thinkandwin.shadow.v1'),'existing');
    assert.deepEqual(calls,Array(2).fill(['alpaca_chain',{broker:'alpaca',feed:'opra'}]));
    const originalEntries=[...entries];
+   // An access denial on a previously loaded feed must invalidate the board
+   // for fills and stop polling, without issuing a fallback request.
+   const originalInvoke=window.__TAURI__.core.invoke;
+   const probes=[];
+   window.__TAURI__.core.invoke=async(cmd,args)=>{
+     probes.push([cmd,args.feed]);
+     throw 'Alpaca HTTP 403. fixture-secret';
+   };
+   ids.get('nativeAuto').checked=true;
+   ids.get('nativeAuto').onchange();
+   await ids.get('feedCheck').onclick();
+   assert.equal(ids.get('nativeAuto').checked,false);
+   assert.equal(ids.get('nativeAuto').disabled,true);
+   assert.equal(ids.get('paperEntry').disabled,true);
+   assert.match(ids.get('nativeStatus').textContent,/OPRA.*403.*Indicative/);
+   assert.doesNotMatch(ids.get('nativeStatus').textContent,/fixture-secret/);
+   assert.equal(market.value,'opra');
+   assert.deepEqual(probes,[['alpaca_check_feed','opra']]);
+   assert.deepEqual([...entries],originalEntries);
+   window.__TAURI__.core.invoke=originalInvoke;
+   const reload=async()=>{
+     const next=ids.get('nativeFetch').onclick();
+     respond(opra);
+     await next;
+     assert.equal(ids.get('nativeAuto').disabled,false);
+   };
+   await reload();
+   ids.get('nativeAuto').checked=true;
+   ids.get('nativeAuto').onchange();
+   const empty=ids.get('feedCheck').onclick();
+   assert.equal(ids.get('nativeAuto').disabled,true);
+   respond(false);
+   await empty;
+   assert.equal(ids.get('nativeAuto').checked,false);
+   assert.equal(ids.get('paperEntry').disabled,true);
+   assert.match(ids.get('nativeStatus').textContent,/request accepted.*regular session/);
+   const late=ids.get('feedCheck').onclick();
+   choose('indicative');
+   const status=ids.get('nativeStatus').textContent;
+   respond(true);
+   await late;
+   assert.equal(ids.get('nativeStatus').textContent,status);
+   assert.equal(market.value,'indicative');
+   choose('opra');
+   await reload();
    const clock=Date.now;
    try{
      Date.now=()=>Date.parse(opra.capturedAt)+15000;
@@ -143,6 +188,20 @@ test('launch, demo, native quotes and feed changes stay isolated from Schwab',as
    assert.equal(ids.get('sourceBadge').textContent,'SYNTHETIC DEMO');
    assert.equal(ids.get('nativeAuto').checked,false);
    assert.equal(ids.get('nativeFetch').disabled,true);
+   choose('indicative');
+   for(const [error,expected] of [
+     ['Alpaca HTTP 401. fixture-secret',/401.*paper keys/i],
+     ['Alpaca HTTP 403. fixture-secret',/Indicative.*403.*SPXW/],
+     ['Alpaca HTTP 429. fixture-secret',/429.*wait/i],
+     ['No eligible same-day SPXW quotes returned',/regular session/],
+     [Error('fixture-secret'),/unavailable/i]
+   ]){
+     window.__TAURI__.core.invoke=async()=>{throw error;};
+     await click('nativeFetch');
+     assert.match(ids.get('nativeStatus').textContent,expected);
+     assert.doesNotMatch(ids.get('nativeStatus').textContent,/fixture-secret|OPRA/);
+     assert.equal(market.value,'indicative');
+   }
    const beforeDenied=[...entries];
    choose('opra');
    const denied=[];

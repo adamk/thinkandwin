@@ -276,7 +276,7 @@ $('indicativeOption').disabled=$('opraOption').disabled=!hasNative;
 function updateFeedControls(redraw=true){
   const blocked=!hasNative||!nativeSelected()||nativeRequest||connectionBusy;
   $('nativeFetch').disabled=$('feedCheck').disabled=blocked;
-  $('nativeAuto').disabled=!nativeSelected()||!nativeChain;
+  $('nativeAuto').disabled=connectionBusy||!nativeSelected()||!nativeChain;
   if(redraw&&data)renderPaper();
 }
 function verifyNative(snapshot,feed){
@@ -292,6 +292,27 @@ function cancelNativePolling() {
   nativeTimer = null;
   $('nativeAuto').checked = false;
   updateFeedControls();
+}
+// Render known categories only. Never display raw IPC or provider details.
+function feedFailure(error){
+  const message=String(error);
+  const code=/^(?:Error: )?(?:Alpaca )?HTTP (\d{3})\b/.exec(message)?.[1];
+  const opra=market.value==='opra';
+  const label=opra?'OPRA':'Indicative';
+  const empty=message.includes('same-day SPXW');
+  if(['401','403','429'].includes(code)||empty||message.includes('Alpaca credentials')){
+    cancelNativePolling();
+  }
+  if(code==='401')return label+' · HTTP 401. Check your Alpaca paper keys in Connection.';
+  if(code==='403')return label+' · HTTP 403. Access denied. '+(opra?
+    'Check OPRA and SPXW access. Choose Indicative for reference quotes or Synthetic demo for practice.':
+    'Check SPXW access for these keys or choose Synthetic demo for practice.');
+  if(code==='429')return label+' · HTTP 429. Wait before fetching a new chain.';
+  if(empty)return label+' · No eligible same-day SPXW quotes. Try again during the regular session.';
+  if(message.includes('Alpaca credentials'))return 'Open Connection to add your Alpaca paper keys.';
+  if(message.includes('secure storage')||message.includes('Alpaca record'))return 'Check Alpaca keys and secure storage in Connection.';
+  if(message.includes('unsynchronized'))return label+' · Refresh both legs. Quotes must be fresh and within 1.5 seconds of each other.';
+  return label+' unavailable. Check Connection and try again.';
 }
 function scheduleNative() {
   clearTimeout(nativeTimer);
@@ -331,11 +352,7 @@ async function refreshNativePair() {
   } catch(error) {
     if(generation===nativeGeneration){
       nativeReady=false;
-      const msg=String(error);
-      $('nativeStatus').textContent='Read-only refresh failed: '+msg;
-      // An HTTP rate-limit or rejected entitlement should not be retried
-      // automatically every 10 seconds.
-      if(/HTTP 4(01|03|29)|same-day SPXW/.test(msg))cancelNativePolling();
+      $('nativeStatus').textContent=feedFailure(error);
     }
   } finally {nativeRequest=false; updateFeedControls(); if(generation===nativeGeneration)scheduleNative();}
 }
@@ -352,7 +369,7 @@ $('nativeFetch').onclick=async()=>{
     verifyNative(snap,feed);
     await load(snap,{native:true});nativeChain=true;
     $('nativeStatus').textContent='Chain loaded · '+snap.rows.length+' quotes · '+(feed==='opra'?'OPRA access unverified':'Indicative · reference only');
-  }catch(error){if(generation===nativeGeneration)$('nativeStatus').textContent='Chain unavailable: '+String(error);}
+  }catch(error){if(generation===nativeGeneration)$('nativeStatus').textContent=feedFailure(error);}
   finally {nativeRequest=false;updateFeedControls();}
 };
 $('nativeAuto').onchange=()=>{
@@ -418,6 +435,7 @@ async function connection(command){
   const generation=nativeGeneration;
   const controls=['keySave','keyForget','feedCheck','nativeFetch','keyId','keySecret'];
   connectionBusy=true;
+  $('nativeAuto').disabled=true;
   controls.forEach(id=>$(id).disabled=true);
   output.textContent=test?'Checking selected feed…':'Checking secure storage…';
   try{
@@ -425,7 +443,10 @@ async function connection(command){
     if(test){
       if(generation!==nativeGeneration)return;
       const label=args.feed==='opra'?'OPRA':'Indicative';
-      output.textContent=label+(result?' request succeeded · SPXW snapshot returned.':' request accepted · No same-day SPXW snapshot returned.')+
+      if(!result)cancelNativePolling();
+      output.textContent=label+(result?
+        ' request succeeded · SPXW snapshot returned.':
+        ' request accepted · No same-day SPXW snapshot. Fetch a new chain during the regular session.')+
         (args.feed==='opra'?' Entitlement not independently verified.':' Reference only.');
     }else if(status){
       output.textContent=result?'Paper keys saved on this device.':'No paper keys saved.';
@@ -435,7 +456,7 @@ async function connection(command){
   }catch(error){
     // Never render a credential IPC exception or its argument values.
     if(!test)output.textContent='Could not verify secure storage. Check OS access and reopen Connection.';
-    else if(generation===nativeGeneration)output.textContent='Feed check failed. '+String(error);
+    else if(generation===nativeGeneration)output.textContent=feedFailure(error);
   }finally{
     delete args.keyId;
     delete args.secret;

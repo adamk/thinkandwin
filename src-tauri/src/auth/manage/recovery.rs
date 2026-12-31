@@ -633,6 +633,7 @@ async fn reconcile(protected:&mut bool) -> Result<bool, String> {
             }
         }
     }
+    let mut full_close = None;
     match state {
         Phase::Pending => {
             if order.fill.is_some() { text.push_str(" · Exit unfilled. Check Schwab."); }
@@ -665,6 +666,7 @@ async fn reconcile(protected:&mut bool) -> Result<bool, String> {
                     return Err("Close filled but matching legs still unresolved.".into());
                 }
                 text = close_status(&broker, id, f).ok_or(CHANGED)?.1;
+                if status == "FILLED" { full_close = Some(id); }
             } else {
                 let f=confirmed_entry(&order,&broker,&a,id).ok_or(CHANGED)?;
                 if !eligible(&a,f) || !entry_execution(&broker,&order.day).is_some_and(|v|matches_entry(&v,id,&order.payload))
@@ -701,11 +703,16 @@ async fn reconcile(protected:&mut bool) -> Result<bool, String> {
         }
     }
     clear()?;
-    finish(text);
+    finish_with_close(text, full_close);
     Ok(false)
 }
 fn finish(text: String) {
+    finish_with_close(text, None);
+}
+fn finish_with_close(text: String, full_close: Option<u64>) {
     let mut s = state().lock().unwrap();
+    // A refresh hint only, published after journal clearance. Retain across polls.
+    if full_close.is_some() { s.last_full_close = full_close; }
     s.message = text;
     s.claim=None;
     s.waiting = false;

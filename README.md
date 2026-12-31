@@ -155,6 +155,12 @@ For each width, strategy, delta and five-minute window, the meter switches to Sc
 
 On early closes with a reference installed, **Details** offers an experimental comparison to full sessions with the same time remaining. For example, 9:52 a.m. on a 1 p.m. close maps to the 12:50–12:54 p.m. window on a 4 p.m. close. Volatility and liquidity can differ. This comparison is off by default and resets each session.
 
+### Live quote priority and account refresh
+
+In 5.59, active Schwab monitoring pauses automatic entry quotes, background premium scans and replacement reference polling. For protected verticals the position panel shows the monitor’s validated mark while the close form is shut. Opening the form requires an independent fresh quote. A displayed mark cannot authorize an exit.
+
+A confirmed full close triggers a dashboard refresh in Live. If positions and fills disagree, up to two additional read-only checks run while the account is idle. Provider cooldowns can delay those checks. Editing the ticket, leaving Live or starting another monitor can stop the retries. Use **Refresh account** to check again. Review orders placed outside the app directly at Schwab. A dashboard refresh does not arm protective exits for an outside order.
+
 ### Managed quote authorization
 
 The managed quote collector owns token renewal. The 5.58 collector policy starts renewal on the first regular check within 210 seconds of normal token expiry. The quote reader still stops accepting tokens with 90 seconds or less remaining. The collector update must be deployed separately. Installing the desktop app alone does not change that schedule.

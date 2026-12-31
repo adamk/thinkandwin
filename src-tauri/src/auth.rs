@@ -314,7 +314,10 @@ async fn account_get(url:&str,token:&str)->Result<serde_json::Value,String>{
         200 => (),
         401 => return Err("Schwab requires a fresh sign-in.".into()),
         403 => return Err("Schwab denied account access. Check app approval and account consent.".into()),
-        429 => return Err("Schwab rate limit reached. Wait before checking again.".into()),
+        429 => {
+            portfolio::account_throttled(response.headers());
+            return Err("Schwab rate limit reached. Wait before checking again.".into());
+        }
         status => return Err(format!("Schwab returned HTTP {status}.")),
     }
     let mut body=Vec::new();

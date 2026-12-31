@@ -72,9 +72,38 @@ fn project_orders(result: Result<V, String>) -> (Vec<V>, Option<String>) {
     (list, issue)
 }
 
+// Throttle dashboard reads only. Never put a close, cancel or protective check
+// behind a background cooldown, or queue a retry ahead of an account operation.
+use std::time::{Duration, Instant};
+static DASHBOARD_RETRY: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+fn retry_deadline(previous: Option<Instant>, now: Instant, seconds: Option<u64>) -> Option<Instant> {
+    let delay = seconds.unwrap_or(60).max(60);
+    previous.max(now.checked_add(Duration::from_secs(delay))
+        .or_else(|| now.checked_add(Duration::from_secs(u32::MAX.into()))))
+}
+
+pub(super) fn account_throttled(headers: &reqwest::header::HeaderMap) {
+    let seconds = headers.get("retry-after").and_then(|v| v.to_str().ok()?.parse().ok());
+    let mut until = DASHBOARD_RETRY.lock().unwrap();
+    *until = retry_deadline(*until, Instant::now(), seconds);
+}
+
 #[tauri::command]
-pub async fn account_dashboard() -> Result<V, String> {
-    let _guard = ACCOUNT_SESSION.lock().await;
+pub async fn account_dashboard(background: Option<bool>) -> Result<V, String> {
+    let _guard = if background == Some(true) {
+        let guard = ACCOUNT_SESSION.try_lock().map_err(|_| "Account busy.")?;
+        let status = super::manage::monitor_status();
+        if ["armed","busy","tracking","waiting"].iter().any(|k| status[*k] == true) {
+            return Err("Active monitor.".into());
+        }
+        guard
+    } else {
+        ACCOUNT_SESSION.lock().await
+    };
+    if let Some(wait) = DASHBOARD_RETRY.lock().unwrap().and_then(|t| t.checked_duration_since(Instant::now())) {
+        return Err(format!("Account cooldown. Retry in {} seconds.", wait.as_secs()+1));
+    }
     super::funding::invalidate_replacement();
     let token = account_token().await?;
     let (mut a, base, funds, _) = load(&token, true, None).await?;
@@ -177,6 +206,7 @@ async fn load(token: &str, with_funding: bool, tracked: Option<u64>) -> Result<(
                 .to_string(),
         )
     });
+    let summarized = daily.is_some();
     let daily=daily.and_then(|mut d|{
         super::limits::reconcile(&mut d,&positions,&management)?;
         Some(d)
@@ -192,6 +222,9 @@ async fn load(token: &str, with_funding: bool, tracked: Option<u64>) -> Result<(
     let mut view = json!({"daily":daily,"suffix":&number[number.len()-4..],"equity":b["liquidationValue"].as_f64(),
         "cash":b["cashBalance"].as_f64(),
         "positions":positions,"management":management,"orders":list,"complete":issue.is_none(),"orderIssue":issue,"asOf":to});
+    if view["daily"].is_null() {
+        view["dailyIssue"] = json!(if summarized { "positions" } else { "fills" });
+    }
     // Monitoring, cancels and closing actions never need the funding preference.
     if with_funding {
         super::funding::attach(&mut view, a, &super::funding::account_key(number, hash));
@@ -265,4 +298,14 @@ fn recovery_requires_one_exact_history_record() {
     for raw in [json!([]), json!([row,row]), json!([{"orderId":41}]), V::Null] {
         assert!(unique_history_row(&raw, 42).is_none());
     }
+}
+
+#[test]
+fn dashboard_cooldown_honors_longer_wait_and_never_shortens() {
+    let now = Instant::now();
+    let later = |n| Some(now + Duration::from_secs(n));
+    assert_eq!(retry_deadline(None, now, None), later(60));
+    assert_eq!(retry_deadline(None, now, Some(4)), later(60));
+    assert_eq!(retry_deadline(None, now, Some(125)), later(125));
+    assert_eq!(retry_deadline(later(180), now, Some(65)), later(180));
 }

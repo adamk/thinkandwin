@@ -69,6 +69,8 @@ function monitorHealth(status,now){
     try{
       const status=await call('monitor_status');
       if(request!==epoch){clearTimeout(slow);return;}
+      const closes=(status.slots||[]).filter(s=>/^[1-9]\d*$/.test(s.lastFullClose)&&
+        s.lastFullClose!==all.slots?.find(p=>p.slot===s.slot)?.lastFullClose);
       const reload=status.slots?status.slots.some((s,i)=>{
         const prev=all.slots?.[i];
         return prev&&(s.tracking!==prev.tracking||s.busy!==prev.busy||s.waiting!==prev.waiting||
@@ -78,6 +80,8 @@ function monitorHealth(status,now){
       all=status;monitor=selectedStatus(snapshot);
       const changed=before.key!==monitor.key;
       active=status.armed||status.busy||status.tracking;
+      window.liveExitPriority=!!(active||status.waiting);
+      window.updateMonitorMark?.(monitor);
       const health=healthBar(status);
       bar.hidden=!health.text;
       bar.className=health.warning?'monitorAlarm':'';
@@ -85,10 +89,12 @@ function monitorHealth(status,now){
       stop.hidden=!!status.slots||!status.armed;
       stop.textContent=status.waiting?'Remove automatic exits · Keep order':'Disarm exits';
       el('exitPanel').hidden=!!(monitor.waiting||monitor.busy||monitor.attempted);
-      if(reload&&!el('portfolio').hidden)window.loadPortfolio();
+      if(closes.length&&!el('portfolio').hidden&&window.refreshAfterClose)
+        window.refreshAfterClose(closes.map(s=>s.lastFullClose));
+      else if(reload&&!el('portfolio').hidden)window.loadPortfolio();
       else if(changed&&snapshot)window.manageOrders(snapshot);
     }catch{
-      active=true;bar.hidden=false;bar.className='monitorAlarm';state.textContent='Monitor status unavailable. Check Schwab immediately.';
+      window.liveExitPriority=true;active=true;bar.hidden=false;bar.className='monitorAlarm';state.textContent='Monitor status unavailable. Check Schwab immediately.';
     }
     clearTimeout(slow);
     if(active&&request===epoch)poll=setTimeout(sync,1000);
@@ -260,7 +266,7 @@ function monitorHealth(status,now){
     async function showQuote(){
       if(!current()||!edit.open||submitted)return;
       showElapsed();
-      if(document.hidden||entryWait()||loading||busy||refresh.disabled){
+      if(window.liveExitPriority||document.hidden||entryWait()||loading||busy||refresh.disabled){
         quote.textContent='Reference quote paused';
         schedulePair();return;
       }

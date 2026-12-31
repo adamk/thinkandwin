@@ -6,7 +6,49 @@
   const time=s=>Number.isFinite(Date.parse(s))?et.format(new Date(s))+' ET':'—';
   const refresh=el('brokerRefresh'),status=el('brokerStatus');
   const allow=el('allowNonMarginable'),save=el('saveFunding'),message=el('fundingStatus');
-  let generation=0;
+  let generation=0,account,afterClose,alarm,edits=0;
+  // Coalesce simultaneous fills and discard any dashboard request that started
+  // before a new close. A hint never supplies a balance, fill or risk decision.
+  function cancelAlarm(){
+    if(alarm!=null)clearTimeout(alarm);
+    alarm=null;
+  }
+  function block(reason){
+    window.ticketBudget=null;
+    window.budgetIssue=reason;
+    window.invalidateReview?.();
+  }
+  function edited(){
+    edits++;
+    if(alarm!=null)status.textContent='Automatic recheck stopped. Refresh account.';
+    cancelAlarm();
+  }
+  el('portfolio').addEventListener?.('input',edited,true);
+  el('portfolio').addEventListener?.('click',edited,true);
+  window.refreshAfterClose=ids=>{
+    if(el('portfolio').hidden)return;
+    afterClose={ids:new Set([...(afterClose?.ids||[]),...ids]),account,attempt:0};
+    block('Close reported. Waiting for Schwab history and positions.');
+    window.liveRestartBlocked=true;
+    cancelAlarm();
+    if(!refresh.disabled)return window.loadPortfolio();
+  };
+  function retryClose(job,minimum=0){
+    if(job.attempt>=2||minimum>2147483647)return;
+    const delay=Math.max(minimum,[3000,10000][job.attempt]);
+    if(!delay||!job.account||window.liveExitPriority||document.hidden)return;
+    const rev=generation;
+    status.textContent+=' · Rechecking in '+delay/1000+'s';
+    alarm=setTimeout(()=>{
+      alarm=null;
+      if(rev!==generation||job!==afterClose||el('portfolio').hidden||refresh.disabled)return;
+      if(window.liveExitPriority||document.hidden||el('liveTicket').open){
+        status.textContent='Close not reconciled. Refresh account.';return;
+      }
+      job.attempt++;
+      return window.loadPortfolio({background:true});
+    },delay);
+  }
   function showReferenceFunds(funds){
     for(const [label,values] of [['Current',funds?.current],['Projected',funds?.projected]]){
       el('broker'+label+'Available').textContent=usd(values?.available);
@@ -32,7 +74,7 @@
     allow.onchange=()=>{
       if(request!==generation||allow.disabled)return;
       window.invalidateReview?.();
-      window.ticketBudget=null;
+      window.budgetIssue='Save funding changes or refresh account.';window.ticketBudget=null;
       save.disabled=allow.checked===data.fallbackEnabled;
       message.textContent=(save.disabled?'Refresh to restore sizing.':'Unsaved · Account •••• '+data.suffix);
     };
@@ -40,7 +82,7 @@
       if(request!==generation||save.disabled||allow.disabled||el('portfolio').hidden)return;
       save.disabled=allow.disabled=true;
       window.invalidateReview?.();
-      window.ticketBudget=null;
+      window.budgetIssue='Save funding changes or refresh account.';window.ticketBudget=null;
       message.textContent='Saving…';
       try{
         await window.__TAURI__.core.invoke('set_live_funding',{accountKey:data.fundingAccount,enabled:allow.checked});
@@ -51,6 +93,10 @@
     };
   }
   window.clearPortfolio=()=>{
+    afterClose=null;account=null;clearView();
+  };
+  function clearView(){
+    cancelAlarm();
     generation++;
     showReferenceFunds();
     allow.checked=false;
@@ -86,13 +132,23 @@
   }
   window.loadPortfolio=async(options)=>{
     if(el('portfolio').hidden||refresh.disabled)return;
-    window.clearPortfolio();
+    const job=afterClose,background=options?.background===true,revision=edits;
+    if(!background)clearView();
     const request=generation;
     refresh.disabled=true;
     status.textContent='Requesting Schwab snapshot…';
     try{
-      const {referenceFunds,...data}=await window.__TAURI__.core.invoke('account_dashboard');
-      if(request!==generation)return;
+      const {referenceFunds,...data}=await window.__TAURI__.core.invoke('account_dashboard',{background});
+      if(request!==generation||job!==afterClose)return;
+      if(background&&(revision!==edits||window.liveExitPriority||document.hidden||el('liveTicket').open)){
+        status.textContent='Close not reconciled. Refresh account.';return;
+      }
+      if(job?.account&&job.account!==data.fundingAccount){
+        window.clearPortfolio();window.entryArm?.bind();
+        status.textContent='Account changed. Verify the previous close at Schwab before continuing.';return;
+      }
+      account=data.fundingAccount;
+      if(job&&!job.account)job.account=account;
       showReferenceFunds(referenceFunds);
       el('brokerTitle').textContent='Schwab •••• '+data.suffix;
       for(const key of ['Equity','Power','Cash']) el('broker'+key).textContent=usd(data[key.toLowerCase()]);
@@ -122,20 +178,49 @@
       window.resetTicket?.(data.suffix,data.fundingId);
       window.showLimits?.(data);
       window.manageOrders?.(data,options?.replacement);
-      status.textContent='Snapshot · '+time(data.asOf)+' · Manual refresh';
+      status.textContent='Snapshot · '+time(data.asOf)+(job?' · Post-close check':' · Manual refresh');
+      if(job){
+        const matched=[...job.ids].every(id=>{
+          const rows=orders.filter(o=>o.id===id);
+          return rows.length===1&&rows[0].status==='FILLED'&&Number.isSafeInteger(rows[0].filled)&&rows[0].filled>0;
+        });
+        if(account&&data.complete===true&&matched&&Number.isSafeInteger(data.daily?.pnl)&&Number.isSafeInteger(data.daily?.trades)&&(data.daily.flat===true||data.daily.reconciled===true)&&
+           !data.management?.unresolved&&!data.management?.tracked){
+          afterClose=null;
+          status.textContent+=' · Close reconciled';
+        }else{
+          window.liveRestartBlocked=true;
+          block('Close not reconciled. Check positions and fills at Schwab, then refresh account.');
+          status.textContent+=' · '+window.budgetIssue;
+          if(!working.length&&!data.management?.unresolved&&!data.management?.tracked){
+            if(data.complete)retryClose(job);
+            else if(data.orderIssue==='Schwab rate limit reached. Wait before checking again.')retryClose(job,60000);
+          }
+        }
+      }
       el('brokerData').hidden=false;
       if(options?.replacement){
         const editor=el('cancelPanel').querySelector?.('.replaceEditor[open]');
         if(editor)editor.scrollIntoView?.({block:'nearest'});
         else status.textContent+=' · Replacement draft cleared. Check order status and fills.';
       }
-    }catch{
-      if(request!==generation)return;
-      window.clearPortfolio();
-      window.entryArm?.bind();
-      status.textContent='Account unavailable. Check Live sign-in above, then refresh.';
+    }catch(error){
+      if(request!==generation||job!==afterClose)return;
+      if(background&&revision!==edits)return;
+      if(!background){clearView();window.entryArm?.bind();}
+      const wait=typeof error==='string'&&/^Account cooldown\. Retry in [0-9]+ seconds\.$/.test(error);
+      status.textContent=wait?error:error==='Schwab rate limit reached. Wait before checking again.'?error:
+        job?'Close not reconciled. Check Schwab and refresh account.':'Account unavailable. Check Live sign-in above, then refresh.';
+      if(job){
+        block(status.textContent);
+        if(wait)retryClose(job,Number(error.match(/[0-9]+/)[0])*1000);
+        else if(error==='Schwab rate limit reached. Wait before checking again.')retryClose(job,60000);
+      }
     }finally{
-      if(request===generation)refresh.disabled=false;
+      if(request===generation){
+        refresh.disabled=false;
+        if(afterClose&&job!==afterClose&&!el('portfolio').hidden)window.loadPortfolio();
+      }
     }
   };
   refresh.onclick=()=>{window.restoreOrders?.();return window.loadPortfolio();};

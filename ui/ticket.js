@@ -43,7 +43,7 @@
     const exits=field('After').value==='auto'?condorView.livePlan(field,o.kind,day,o.width/100,o.limit/100):undefined;
     field('Money').textContent='One '+(o.kind==='IC'?'credit':'debit')+' limit · '+(additionId&&!exits?'Inherit position exits':condorView.liveSummary(o.kind,day,exits));
     field('Costs').textContent=8*qty+' contract sides including exit.';
-    if(!window.ticketBudget)throw Error('Check buying power, open exposure and daily limits.');
+    if(!window.ticketBudget)throw Error(window.budgetIssue||'Refresh account to verify daily risk and buying power.');
     const r=ticketRisk({...window.ticketBudget,qty,width:o.width,limit:profit,fees:8*fee,cap:Math.round(cap),trigger:0});
     if(exits?.stop)r.stop=condor.sign(o)*(exits.stop*100-o.limit)*qty;
     riskView(field,r);
@@ -194,7 +194,7 @@
         ' · No profitable 0.05 buyback fits. Use manual exits or change the credit.';
       if(profit>0&&risk>0)
         field('Costs').textContent=costPreview(pair,credit*100,qty,pct===100?0:pct,contractCost(field('Fee').value));
-      if(!window.ticketBudget)throw Error('Check account balances, open positions and saved daily limits.');
+      if(!window.ticketBudget)throw Error(window.budgetIssue||'Refresh account to verify daily risk and buying power.');
       riskView(field,ticketRisk({...window.ticketBudget,...exit,fullWidth:true,qty,width:pair.width,limit,
         fees:4*contractCost(field('Fee').value),cap:Math.round(Number(field('Cap').value)*100),
         trigger:pct?Math.ceil(limit*Number(field('Stop').value)/5000)*500:0}));

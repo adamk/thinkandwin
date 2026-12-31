@@ -330,7 +330,7 @@ function premiumRefresh(enabled){
   }
   async function tick(){
     const now=Date.now();
-    if(!session||now<due||!enabled()||entryWait()||now<schwabDesk.slowUntil||schwabDesk.pending)return;
+    if(window.liveExitPriority||!session||now<due||!enabled()||entryWait()||now<schwabDesk.slowUntil||schwabDesk.pending)return;
     const {day,minute}=exchangeClock(now);
     if(session!=='20'+day.slice(0,2)+'-'+day.slice(2,4)+'-'+day.slice(4)||
        minute<570||minute>=spxwClose(day))return;
@@ -379,6 +379,11 @@ function entryRefresh(field,available,fetch){
   async function run(auto=false,shared=false){
     if(busy||frozen||!available()||(auto&&!toggle.checked))return;
     if(remaining()){schedule();return;}
+    if(auto&&window.liveExitPriority){
+      stamp=0;schedule();
+      badge.textContent='Auto-refresh paused · Live exits have priority';
+      return;
+    }
     busy=true;
     clearTimeout(timer);
     try{await fetch(auto,shared);}

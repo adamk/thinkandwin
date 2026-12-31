@@ -10,8 +10,20 @@
     el('pauseEntries').disabled=value;
     status.textContent=value?'Entries paused · Working orders and exits remain active.':'';
   }
-  window.showLimits=({limits,daily,complete,power,equity,entryRestricted})=>{
-    window.ticketBudget=limits?.loss&&limits.trades&&(daily?.flat||daily?.reconciled)&&complete&&!limits.paused&&!entryRestricted&&[power,equity].every(n=>Number.isFinite(n)&&n>=0)?{daily:Math.max(0,limits.loss+Math.min(0,daily.pnl)-(daily.reserved??0)),power:Math.floor(power*100),equity:Math.floor(equity*100),trades:limits.trades-daily.trades}:null;
+  window.showLimits=({limits,daily,complete,power,equity,entryRestricted,dailyIssue})=>{
+    const valid=complete===true&&Number.isSafeInteger(daily?.trades)&&daily.trades>=0&&
+      typeof daily.flat==='boolean'&&Number.isSafeInteger(daily.pnl)&&
+      Number.isSafeInteger(daily.reserved??0)&&(daily.reserved??0)>=0;
+    window.budgetIssue=!complete?'Order history incomplete. Check Schwab and refresh account.':
+      !valid?'Today’s fills and positions could not be reconciled. Check Schwab and refresh account.':
+      !limits?'Saved daily limits unavailable. Refresh account.':
+      !limits.loss||!limits.trades?'Set and save daily limits in Risk Settings.':
+      limits.paused?'New entries paused. Check Risk Settings.':
+      entryRestricted?'Account restricted. Check Schwab.':
+      !daily.flat&&daily.reconciled!==true?'Open exposure not reconciled. Check positions at Schwab.':
+      !Number.isFinite(power)||power<0?'Buying power unavailable. Refresh account and check funding settings.':
+      !Number.isFinite(equity)||equity<0?'Account equity unavailable. Refresh account.':'';
+    window.ticketBudget=valid&&!window.budgetIssue?{daily:Math.max(0,limits.loss+Math.min(0,daily.pnl)-(daily.reserved??0)),power:Math.floor(power*100),equity:Math.floor(equity*100),trades:limits.trades-daily.trades}:null;
     loss.value=limits?.loss?String(limits.loss/100):'';
     trades.value=limits?.trades?String(limits.trades):'';
     displayPause(!!limits?.paused);
@@ -24,7 +36,8 @@
     bar.className=label.className='';
     el('riskSummary').textContent='Risk Settings'+(configured?'':' · Set limits to enable entries');
     if(!known||typeof daily.flat!=='boolean'||!Number.isSafeInteger(daily.pnl)){
-      label.textContent='Fill history unavailable · Refresh account';
+      if(complete&&dailyIssue==='positions')window.budgetIssue='Positions and SPXW fills disagree. Check all legs at Schwab and refresh account.';
+      label.textContent='Fill history unavailable · '+window.budgetIssue;
     }else if(!configured){
       label.textContent=limits?'Set daily limits in Risk Settings':'Saved limits unavailable · Refresh account';
     }else if(!daily.flat&&!daily.reconciled){
@@ -40,13 +53,13 @@
     }
   };
   for(const field of [loss,trades])field.oninput=()=>{
-    window.ticketBudget=null;window.invalidateReview();
+    window.budgetIssue='Save changes to daily limits or refresh account.';window.ticketBudget=null;window.invalidateReview();
     status.textContent='Save daily limits or refresh before reviewing a trade.';
   };
   el('pauseEntries').onclick=async()=>{
     if(el('portfolio').hidden)return;
     window.invalidateReview();
-    window.ticketBudget=null;displayPause(true);
+    window.budgetIssue='Entries paused. Refresh account.';window.ticketBudget=null;displayPause(true);
     status.textContent='Pausing entries…';
     try{await call('pause_entries');displayPause(true);el('dailyLimits').open=true;}
     catch{status.textContent='Pause not verified. Check Schwab immediately.';el('pauseEntries').disabled=false;}

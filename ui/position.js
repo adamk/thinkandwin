@@ -6,6 +6,7 @@
   const call=(name,args)=>window.__TAURI__.core.invoke(name,args);
   window.renderPosition=(data,monitor)=>{
     const request=++generation;
+    window.updateMonitorMark=null;
     clearTimeout(poll);clearTimeout(expiry);
     const panel=el('spreadPanel');
     panel.replaceChildren();panel.hidden=true;
@@ -100,13 +101,15 @@
       code.checked=false;confirmed=null;validate();
       if(lost)stamp.textContent+=' Confirmation cleared. No close sent from this form.';
     }
+    let markVersion=0;
     async function mark(){
-      if(request!==generation||sending)return;
+      const cycle=++markVersion;
+      if(request!==generation||sending||cycle!==markVersion)return;
       let delay=4000;
       try{
         const start=Date.now();
         const chain=four?await requestEntryChain(packageData.strikes):await schwabDesk.pair(short,long);
-        if(request!==generation||sending)return;
+        if(request!==generation||sending||cycle!==markVersion)return;
         let pair;
         if(four){
           if(Date.now()-start>4000)throw Error();
@@ -129,7 +132,7 @@
         // Budget for the next round trip against the older leg, not response time.
         delay=Math.max(2000,Math.min(4000,until-Date.now()-1500));
       }catch(error){
-        if(request!==generation||sending)return;
+        if(request!==generation||sending||cycle!==markVersion)return;
         if(!four){
           notePairLimit(error);
           const limit=quoteLimit(error);
@@ -161,6 +164,32 @@
         if(request===generation)await window.loadPortfolio();
       }
     };
-    validate();mark();
+    // While protected, display the native monitor's validated vertical mark
+    // without polling the same pair twice. This never sets natural or until.
+    if(!four&&monitor.key&&monitor.rules?.id===fill.id&&monitor.armed){
+      window.updateMonitorMark=current=>{
+        if(request!==generation||sending||form.open)return;
+        clearTimeout(expiry);
+        const h=current?.health,m=h?.displayMark,age=Date.now()-h?.oldest;
+        if(current?.key!==monitor.key||current?.rules?.id!==fill.id||!current?.armed||
+           h?.error||h?.key!==monitor.key||m?.short!==short||m?.long!==long||
+           !Number.isSafeInteger(m?.debit)||m.debit<=0||m.debit>=width||
+           !Number.isSafeInteger(h.oldest)||!(age>=0&&age<5000)){
+          stale('Monitor mark unavailable.');return;
+        }
+        pnl.textContent=dollars(ledger(m.debit*100).unrealized);
+        capture.textContent=(sign*(gross-m.debit*quantity)*100/gross).toFixed(1)+'%';
+        debit.textContent=pts(m.debit);
+        stamp.textContent='Live monitor · Reference only · Before fees · '+new Date(h.oldest).toLocaleTimeString();
+        expiry=setTimeout(()=>stale('Monitor mark expired.'),5000-age);
+      };
+      form.ontoggle=()=>{
+        if(request!==generation||sending)return;
+        ++markVersion;clearTimeout(poll);
+        stale('Checking quotes.');
+        if(form.open)mark();
+      };
+      validate();window.updateMonitorMark(monitor);
+    }else{validate();mark();}
   };
 })();

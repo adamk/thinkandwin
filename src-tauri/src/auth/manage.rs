@@ -224,6 +224,7 @@ struct Plan {
     key: String,
 }
 struct State {
+    last_full_close: Option<u64>,
     claim:Option<String>,
     health: V,
     waiting: bool,
@@ -240,6 +241,7 @@ tokio::task_local! { pub(super) static SLOT: usize; }
 fn slot()->usize { SLOT.with(|i|*i) }
 fn state()->&'static Mutex<State>{ &STATES[slot()] }
 static STATES: [Mutex<State>; SLOTS] = [const { Mutex::new(State {
+    last_full_close: None,
     claim:None,
     health: V::Null,
     waiting: false,
@@ -326,12 +328,15 @@ async fn probe(f: &V, plan: Option<&Plan>) -> Option<(i64,Option<crate::executio
         if !current(&s, p) { return None; }
         if s.health["key"] != p.key { s.health = json!({"key":p.key}); }
         s.health["latency"] = json!(start.elapsed().as_millis() as u64);
-        if let (Ok(pair), Some(_)) = (&result, price) {
+        if let (Ok(pair), Some((mark, _))) = (&result, price) {
+            // Display only. Manual closes still fetch and validate independent quotes.
+            s.health["displayMark"] = json!({"debit":mark,"short":f["short"],"long":f["long"]});
             s.health["last"] = json!(now);
             s.health["oldest"] = json!(pair.oldest);
             s.health["source"] = json!(pair.source);
             s.health["error"] = V::Null;
         } else {
+            s.health["displayMark"] = V::Null;
             s.health["error"] = json!(result.err().unwrap_or_else(|| "Invalid closing quote.".into()));
         }
     }
@@ -718,7 +723,7 @@ pub fn monitor_status() -> V {
 fn slot_status()->V {
     let s = state().lock().unwrap();
     let health = s.plan.as_ref().filter(|p| s.health["key"] == p.key).map(|_| &s.health);
-    json!({"slot":slot(),"claim":s.claim,"health":health,"tracking":recovery::running(),"rules":s.plan.as_ref().map(|p|json!({"package":p.package.as_ref().map(|a|&a.levels),"day":p.fill["day"],"id":p.fill["id"],"take":p.take,"multiple":p.multiple,"cap":p.cap,"schedule":p.schedule})),"key":s.plan.as_ref().map(|p|&p.key),"attempted":s.attempted,"armed":s.waiting||s.plan.is_some(),"waiting":s.waiting,"busy":s.busy,"message":s.message})
+    json!({"slot":slot(),"lastFullClose":s.last_full_close.map(|id|id.to_string()),"claim":s.claim,"health":health,"tracking":recovery::running(),"rules":s.plan.as_ref().map(|p|json!({"package":p.package.as_ref().map(|a|&a.levels),"day":p.fill["day"],"id":p.fill["id"],"take":p.take,"multiple":p.multiple,"cap":p.cap,"schedule":p.schedule})),"key":s.plan.as_ref().map(|p|&p.key),"attempted":s.attempted,"armed":s.waiting||s.plan.is_some(),"waiting":s.waiting,"busy":s.busy,"message":s.message})
 }
 #[tauri::command]
 pub async fn disarm_live(index:usize, key:Option<String>, claim:Option<String>) -> Result<(), String> {
@@ -1138,6 +1143,7 @@ mod close_tests {
             key: "current".into(),
         };
         let mut s = State {
+            last_full_close: None,
             claim:None,
             health: V::Null,
             waiting: false,

@@ -8,9 +8,12 @@ function monitorHealth(status,now){
   const due=status.rules?.package?scheduleDue({day:status.rules.day,minutes:status.rules.package.minutes},now):
     status.rules?.take===100&&scheduleDue(status.rules.schedule,now);
   const warning=!!(due||h?.error||stale||unfilled||/paused|disconnected|stopped|unconfirmed|unavailable|unknown|check Schwab|unresolved/i.test(text));
-  const title=unfilled?'Exit fill unconfirmed · Check Schwab':h?.error?'Checks suspended · '+h.error:
+  const renewal=h?.error==='Waiting for provider authorization renewal.';
+  const title=unfilled?'Exit fill unconfirmed · Check Schwab':
+    renewal?'Quote authorization pending · Check position and orders at Schwab':h?.error?'Checks suspended · '+h.error:
     due?'Scheduled exit due · Verify closing order and fills':stale?'Stale quote · Waiting for fresh data':warning?'Check monitoring':h?.last?'Local monitoring':'';
   const details=h?[
+    renewal&&Number.isFinite(h.last)&&now>=h.last?Math.floor((now-h.last)/1000)+'s since last good check':'',
     h.source,age!==null&&age>=0?'Oldest quote '+(age/1000).toFixed(1)+'s':'Quote age unavailable',
     h.last?'Last good check '+new Date(h.last).toLocaleTimeString():'Awaiting first good check',
     'Quote request '+h.latency+' ms'

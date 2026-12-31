@@ -32,3 +32,15 @@ test('IPC outage warns, retries health only and recovers without issuing orders'
  assert.equal(el('exitBar').className,'');
  assert.deepEqual(calls,['monitor_status','monitor_status']);
 });
+
+test('renewal warns until a good check and never hides an unconfirmed exit',()=>{
+ const health={error:'Waiting for provider authorization renewal.',last:10000,oldest:9700,latency:6};
+ const status={health,message:'Local exits paused · Retrying snapshots. No exit sent.'};
+ const paused=ctx.monitorHealth(status,34500);
+ assert.equal(paused.warning,true);
+ assert.match(paused.text,/authorization pending.*Check position and orders at Schwab.*No exit sent.*24s since last good check.*24.8s.*6 ms/);
+ assert.match(ctx.monitorHealth({...status,busy:true},34500).text,/Exit fill unconfirmed/);
+ assert.doesNotMatch(ctx.monitorHealth({...status,health:{error:health.error}},34500).text,/since last good/);
+ assert.equal(ctx.monitorHealth({health:{...health,error:null},message:'Snapshots'},34500).warning,true);
+ assert.equal(ctx.monitorHealth({health:{last:34500,oldest:34400},message:'Snapshots'},34510).warning,false);
+});

@@ -155,6 +155,12 @@ For each width, strategy, delta and five-minute window, the meter switches to Sc
 
 On early closes with a reference installed, **Details** offers an experimental comparison to full sessions with the same time remaining. For example, 9:52 a.m. on a 1 p.m. close maps to the 12:50–12:54 p.m. window on a 4 p.m. close. Volatility and liquidity can differ. This comparison is off by default and resets each session.
 
+### Managed quote authorization
+
+The managed quote collector owns token renewal. The 5.58 collector policy starts renewal on the first regular check within 210 seconds of normal token expiry. The quote reader still stops accepting tokens with 90 seconds or less remaining. The collector update must be deployed separately. Installing the desktop app alone does not change that schedule.
+
+If quote authorization is pending, check the position and working orders in Schwab. Local exits need fresh, synchronized quotes. Keep the app running. The monitor retries and clears the warning after a valid check. It cannot reconstruct a trigger missed during an outage.
+
 ## Checking for updates
 
 **Managed macOS betas.** Install 5.56 normally to enable direct upgrades. A compatible publisher can then replace a pending beta with a newer signed release after verifying the direct upgrade from your installed build. For example, you can stay on 5.56 while 5.57 is pending and choose **Check for Updates** → **Update and Restart** when 5.58 is ready. Skipped versions require explicit confirmation. If the offer changes, check again. Existing Paper and Live restart restrictions still apply.

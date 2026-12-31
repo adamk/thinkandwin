@@ -83,7 +83,8 @@ fn capability(command: &str) -> Option<Capability> {
 fn matches_route(value: &Value, broker: Broker) -> bool {
     match value {
         Value::Object(fields) => fields.iter().all(|(name, v)| match name.as_str() {
-            "broker" | "brokerId" | "broker_id" | "provider" | "providerId" | "provider_id" => {
+            "broker" | "brokerId" | "broker_id" | "provider" | "providerId" | "provider_id"
+            | "marketDataProvider" | "market_data_provider" | "dataProvider" | "data_provider" => {
                 match v.as_str() {
                     Some("schwab") => broker == Broker::Schwab,
                     Some("alpaca") => broker == Broker::Alpaca,
@@ -272,6 +273,22 @@ mod tests {
                     name,
                     &InvokeBody::Json(json!({"broker":"alpaca"}))
                 ));
+            }
+        }
+    }
+
+    #[test]
+    fn market_data_selection_cannot_redirect_quotes_or_execution() {
+        for key in ["provider", "dataProvider", "data_provider", "marketDataProvider", "market_data_provider"] {
+            let foreign = InvokeBody::Json(json!({"broker":"schwab","params":{(key):"alpaca"}}));
+            for command in ["schwab_snapshot", "monitor_pair", "benchmark_market", "send_vertical", "replace_live"] {
+                assert!(!permitted("main", command, &foreign));
+            }
+            for command in ["alpaca_chain", "alpaca_pair", "alpaca_check_feed"] {
+                for provider in [json!("schwab"), json!("unknown"), Value::Null] {
+                    let request = InvokeBody::Json(json!({"broker":"alpaca", (key):provider}));
+                    assert!(!permitted(crate::alpaca::LABEL, command, &request));
+                }
             }
         }
     }

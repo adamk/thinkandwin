@@ -6,9 +6,19 @@ const $ = id => document.getElementById(id);
 let data = null, selected = null;
 let paperDesk = null, paperError = null, demoTick = 0;
 let journalKey, nativeReady=false;
+const market=$('marketDataSelector');
+const nativeSelected=()=>market.value==='opra'||market.value==='indicative';
+function loadedSource(){
+  if(journalKey===PAPER_KEY+'.native')return data.source.feedRequested;
+  return journalKey===PAPER_KEY+'.imported'?'imported':'synthetic';
+}
+function quoteActionsReady(){
+  return market.value===loadedSource()&&(!nativeSelected()||nativeReady);
+}
 // Replays use their capture clock. Native actions must still have a valid
 // snapshot and a synchronized pair when the user clicks.
 function requireCurrentPair(terms){
+  if(market.value!==loadedSource())throw Error('Load the selected market data before simulating a fill.');
   if(journalKey!==PAPER_KEY+'.native')return;
   const leg=symbol=>data.rows.find(r=>r.symbol===symbol);
   if(!nativeReady||nativeRequest||!terms||!synchronizedPair(leg(terms.short),leg(terms.long),Date.now())){
@@ -47,7 +57,8 @@ function paint(){
   const fresh=data.rows.filter(r=>Number.isFinite(r.time)&&now>=r.time&&now-r.time<15000).length;
   $('dataQuality').textContent=`${fresh} / ${data.rows.length}`;
   $('qualityDesc').textContent='Rows <15s old at capture · Pairs ≤1.5s apart';
-  $('sourceBadge').textContent=data.source.feedRequested.toUpperCase()+(data.source.feedRequested==='synthetic'?' DEMO':' REQUESTED');
+  $('sourceBadge').textContent=loadedSource()==='synthetic'?'SYNTHETIC DEMO':
+    (loadedSource()==='imported'?'FILE · ':'ALPACA · ')+data.source.feedRequested.toUpperCase();
   $('sourceDetails').textContent=`${data.source.provider} · ${data.source.pages??1} page(s) · ${data.rows.length} usable quotes`;
   $('warning').textContent=[...(data.warnings??[]),'No API writes or orders. Price improvement, queue position, and combo fills are unverified.'].join(' ');
   let requestedStrike=Number($('strike').value);
@@ -112,11 +123,14 @@ function drawChart(spread,credit,qty,fee,center){
   const point=expirationPnl(spread,{credit,quantity:qty,feePerContractPerSide:fee,spotAtExpiration:center});
   add('circle',{cx:x(center),cy:y(point),r:5,fill:'#e3b578',stroke:'#fff','stroke-width':1});
 }
-async function load(dataObj, {keepSelection=false,native=false}={}) {
+async function load(dataObj, {keepSelection=false,native=false,imported=false}={}) {
   try {
     data=normalizeWorkbenchFile(dataObj);
     nativeReady=native;
-    selectJournal(native?'native':data.source.feedRequested==='synthetic'?'synthetic':'imported');
+    selectJournal(native?'native':imported?'imported':'synthetic');
+    market.value=loadedSource();
+    if(!native)$('nativeStatus').textContent='Offline quotes. Choose an Alpaca feed above to test or fetch it.';
+    updateFeedControls(false);
     if (!keepSelection) {selected=null;$('strike').value='';}
     if (!keepSelection) $('futureSpot').value=data.spot||6900;
     paint();
@@ -130,7 +144,20 @@ async function load(dataObj, {keepSelection=false,native=false}={}) {
 async function loadDemo(){await load(structuredClone(demo));}
 $('demo').onclick=()=>{cancelNativePolling();
 loadDemo().catch(e=>$('warning').textContent=e.message);};
-$('file').onchange=async ev=>{const f=ev.target.files?.[0];if(!f)return;cancelNativePolling();const generation=nativeGeneration;if(f.size>8*1024*1024){$('warning').textContent='Snapshot exceeds 8 MB.';return;}try{const body=await f.text();if(generation===nativeGeneration)await load(JSON.parse(body));}catch(e){$('warning').textContent='Invalid JSON: '+e.message;}finally{ev.target.value='';}};
+$('file').onchange=async ev=>{
+  const f=ev.target.files?.[0];
+  if(!f)return;
+  ev.target.value='';
+  cancelNativePolling();
+  const generation=nativeGeneration;
+  if(f.size>8*1024*1024){$('warning').textContent='Snapshot exceeds 8 MB.';return;}
+  try{
+    const body=await f.text();
+    if(generation===nativeGeneration)await load(JSON.parse(body),{imported:true});
+  }catch{
+    if(generation===nativeGeneration)$('warning').textContent='Could not load a valid Alpaca snapshot.';
+  }
+};
 for(const id of ['side','width','delta'])$(''+id).onchange=()=>{selected=null;paint();};
 for(const id of ['qty','pricing','fee','strike','futureSpot'])$(id).oninput=()=>{if(id==='strike'){selected=null;$('delta').value='0';}paint();};
 
@@ -143,14 +170,14 @@ function renderPaper(){
   $('paperEquity').textContent=money(m.equity);
   $('paperPnl').textContent=money(m.pnl);
   $('paperTrades').textContent=String(m.trades);
-  $('paperNotice').textContent=s.lastNotice;
+  $('paperNotice').textContent=quoteActionsReady()?s.lastNotice:'Quote simulation paused. Load the selected source to resume.';
   $('paperArchives').textContent=s.previousAccounts.length ? s.previousAccounts.map(x=>`Previous account: ${money(x.seed)} → ${money(x.finalBalance)} (${x.closedTrades} closed trades)`).join(' · ') : 'No previous Paper accounts';
   const p=s.position,w=s.working;
   $('paperPosition').textContent=p ?
     `${p.terms.shortStrike}/${p.terms.longStrike} ${p.terms.side==='P'?'put':'call'} spread · ${p.qty} contract(s) · SIMULATED ${p.credit.toFixed(2)} credit\nClosing debit mark ${fixed(p.markDebit)} · Marked P&L ${money(m.unrealized)}${w?'\nWorking '+w.reason+' '+w.kind+' limit '+fixed(w.limit):'\nAwaiting newer quotes'}` :
     w ? `Working ${w.kind.toUpperCase()} ${w.terms.shortStrike}/${w.terms.longStrike} · Limit ${fixed(w.limit)} · ${w.qty} spread(s). Awaiting a NEW snapshot.` : 'No open Paper position or working order.';
-  $('paperEntry').disabled=!selected||Boolean(p||w)||data.source.feedRequested==='indicative';
-  $('paperClose').disabled=!p||Boolean(w);
+  $('paperEntry').disabled=!quoteActionsReady()||!selected||Boolean(p||w)||data.source.feedRequested==='indicative';
+  $('paperClose').disabled=!quoteActionsReady()||!p||Boolean(w)||data.source.feedRequested!==p.source;
   $('paperCancel').disabled=!w;
   $('paperReset').disabled=Boolean(p||w);
   $('paperSettle').disabled=!p||Boolean(w);
@@ -218,7 +245,7 @@ $('paperExport').onclick=()=>runPaper(()=>{
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 $('demoAdvance').onclick=()=>{
-  if(!data||data.source.feedRequested!=='synthetic'){
+  if(!data||!quoteActionsReady()||loadedSource()!=='synthetic'){
     $('paperNotice').textContent='Advance synthetic ticks only after selecting Reset synthetic demo.';return;
   }
   const mode=$('demoMotion').value;
@@ -245,6 +272,13 @@ let nativeChain=false,connectionBusy=false;
 let nativeTimer = null, nativeRequest = false, nativeGeneration = 0;
 const hasNative = Boolean(window.__TAURI__?.core?.invoke);
 $('nativeControls').hidden = !hasNative;
+$('indicativeOption').disabled=$('opraOption').disabled=!hasNative;
+function updateFeedControls(redraw=true){
+  const blocked=!hasNative||!nativeSelected()||nativeRequest||connectionBusy;
+  $('nativeFetch').disabled=$('feedCheck').disabled=blocked;
+  $('nativeAuto').disabled=!nativeSelected()||!nativeChain;
+  if(redraw&&data)renderPaper();
+}
 function verifyNative(snapshot,feed){
   if(snapshot?.broker!=='alpaca'||snapshot.source?.provider!=='Alpaca'||
      snapshot.source.feedRequested!==feed)throw Error('Unexpected Alpaca feed.');
@@ -257,14 +291,15 @@ function cancelNativePolling() {
   clearTimeout(nativeTimer);
   nativeTimer = null;
   $('nativeAuto').checked = false;
+  updateFeedControls();
 }
 function scheduleNative() {
   clearTimeout(nativeTimer);
-  if (connectionBusy || !nativeChain || !hasNative || !$('nativeAuto').checked || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value) return;
+  if (connectionBusy || !nativeChain || !hasNative || !$('nativeAuto').checked || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== market.value) return;
   nativeTimer = setTimeout(refreshNativePair, 10000);
 }
 async function refreshNativePair() {
-  if (connectionBusy || !nativeChain || !hasNative || !$('nativeAuto').checked || nativeRequest || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value) return;
+  if (connectionBusy || !nativeChain || !hasNative || !$('nativeAuto').checked || nativeRequest || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== market.value) return;
   const generation = nativeGeneration;
   const s=paperDesk?.snapshot();
   const target=s?.working?.terms || s?.position?.terms || selected;
@@ -275,10 +310,10 @@ async function refreshNativePair() {
   nativeRequest = true;
   try {
     const fresh=await window.__TAURI__.core.invoke('alpaca_pair', {
-      broker:'alpaca',short:target.short,long:target.long,feed:$('nativeFeed').value
+      broker:'alpaca',short:target.short,long:target.long,feed:market.value
     });
     if (generation !== nativeGeneration) return;
-    verifyNative(fresh,$('nativeFeed').value);
+    verifyNative(fresh,market.value);
     if(fresh.date!==data.date || fresh.rows.length!==2 ||
        ![target.short,target.long].every(symbol=>fresh.rows.some(r=>r.symbol===symbol)))
       throw Error('Pair identity mismatch.');
@@ -302,36 +337,52 @@ async function refreshNativePair() {
       // automatically every 10 seconds.
       if(/HTTP 4(01|03|29)|same-day SPXW/.test(msg))cancelNativePolling();
     }
-  } finally {nativeRequest=false; if(generation===nativeGeneration)scheduleNative();}
+  } finally {nativeRequest=false; updateFeedControls(); if(generation===nativeGeneration)scheduleNative();}
 }
 $('nativeFetch').onclick=async()=>{
-  if(!hasNative||nativeRequest||connectionBusy)return;
+  if(!hasNative||!nativeSelected()||nativeRequest||connectionBusy)return;
   cancelNativePolling();nativeRequest=true;nativeChain=false;
   const generation=nativeGeneration;
-  $('nativeFetch').disabled=true;
+  updateFeedControls();
   $('nativeStatus').textContent='Retrieving read-only same-day SPXW chain…';
   try {
-    const feed=$('nativeFeed').value;
+    const feed=market.value;
     const snap=await window.__TAURI__.core.invoke('alpaca_chain',{broker:'alpaca',feed});
     if(generation!==nativeGeneration)return;
     verifyNative(snap,feed);
     await load(snap,{native:true});nativeChain=true;
     $('nativeStatus').textContent='Chain loaded · '+snap.rows.length+' quotes · '+(feed==='opra'?'OPRA access unverified':'Indicative · reference only');
   }catch(error){if(generation===nativeGeneration)$('nativeStatus').textContent='Chain unavailable: '+String(error);}
-  finally {nativeRequest=false;$('nativeFetch').disabled=false;}
+  finally {nativeRequest=false;updateFeedControls();}
 };
 $('nativeAuto').onchange=()=>{
   nativeGeneration++;
   clearTimeout(nativeTimer);
-  if($('nativeAuto').checked && (connectionBusy || !nativeChain || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value)){
+  if($('nativeAuto').checked && (connectionBusy || !nativeChain || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== market.value)){
     $('nativeAuto').checked=false;
     $('nativeStatus').textContent='Fetch a live Alpaca chain before enabling automatic pair refresh.';
   }
   else scheduleNative();
 };
-$('nativeFeed').onchange=()=>{
+market.onchange=()=>{
+  $('brokerSwitchStatus').textContent='';
+  if(market.value==='imported'){
+    // A canceled file chooser must not replace the active source or journal.
+    market.value=loadedSource();
+    updateFeedControls();
+    $('file').click();
+    return;
+  }
+  if(market.value==='synthetic')return $('demo').onclick();
+  if(!hasNative||!nativeSelected()){
+    market.value=loadedSource();
+    updateFeedControls();
+    $('brokerSwitchStatus').textContent='Unavailable source. Cross-broker data is disabled.';
+    return;
+  }
   cancelNativePolling();
-  $('nativeStatus').textContent='Feed changed. Fetch a fresh chain before enabling pair refresh.';
+  $('nativeStatus').textContent='Showing '+$('sourceBadge').textContent+'. Fetch a fresh chain to use the selected feed.';
+  if(!nativeRequest&&!connectionBusy)$('nativeFetch').focus?.();
 };
 
 loadDemo().catch(e=>$('warning').textContent=e.message);
@@ -358,7 +409,8 @@ async function connection(command){
       return;
     }
   }
-  if(test)args.feed=$('nativeFeed').value;
+  if(test&&!nativeSelected())return;
+  if(test)args.feed=market.value;
   if(!status&&!test){
     cancelNativePolling();
     $('nativeStatus').textContent='Quote refresh stopped. Fetch a new chain before resuming.';
@@ -389,6 +441,7 @@ async function connection(command){
     delete args.secret;
     connectionBusy=false;
     controls.forEach(id=>$(id).disabled=false);
+    updateFeedControls();
     if(nativeChain&&$('nativeAuto').checked)scheduleNative();
   }
 }

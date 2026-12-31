@@ -8,8 +8,12 @@
 <link rel="stylesheet" href="broker-selector.css">
 <body>
 <header><button type="button" id="brandButton" title="About thinkandwin" aria-label="About thinkandwin" aria-haspopup="dialog"><img src="fox.png" alt="" width="36" height="36"><strong>thinkandwin</strong><span id="updateBadge" hidden>Update available</span></button>
-<label class="brokerSwitch">Broker<select id="brokerSelector" data-current="schwab" autocomplete="off" aria-label="Switch broker">
+<label class="brokerSwitch">Brokerage<select id="brokerSelector" data-current="schwab" autocomplete="off" aria-label="Switch broker">
 <option value="schwab">Schwab</option><option value="alpaca">Alpaca · Local Paper</option>
+</select></label>
+<label class="brokerSwitch">Market data<select id="marketDataSelector" autocomplete="off" aria-label="Market data" title="Cross-broker data is disabled">
+<option value="schwab" selected>Schwab</option>
+<option value="alpaca" disabled>Alpaca · unavailable</option>
 </select></label>
 <nav aria-label="Trading mode">
 <button id="paperTab" aria-pressed="true" aria-controls="shadow">Paper</button>
@@ -18,7 +22,7 @@
 <dialog id="aboutApp" aria-labelledby="aboutTitle">
 <img src="fox.png" width="84" height="84" alt="Foxchase Trading">
 <h2 id="aboutTitle">thinkandwin</h2>
-<p id="aboutVersion">Version 0.1.1-beta.5.54 · Public</p>
+<p id="aboutVersion">Version 0.1.1-beta.5.55 · Public</p>
 <p>Developed by Foxchase Trading</p>
 <p><a href="https://foxchasetrading.com/" data-site="website" target="_blank" rel="noopener noreferrer">Foxchase Trading</a> · <a href="https://github.com/adamk/thinkandwin" data-site="github" target="_blank" rel="noopener noreferrer">GitHub</a></p>
 <button type="button" id="checkUpdates">Check for Updates</button>

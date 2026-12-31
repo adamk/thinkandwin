@@ -7,8 +7,15 @@
 <link rel="stylesheet" href="../broker-selector.css">
 <script defer src="../alpaca-launch.js"></script>
 </head><body>
-<header class="top"><div class="brand"><span class="brandmark">F</span><div><strong>thinkandwin</strong><small>FOXCHASE TRADING  /  SPXW WORKBENCH</small></div></div><label class="brokerSwitch">Broker<select id="brokerSelector" data-current="alpaca" autocomplete="off" aria-label="Switch broker">
+<header class="top"><div class="brand"><span class="brandmark">F</span><div><strong>thinkandwin</strong><small>FOXCHASE TRADING  /  SPXW WORKBENCH</small></div></div><label class="brokerSwitch">Brokerage<select id="brokerSelector" data-current="alpaca" autocomplete="off" aria-label="Switch broker">
 <option value="schwab">Schwab</option><option value="alpaca" selected>Alpaca · Local Paper</option>
+</select></label>
+<label class="brokerSwitch">Market data<select id="marketDataSelector" autocomplete="off" aria-label="Market data" title="Cross-broker data is disabled">
+<option value="synthetic" selected>Synthetic demo</option>
+<option value="imported">Snapshot file…</option>
+<option id="indicativeOption" value="indicative" disabled>Alpaca · Indicative</option>
+<option id="opraOption" value="opra" disabled>Alpaca · OPRA</option>
+<option value="schwab" disabled>Schwab · unavailable</option>
 </select></label>
 <div class="topright"><span class="pill amber">DEVELOPMENT PREVIEW</span><span class="pill green">LOCAL PAPER · NO BROKER ORDERS</span></div><span id="brokerSwitchStatus" role="status"></span></header>
 <main>
@@ -24,9 +31,9 @@
 <button type="button" class="btn outline" id="keyForget">Forget saved keys</button>
 <small id="keyStatus" role="status">Open Connection to check local storage.</small>
 </div></details>
-<label>Alpaca option feed<select id="nativeFeed"><option value="opra">OPRA (requires entitlement)</option><option value="indicative">Indicative (reference only)</option></select></label>
+<small>Choose Alpaca in Market data above. Indicative is reference only. OPRA requires access.</small>
 <button type="button" class="btn outline" id="feedCheck">Test selected feed</button>
-<button class="btn outline" id="nativeFetch">Fetch live SPXW chain (read-only)</button>
+<button class="btn outline" id="nativeFetch">Fetch SPXW chain (read-only)</button>
 <label><input id="nativeAuto" type="checkbox"> Auto-refresh selected/open pair (10s interval)</label>
 <small id="nativeStatus" role="status">No feed checked yet. Testing requests one same-day SPXW snapshot.</small>
 </div></div></section>

@@ -21,7 +21,7 @@ test('bundled desktop has no broker API adapter, credentials, or network proxy',
 test('launch, demo, native quotes and feed changes stay isolated from Schwab',async()=>{
  const ids=new Map([...content('index.html').matchAll(/id="([^"]+)"/g)].map(m=>[m[1],node()]));
  function node(){return {value:'',style:{},setAttribute(){},append(){},replaceChildren(){},querySelectorAll(){return [];}};}
- for(const [k,v] of Object.entries({side:'P',width:'10',qty:'1',delta:'10',fee:'0.5',nativeFeed:'opra'})) ids.get(k).value=v;
+ for(const [k,v] of Object.entries({side:'P',width:'10',qty:'1',delta:'10',fee:'0.5'})) ids.get(k).value=v;
  const entries=new Map([['thinkandwin.shadow.v1','existing']]),calls=[];
  const demo=(await import('../ui/alpaca/demo.mjs')).default;
  let respond;
@@ -35,15 +35,40 @@ test('launch, demo, native quotes and feed changes stay isolated from Schwab',as
    assert.match(ids.get('journalSource').textContent,/Synthetic/);
    const opra={...demo,broker:'alpaca',source:{provider:'Alpaca',feedRequested:'opra'},
      rows:demo.rows.map(r=>({...r,feed:'opra'}))};
+   const market=ids.get('marketDataSelector');
+   const choose=value=>{market.value=value;return market.onchange();};
+   assert.equal(market.value,'synthetic');
+   assert.equal(ids.get('nativeFetch').disabled,true);
+   choose('schwab');
+   assert.equal(market.value,'synthetic');
+   await ids.get('nativeFetch').onclick();
+   await ids.get('feedCheck').onclick();
+   assert.equal(calls.length,0);
+   let fileClicks=0;
+   ids.get('file').click=()=>fileClicks++;
+   choose('imported');
+   assert.equal(fileClicks,1);
+   assert.equal(market.value,'synthetic');
+   choose('opra');
+   assert.equal(calls.length,0);
+   assert.equal(ids.get('nativeFetch').disabled,false);
+   assert.equal(ids.get('paperEntry').disabled,true);
+   assert.match(ids.get('sourceBadge').textContent,/SYNTHETIC/);
    const stale=ids.get('nativeFetch').onclick();
-   ids.get('nativeFeed').onchange();
+   choose('indicative');
    respond(opra);
    await stale;
    assert.match(ids.get('journalSource').textContent,/Synthetic/);
+   assert.equal(market.value,'indicative');
+   assert.equal(ids.get('nativeAuto').checked,false);
+   assert.equal(ids.get('paperEntry').disabled,true);
+   choose('opra');
    const fresh=ids.get('nativeFetch').onclick();
    respond(opra);
    await fresh;
    assert.match(ids.get('journalSource').textContent,/Native/);
+   assert.equal(market.value,'opra');
+   assert.equal(ids.get('sourceBadge').textContent,'ALPACA · OPRA');
    assert.equal(entries.size,3);
    assert.equal(entries.get('thinkandwin.shadow.v1'),'existing');
    assert.deepEqual(calls,Array(2).fill(['alpaca_chain',{broker:'alpaca',feed:'opra'}]));
@@ -104,6 +129,44 @@ test('launch, demo, native quotes and feed changes stay isolated from Schwab',as
    assert.equal(ids.get('keySecret').value,'');
    assert.doesNotMatch(ids.get('keyStatus').textContent,/fixture/);
    assert.deepEqual([...entries],originalEntries);
+   choose('indicative');
+   assert.equal(ids.get('paperEntry').disabled,true);
+   window.__TAURI__.core.invoke=async(cmd,args)=>{
+     assert.deepEqual([cmd,args],['alpaca_chain',{broker:'alpaca',feed:'indicative'}]);
+     return {...opra,source:{...opra.source,feedRequested:'indicative'},
+       rows:opra.rows.map(row=>({...row,feed:'indicative'}))};
+   };
+   await click('nativeFetch');
+   assert.equal(ids.get('sourceBadge').textContent,'ALPACA · INDICATIVE');
+   assert.equal(ids.get('paperEntry').disabled,true);
+   choose('synthetic');
+   assert.equal(ids.get('sourceBadge').textContent,'SYNTHETIC DEMO');
+   assert.equal(ids.get('nativeAuto').checked,false);
+   assert.equal(ids.get('nativeFetch').disabled,true);
+   const beforeDenied=[...entries];
+   choose('opra');
+   const denied=[];
+   window.__TAURI__.core.invoke=async(cmd,args)=>{denied.push([cmd,args]);throw Error('HTTP 403');};
+   await click('nativeFetch');
+   assert.deepEqual(denied,[['alpaca_chain',{broker:'alpaca',feed:'opra'}]]);
+   assert.match(ids.get('nativeStatus').textContent,/403/);
+   assert.equal(ids.get('sourceBadge').textContent,'SYNTHETIC DEMO');
+   assert.equal(ids.get('paperEntry').disabled,true);
+   assert.deepEqual([...entries],beforeDenied);
+   const loadFile=obj=>ids.get('file').onchange({target:{files:[{size:128,text:async()=>JSON.stringify(obj)}]}});
+   await loadFile({...opra,broker:'schwab'});
+   assert.deepEqual([...entries],beforeDenied);
+   await loadFile(opra);
+   assert.equal(market.value,'imported');
+   assert.equal(ids.get('sourceBadge').textContent,'FILE · OPRA');
+   assert.equal(ids.get('nativeFetch').disabled,true);
+   assert.equal(ids.get('nativeAuto').disabled,true);
+   assert.match(ids.get('journalSource').textContent,/Imported/);
+   assert.equal(entries.get('thinkandwin.shadow.v1'),'existing');
+   assert.equal(denied.length,1);
+   const beforeSwitch=[...entries];
+   assert.equal(entries.size,beforeDenied.length+1);
+   for(const [key,value] of beforeDenied)assert.equal(entries.get(key),value);
    window.__TAURI__.core.invoke=(cmd,args)=>{calls.push([cmd,args]);return new Promise(r=>respond=r);};
    const picker={...node(),dataset:{current:'schwab'}};
    ids.set('brokerSelector',picker);ids.set('brokerSwitchStatus',node());
@@ -118,7 +181,7 @@ test('launch, demo, native quotes and feed changes stay isolated from Schwab',as
    await launch;
    assert.deepEqual(calls.at(-1),['open_alpaca_paper',{}]);
    assert.equal(picker.disabled,false);
-   assert.deepEqual([...entries],originalEntries);
+   assert.deepEqual([...entries],beforeSwitch);
  }finally{ delete globalThis.confirm;delete globalThis.document;delete globalThis.window; }
 });
 
@@ -188,4 +251,34 @@ test('single window keeps monitoring visible and redacts credentials during swit
   assert.equal(picker.disabled,false);
   assert.equal(picker.value,'schwab');
   assert.match(status.textContent,/Live monitoring/);
+});
+
+test('market data cannot redirect Schwab Paper or Live, switch brokers, or lock entries',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  for(const hidden of [true,false]){
+    const ids={brokerSelector:{dataset:{current:'schwab'}},brokerSwitchStatus:{},
+      marketDataSelector:{},portfolio:{hidden}};
+    const calls=[];
+    const window={entryArm:{lock:()=>calls.push('lock')},
+      __TAURI__:{core:{invoke:cmd=>calls.push(cmd)}}};
+    runInNewContext(readFileSync('ui/alpaca-launch.js','utf8'),{document:{getElementById:id=>ids[id]},window});
+    for(const requested of ['alpaca','opra','synthetic','unknown','']){
+      ids.marketDataSelector.value=requested;
+      ids.marketDataSelector.onchange();
+      assert.equal(ids.marketDataSelector.value,'schwab');
+      assert.equal(ids.brokerSelector.value,'schwab');
+      assert.match(ids.brokerSwitchStatus.textContent,/disabled/);
+      assert.deepEqual(calls,[]);
+    }
+  }
+});
+
+test('both headers label the two selectors and disable the foreign provider',()=>{
+  for(const [html,foreign] of [[readFileSync('ui/index.html','utf8'),'alpaca'],[content('index.html'),'schwab']]){
+    assert.equal((html.match(/id="marketDataSelector"/g)||[]).length,1);
+    assert.match(html,/Brokerage<select id="brokerSelector"/);
+    const source=html.split('id="marketDataSelector"')[1].split('</select>')[0];
+    assert.ok(source.includes('value="'+foreign+'" disabled'));
+    assert.doesNotMatch(source,/value="live"/);
+  }
 });

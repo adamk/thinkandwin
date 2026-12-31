@@ -6,6 +6,15 @@
   const home=picker.dataset.current;
   const fromMain=home==='schwab';
   const destination=fromMain?'alpaca':'schwab';
+  // Schwab has one eligible source. The picker is never a routing input.
+  const market=document.getElementById('marketDataSelector');
+  if(fromMain&&market){
+    market.value='schwab';
+    market.onchange=()=>{
+      status.textContent=market.value==='schwab'?'':'Schwab requires Schwab market data. Cross-broker data is disabled.';
+      market.value='schwab';
+    };
+  }
   picker.value=home;
   picker.onchange=async()=>{
     const choice=picker.value;

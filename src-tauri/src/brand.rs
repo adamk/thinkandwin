@@ -7,10 +7,12 @@ use tauri::{
 
 pub fn menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::default(app)?;
+    let back = MenuItem::with_id(app, "return-schwab", "Show Schwab", true, Some("CmdOrCtrl+Shift+S"))?;
     #[cfg(any(windows, target_os = "linux"))]
     for entry in menu.items()? {
         if let MenuItemKind::Submenu(sub) = entry {
             if sub.text()?.replace('&', "") == "Help" {
+                sub.append(&back)?;
                 sub.append(&MenuItem::with_id(
                     app,
                     "fox-about",
@@ -25,6 +27,7 @@ pub fn menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     if let Some(MenuItemKind::Submenu(main)) = menu.items()?.first() {
         if matches!(main.items()?.first(), Some(MenuItemKind::Predefined(_))) {
             main.remove_at(0)?;
+            main.insert(&back, 0)?;
             main.insert(
                 &MenuItem::with_id(app, "fox-about", "About thinkandwin", true, None::<&str>)?,
                 0,
@@ -35,12 +38,21 @@ pub fn menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 }
 
 pub fn handle(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
-    if event.id().as_ref() == "fox-about" {
-        if let Some(window) = app.get_webview_window("main") {
-            let _ = window.show();
-            let _ = window.set_focus();
-            let _ = window.eval("document.getElementById('aboutApp')?.showModal()");
-        }
+    let about = event.id().as_ref() == "fox-about";
+    if about || event.id().as_ref() == "return-schwab" {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if crate::alpaca::focus_main_window(app.clone()).await.is_err() {
+                return;
+            }
+            if let Some(main) = app.get_webview("main") {
+                let _ = main.window().show();
+                let _ = main.window().set_focus();
+                if about {
+                    let _ = main.eval("document.getElementById('aboutApp')?.showModal()");
+                }
+            }
+        });
     }
 }
 

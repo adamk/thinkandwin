@@ -159,3 +159,33 @@ test('broker switch is focus-only, locks outgoing Live entries and recovers from
     assert.equal((html.match(/id="brokerSelector"/g)||[]).length,1);
   }
 });
+
+test('single window keeps monitoring visible and redacts credentials during switches',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const picker={dataset:{current:'schwab'}},status={},body={},password={value:'fixture'};
+  const alarm={hidden:false,classList:{contains:name=>name==='monitorAlarm'}};
+  const ids={brokerSelector:picker,brokerSwitchStatus:status,exitBar:alarm,portfolio:{hidden:false}};
+  let locks=0,invocations=0,paper=false;
+  const window={entryArm:{lock(){locks++;}},paperMonitoringActive:()=>paper,
+    __TAURI__:{core:{async invoke(command){
+      assert.equal(body.inert,true);
+      assert.equal(command,'open_alpaca_paper');
+      invocations++;
+      throw 'Schwab monitoring active';
+    }}}};
+  const document={body,getElementById:id=>ids[id],querySelectorAll:()=>[password]};
+  runInNewContext(readFileSync('ui/alpaca-launch.js','utf8'),{window,document});
+  const select=()=>{picker.value='alpaca';return picker.onchange();};
+  await select();
+  alarm.hidden=true;paper=true;await select();
+  assert.equal(invocations,0);
+  assert.equal(locks,0);
+  paper=false;await select();
+  assert.equal(locks,1);
+  assert.equal(invocations,1);
+  assert.equal(password.value,'');
+  assert.equal(body.inert,false);
+  assert.equal(picker.disabled,false);
+  assert.equal(picker.value,'schwab');
+  assert.match(status.textContent,/Live monitoring/);
+});

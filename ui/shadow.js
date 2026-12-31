@@ -1249,6 +1249,7 @@ function portfolioTick(o,p,now){
     if(others().length){choose(others()[0]);return;}
     restoreDefaults();render();status('Simulation archived.');refresh.reset();
   });
+  window.paperMonitoringActive=()=>active()||others().some(livePaper);
   // Only a saved, loaded position can opt into an interrupted quote loop.
   window.paperJournalMatches=saved=>(!active()&&!others().length)||saved===raw;
   window.paperRestartReady=saved=>book?.order?.phase==='Open'&&saved===raw&&

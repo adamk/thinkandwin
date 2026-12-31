@@ -424,41 +424,85 @@ mod tests {
 // and monitor lifecycle. No navigation or secondary popups are needed.
 pub const LABEL: &str = "alpaca-paper";
 
-// Fixed navigation only. No caller-supplied destination or trading action.
+// One window, two fixed IPC identities. Never navigate the Schwab webview
+// to another broker's page, or accept a destination from JavaScript.
+static SWITCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+const BUSY: &str = "Switch already in progress";
+const MONITOR: &str = "Schwab monitoring active";
+const DISPLAY: &str = "Could not switch broker view";
+
+fn idle(status: &Value) -> bool {
+    ["armed", "busy", "tracking", "waiting"]
+        .iter()
+        .all(|field| status[*field] == false)
+}
+
+fn activate(target: &tauri::Webview, previous: &tauri::Webview) -> Result<(), String> {
+    // Always make the destination available before hiding the current view.
+    if target.show().and_then(|_| target.set_focus()).and_then(|_| previous.hide()).is_err() {
+        if previous.show().is_ok() {
+            let _ = target.hide();
+            let _ = previous.set_focus();
+        }
+        return Err(DISPLAY.into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn focus_main_window(app: tauri::AppHandle) -> Result<(), String> {
     use tauri::Manager;
-    let main = app
-        .get_webview_window("main")
-        .ok_or("Main window unavailable")?;
-    main.unminimize()
-        .map_err(|_| "Cannot restore main window")?;
-    main.set_focus()
-        .map_err(|_| "Cannot focus main window".into())
+    let _guard = SWITCH.try_lock().map_err(|_| BUSY)?;
+    let main = app.get_webview("main").ok_or(DISPLAY)?;
+    if let Some(paper) = app.get_webview(LABEL) {
+        activate(&main, &paper)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn open_alpaca_paper(app: tauri::AppHandle) -> Result<(), String> {
-    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
-    if let Some(window) = app.get_webview_window(LABEL) {
-        window
-            .unminimize()
-            .map_err(|_| "Cannot restore Alpaca Paper")?;
-        return window
-            .set_focus()
-            .map_err(|_| "Cannot focus Alpaca Paper".into());
+    use tauri::{webview::WebviewBuilder, Manager, PhysicalPosition, WebviewUrl};
+    let _guard = SWITCH.try_lock().map_err(|_| BUSY)?;
+    if !idle(&crate::auth::manage::monitor_status()) {
+        return Err(MONITOR.into());
     }
-    WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("alpaca/index.html".into()))
-        .title("thinkandwin · Alpaca Local Paper · Simulated only")
-        .inner_size(1100., 820.)
-        .min_inner_size(520., 540.)
-        .on_navigation(|url| {
-            url.path() == "/alpaca/index.html"
-                && (url.scheme() == "tauri" && url.host_str() == Some("localhost")
-                    || matches!(url.scheme(), "http" | "https")
-                        && url.host_str() == Some("tauri.localhost"))
-        })
-        .build()
-        .map_err(|_| "Unable to open Alpaca Paper")?;
-    Ok(())
+    let main = app.get_webview("main").ok_or(DISPLAY)?;
+    let window = main.window();
+    let paper = if let Some(view) = app.get_webview(LABEL) {
+        view
+    } else {
+        let size = main.size().map_err(|_| DISPLAY)?;
+        if size.width == 0 || size.height == 0 {
+            return Err(DISPLAY.into());
+        }
+        let builder = WebviewBuilder::new(LABEL, WebviewUrl::App("alpaca/index.html".into()))
+            .auto_resize()
+            .on_navigation(|url| {
+                url.path() == "/alpaca/index.html"
+                    && (url.scheme() == "tauri" && url.host_str() == Some("localhost")
+                        || matches!(url.scheme(), "http" | "https")
+                            && url.host_str() == Some("tauri.localhost"))
+            });
+        window.add_child(builder, PhysicalPosition::new(0, 0), size).map_err(|_| DISPLAY)?
+    };
+    if !idle(&crate::auth::manage::monitor_status()) {
+        activate(&main, &paper)?;
+        return Err(MONITOR.into());
+    }
+    activate(&paper, &main)
+}
+
+#[test]
+fn switch_requires_explicitly_idle_schwab_monitors() {
+    let ready = json!({"armed":false,"busy":false,"tracking":false,"waiting":false});
+    assert!(idle(&ready));
+    for field in ["armed", "busy", "tracking", "waiting"] {
+        for value in [json!(true), json!(null), json!(0)] {
+            let mut status = ready.clone();
+            status[field] = value;
+            assert!(!idle(&status));
+        }
+    }
+    assert!(!idle(&json!({})));
 }

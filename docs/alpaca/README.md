@@ -1,6 +1,6 @@
 # Alpaca Local Paper in thinkandwin
 
-In the header, select **Broker → Alpaca · Local Paper**. To return, choose **Broker → Schwab**. Switching from Schwab Live locks entries without stopping protective monitoring. The selector focuses the existing window if it is already open. The separate window starts with synthetic data. It has no access to Schwab order commands or to Alpaca order endpoints. All Alpaca entries, fills, exits and cancellations are local simulations.
+In the header, select **Broker → Alpaca · Local Paper**. To return, choose **Broker → Schwab**. Switching from Schwab Live locks entries without stopping protective monitoring. Both views share one desktop window. Switching keeps each session in its own webview and clears unsaved password fields. Schwab stays visible during active Live monitoring, order recovery, Live alerts or active Schwab Paper orders. To recover the Schwab view, choose **Show Schwab** from the app or Help menu, or press **Cmd/Ctrl+Shift+S**. Alpaca starts with synthetic data. It has no access to Schwab order commands or to Alpaca order endpoints. All Alpaca entries, fills, exits and cancellations are local simulations.
 
 Both legs must be less than 15 seconds old at capture and no more than 1,500 ms apart. Out-of-sync pairs cannot enter the spread list, mark positions, trigger exits, or simulate fills. A working simulation waits for another eligible pair.
 
@@ -12,7 +12,7 @@ Both legs must be less than 15 seconds old at capture and no more than 1,500 ms 
 4. Select **Fetch live SPXW chain** to load quotes. Enable optional pair refresh only after loading a native chain. It checks the selected or open pair ten seconds after the previous request finishes.
 5. To disconnect, choose **Forget saved keys** and confirm. Saving or forgetting stops polling. Previous observations may remain on screen. Fetch a new chain before resuming. Forgetting removes the local record and leaves journals intact. Revoke keys with Alpaca if needed.
 
-The masked fields pass the entered values to the native process and clear on submission or when Connection closes. The desktop stores one pair under a dedicated Alpaca market-data identity using macOS Keychain, user-scoped Windows DPAPI or Linux Secret Service. The window can query presence but cannot read back the saved pair. If storage is locked or unavailable, unlock the OS credential store and try again. There is no plaintext fallback.
+The masked fields pass the entered values to the native process and clear on submission or when Connection closes. The desktop stores one pair under a dedicated Alpaca market-data identity using macOS Keychain, user-scoped Windows DPAPI or Linux Secret Service. The view can query presence but cannot read back the saved pair. If storage is locked or unavailable, unlock the OS credential store and try again. There is no plaintext fallback.
 
 Desktop environment variables from 5.49 are no longer used or imported. The separate [snapshot collector](../../tools/alpaca/collect.mjs) still uses process environment variables. Its opt-in paper account read is outside the desktop. Keep exports private.
 
@@ -31,7 +31,7 @@ The [option chain endpoint](https://docs.alpaca.markets/us/reference/optionchain
 
 ## Implementation and provenance
 
-The [native adapter](../../src-tauri/src/alpaca.rs) sends credentials only to fixed Alpaca data endpoints, disables redirects and limits response size. The [broker guard](../../src-tauri/src/broker.rs) requires the Alpaca window and an explicit Alpaca identity. Allowed operations are local key management, feed testing, chain retrieval, pair refresh and returning focus to the existing main window. The focus command accepts no destination or trading parameters. The [simulator](../../ui/alpaca/paper.mjs) has separate synthetic, imported and native journals. Standalone journals are not migrated.
+The [native adapter](../../src-tauri/src/alpaca.rs) sends credentials only to fixed Alpaca data endpoints, disables redirects and limits response size. The [broker guard](../../src-tauri/src/broker.rs) requires the Alpaca webview and an explicit Alpaca identity. Allowed operations are local key management, feed testing, chain retrieval, pair refresh and returning focus to the existing Schwab webview. The focus command accepts no destination or trading parameters. The [simulator](../../ui/alpaca/paper.mjs) has separate synthetic, imported and native journals. Standalone journals are not migrated.
 
 The integrated work derives from Foxchase Trading's `adamk/thinkandwin-Alpaca` commit `970e868372e42ae626ac018e8dcf1ff0f379b159` under the [original MIT license](../../tools/alpaca/LICENSE). The integration landed in thinkandwin at `bfc48667bea87911c8b697569e4f2a9497df88ba`. The historical records below preserve earlier decisions, limitations and proposed gates for any future execution work.
 

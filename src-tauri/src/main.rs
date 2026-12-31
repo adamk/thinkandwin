@@ -61,14 +61,7 @@ fn main() {
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     let app = app.menu(brand::menu).on_menu_event(brand::handle);
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-    let app = app.on_window_event(|window, event| {
-        if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
-            use tauri::Manager;
-            if let Some(paper) = window.get_webview_window(alpaca::LABEL) {
-                let _ = paper.destroy();
-            }
-        }
-    }).invoke_handler(broker::guard(tauri::generate_handler![
+    let app = app.invoke_handler(broker::guard(tauri::generate_handler![
         alpaca::keys::alpaca_save_keys, alpaca::keys::alpaca_forget_keys, alpaca::keys::alpaca_key_status, alpaca::alpaca_check_feed,
         alpaca::open_alpaca_paper, alpaca::focus_main_window, alpaca::alpaca_chain, alpaca::alpaca_pair,
         managed_profile, premium_reference, settlement::paper_spx_close, execution::execution_snapshot, market::context::journal_ranks, auth::disclosure::live_disclosure, auth::disclosure::accept_disclosure,

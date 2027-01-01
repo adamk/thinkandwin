@@ -195,3 +195,24 @@ test('Live available funds refresh independently and cannot change ticket fundin
   assert.equal(window.ticketBudget,null);
   assert.equal(calls,4);
 });
+
+test('standalone long labels require a complete broker refresh and preserve restart protection',async()=>{
+  const fields={},node=()=>({children:[],append(child){this.children.push(child);},
+    replaceChildren(...items){this.children=items;this.textContent='';},setAttribute(){}});
+  const el=id=>fields[id]??=node(),symbol='SPXW  261216C07000000';
+  const data={suffix:'1234',complete:true,asOf:'2026-12-16T16:30:00Z',
+    positions:[{symbol,qty:1}],daily:{external:{orders:['77'],open:{[symbol]:1}}},
+    orders:[{id:'77',legs:'BUY_TO_OPEN 1 '+symbol,status:'FILLED',entered:'2026-12-16T15:00:00Z'}]};
+  const window={__TAURI__:{core:{invoke:async cmd=>{assert.equal(cmd,'account_dashboard');return data;}}}};
+  runInNewContext(readFileSync('ui/portfolio.js','utf8'),{el,window,document:{createElement:node}});
+  const first=id=>el(id).children[0].children[1].children[0].textContent;
+  await window.loadPortfolio();
+  assert.equal(window.liveRestartBlocked,true);
+  assert.match(first('brokerPositions'),/External long/);
+  assert.match(first('brokerHistory'),/External long/);
+  data.complete=false;
+  await window.loadPortfolio();
+  assert.equal(window.liveRestartBlocked,true);
+  assert.equal(first('brokerPositions'),symbol);
+  assert.equal(first('brokerHistory'),data.orders[0].legs);
+});

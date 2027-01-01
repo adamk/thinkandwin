@@ -106,6 +106,11 @@ pub(in crate::auth) fn reserve(f:&V)->Option<(i64,i64)> {
 pub(in crate::auth) fn entry_check(a:&V,payload:&V,cap:u64,risk:u64,fee:u64)->Result<Option<V>,String>{
     let fs=a["management"]["fills"].as_array().ok_or(CHANGED)?;
     let ids=payload_symbols(payload).ok_or(CHANGED)?;
+    if let Some(names)=a["daily"]["external"]["symbols"].as_array(){
+        if names.iter().any(|name|name.as_str().is_none_or(|s|ids.contains(&s))){
+            return Err("A leg overlaps today's single-leg activity. Choose different contracts.".into())
+        }
+    }
     let qty=payload["orderLegCollection"][0]["quantity"].as_i64().ok_or(CHANGED)?;
     for f in fs {
         let names=symbols(f);

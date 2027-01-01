@@ -1,3 +1,4 @@
+mod longs;
 #[cfg(windows)]
 use crate::windows_store as keyring;
 // Gross cash flows in cents of account currency. One premium cent is $1 per spread.
@@ -160,6 +161,7 @@ pub(super) fn order_time(raw: &str) -> Option<chrono::DateTime<chrono::FixedOffs
 }
 
 pub(super) fn summarize(rows: &[V], day: &str) -> Option<V> {
+    let mut outside = longs::Ledger::default();
     let prefix = format!("SPXW  {day}");
     let mut trades = 0u64;
     let mut cash = 0i64;
@@ -200,6 +202,10 @@ pub(super) fn summarize(rows: &[V], day: &str) -> Option<V> {
             continue;
         }
         if !seen.insert(o["orderId"].as_u64()?) {return None}
+        if legs.len()==1 {
+            outside.add(o,&legs[0],day)?;
+            continue;
+        }
         if o["complexOrderStrategyType"]==super::condor::STRATEGY {
             super::condor::execution(o,day,false)?;
         } else if legs.len()!=2 || legs[0]["legId"]==legs[1]["legId"] {return None}
@@ -226,23 +232,42 @@ pub(super) fn summarize(rows: &[V], day: &str) -> Option<V> {
             _ => return None,
         }
     }
+    let external=outside.finish(&mut net)?;
+    if !external.is_null() {
+        trades=trades.checked_add(external["entries"].as_u64()?)?;
+        cash=cash.checked_add(external["pnl"].as_i64()?)?;
+    }
     net.retain(|_,v|*v!=0);
-    Some(json!({"day":day,"trades":trades,"pnl":cash,"flat":net.is_empty(),"contracts":net}))
+    Some(json!({"day":day,"trades":trades,"pnl":cash,"flat":net.is_empty(),"contracts":net,"external":external}))
 }
 
 // Only the independent broker position snapshot can confirm the daily ledger.
 // Remove open premium from cash flow before charging the remaining max loss.
 pub(super) fn reconcile(d:&mut V, pos:&[V], management:&V)->Option<()> {
     let contracts=d["contracts"].as_object()?;
+    let mut seen=std::collections::BTreeSet::new();
+    for p in pos {
+        let symbol=p["symbol"].as_str()?;
+        if !seen.insert(symbol){return None}
+        if let Some(q)=d["external"]["open"][symbol].as_i64(){
+            if p["longOnly"]!=true || p["qty"].as_f64()!=Some(q as f64){return None}
+        }
+    }
     if contracts.len()!=pos.len() || !pos.iter().all(|p|
         p["symbol"].as_str().and_then(|s|contracts.get(s)).and_then(V::as_f64)
             .is_some_and(|q|Some(q)==p["qty"].as_f64())) {return None}
     let mut realized=d["pnl"].as_i64()?;
-    let mut reserved=0i64;
+    let mut reserved=if d["external"].is_null(){0}else{d["external"]["reserve"].as_i64()?};
     for f in management["fills"].as_array()? {
         let (basis,loss)=super::manage::positions::reserve(f)?;
         realized=realized.checked_sub(basis)?;
         reserved=reserved.checked_add(loss)?;
+    }
+    if !d["external"].is_null(){
+        let outside=d["external"]["pnl"].as_i64()?;
+        let spreads=realized.checked_sub(outside)?;
+        let loss=outside.min(0).unsigned_abs().checked_add(spreads.min(0).unsigned_abs())?;
+        d["lossUsed"]=json!(loss);
     }
     d["pnl"]=json!(realized);
     d["reserved"]=json!(reserved);
@@ -264,6 +289,10 @@ fn check(s: &Settings, a: &V, risk: u64, day: &str) -> Result<(), String> {
         return Err("Daily trade limit reached.".into());
     }
     let used = d["pnl"].as_i64().ok_or(INCOMPLETE)?.min(0).unsigned_abs();
+    let used=if d["external"].is_null(){used}else{
+        if d["reconciled"]!=true{return Err(INCOMPLETE.into())}
+        used.max(d["lossUsed"].as_u64().ok_or(INCOMPLETE)?)
+    };
     let reserve=if d["flat"]==true {0}else{d["reserved"].as_u64().ok_or(INCOMPLETE)?};
     if risk > s.loss.saturating_sub(used).saturating_sub(reserve) {
         return Err("Maximum spread loss exceeds remaining daily risk budget.".into());
@@ -300,6 +329,20 @@ mod tests {
         {"legId":2,"instruction":buy,"quantity":2,"instrument":{"symbol":"SPXW  261216P06870000"}}],
         "orderActivityCollection":[{"executionType":"FILL","executionLegs":[{"legId":1,"quantity":1,"price":price},{"legId":1,"quantity":1,"price":price},{"legId":2,"quantity":2,"price":0.30}]}]})
     }
+    #[test]
+    fn long_profits_never_fund_spread_losses_or_vice_versa() {
+        for (spread, outside, loss) in [(-10000, 25000, 10000), (8000, -3000, 3000), (-2000, -3000, 5000)] {
+            let mut d=json!({"trades":2,"pnl":spread+outside,"day":"261216","contracts":{},
+                "flat":true,"external":{"pnl":outside,"reserve":0,"open":{}}});
+            reconcile(&mut d,&[],&json!({"fills":[]})).unwrap();
+            assert_eq!(d["lossUsed"],loss);
+            let a=json!({"complete":true,"daily":d});
+            let s=Settings{loss:20000,trades:4,paused:false};
+            assert!(check(&s,&a,20000-loss,"261216").is_ok());
+            assert!(check(&s,&a,20001-loss,"261216").is_err());
+        }
+    }
+
     #[test]
     fn canceled_partial_counts_executions_only() {
         let mut entry = order(true);

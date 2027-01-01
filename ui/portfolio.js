@@ -152,13 +152,15 @@
       showReferenceFunds(referenceFunds);
       el('brokerTitle').textContent='Schwab •••• '+data.suffix;
       for(const key of ['Equity','Power','Cash']) el('broker'+key).textContent=usd(data[key.toLowerCase()]);
+      const external=data.complete?data.daily?.external:null;
+      const externalOrders=new Set(external?.orders??[]);
       table('brokerPositions',['Instrument','Qty','Market value','Unrealized P&L'],
-        data.positions.map(p=>[p.symbol,p.qty,usd(p.value),usd(p.pnl)]),'No positions returned.');
+        data.positions.map(p=>[external?.open?.[p.symbol]>0?p.symbol+' · External long':p.symbol,p.qty,usd(p.value),usd(p.pnl)]),'No positions returned.');
       el('orderWarning').hidden=data.complete;
       el('orderWarning').textContent=data.complete?'':'Orders unconfirmed · '+(data.orderIssue||'Incomplete response.')+' Verify directly with Schwab.';
       const orders=data.orders.sort((a,b)=>Date.parse(b.entered)-Date.parse(a.entered));
       function showOrders(id,list){
-        table(id,['Legs','Type','Price','Status','Filled / left','Entered'],list.map(o=>[o.legs,o.kind,usd(o.price),o.status,(o.filled??'—')+' / '+(o.remaining??'—'),time(o.entered)]),
+        table(id,['Legs','Type','Price','Status','Filled / left','Entered'],list.map(o=>[externalOrders.has(String(o.id))?'External long · '+o.legs:o.legs,o.kind,usd(o.price),o.status,(o.filled??'—')+' / '+(o.remaining??'—'),time(o.entered)]),
           data.complete?'No matching orders returned.':'Unable to confirm orders.');
       }
       const receipt=el('liveReceipt');

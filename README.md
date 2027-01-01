@@ -159,6 +159,14 @@ On early closes with a reference installed, **Details** offers an experimental c
 
 Version 5.60 accepts Schwab order timestamps with compact numeric offsets such as `+0000` alongside `+00:00` and `Z`. The ledger assigns fills to the Eastern trading date and totals the individual execution legs before calculating gross P&L. An empty positions list alone cannot establish the daily entry count or loss budget. If fill history is unavailable, check positions and order executions at Schwab and refresh the account.
 
+### Trading single-leg SPXW options outside thinkandwin
+
+After trading in thinkorswim on the linked Schwab account, use **Refresh account** in Live. The 5.62 ledger recognizes standalone buys to open and sells to close of same-day SPXW calls and puts. The **External long** label identifies the order shape. Schwab history does not establish which client submitted it. Manage those trades and their exits at Schwab. No local exit or spread journal is created for them.
+
+Each filled opening order consumes one daily entry. The budget reserves the full remaining purchase cost and uses first-in, first-out (FIFO) execution prices for realized single-leg P&L before fees. Spread losses and single-leg losses count separately. A gain in one group cannot cover a loss in the other. Open contracts must match the independent account snapshot. A new spread cannot reuse a contract traded outright that day, even after the long is closed.
+
+Working orders still block entries and can prevent protective exits. Avoid relying on local protection while a conflicting order is outstanding. Missing execution times, ambiguous fills, short sales, linked child fills, shared spread legs and unexplained positions can still block reconciliation. The ledger does not add support for SPY, other expirations or carried positions.
+
 ### Live quote priority and account refresh
 
 In 5.59, active Schwab monitoring pauses automatic entry quotes, background premium scans and replacement reference polling. For protected verticals the position panel shows the monitor’s validated mark while the close form is shut. Opening the form requires an independent fresh quote. A displayed mark cannot authorize an exit.
@@ -335,7 +343,7 @@ OAuth tokens are stored per client ID. Linux uses the desktop Secret Service key
 
 Set a daily loss budget in dollars and a maximum count of filled opening orders in Live → Risk Settings. Limits are stored locally for this operating system user. Both are initially unset. Entry reviews may be previewed but cannot be confirmed without saved limits.
 
-The app uses completed SPXW vertical and iron condor fills expiring on the current Eastern date in the linked account. One opening order counts once regardless of quantity. The remaining budget deducts realized losses before fees and remaining contractual exposure. Realized gains never increase it. New entries and opening replacements must fit the entire maximum loss of all spreads in that budget and the ticket cap. Missing or inconsistent fills can block entries. Other products, fees and overnight exposure are outside this calculation. This entry check cannot guarantee a maximum account loss.
+The app uses verified SPXW vertical, iron condor and standalone long option fills expiring on the current Eastern date in the linked account. One opening order counts once regardless of quantity. The remaining budget deducts realized losses before fees and remaining contractual exposure. Realized gains never increase it. New entries and opening replacements must fit the entire maximum loss of all spreads in that budget and the ticket cap. Missing or inconsistent fills can block entries. Other products, fees and overnight exposure are outside this calculation. This entry check cannot guarantee a maximum account loss.
 
 Pause new entries blocks subsequent entries and opening replacements. It does not stop a request already in flight, cancel working orders, liquidate positions or disarm previously authorized exits. The cancellation and close shortcuts open the existing confirmation controls. To resume, type RESUME in Risk Settings and save.
 
@@ -476,7 +484,7 @@ The parser expects explicit undelayed status, PM settlement, standard whole-poin
 
 ### Ticket risk and monitoring
 
-**Entries today (ET)** counts each filled opening order once, including partial fills. The daily loss bar shows how much of the saved budget is used and how much remains. It uses realized P&L before fees. Gains can offset losses up to the original budget.
+**Entries today (ET)** counts each filled opening order once, including partial fills. The daily loss bar shows how much of the saved budget is used and how much remains. It uses realized P&L before fees. Gains can offset losses within the same group up to the original budget.
 
 Paper updates after each close, including partial closes. On Live, select **Refresh account** to update the figures from Schwab. The bar appears when the same-day SPXW fill history is complete and shows no open exposure. An unavailable budget does not imply zero losses.
 

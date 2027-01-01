@@ -13,8 +13,26 @@ fn position(p: &V) -> V {
     let pnl = side(long, "longOpenProfitLoss")
         .zip(side(short, "shortOpenProfitLoss"))
         .map(|(l, s)| l + s);
-    json!({"symbol":p["instrument"]["symbol"].as_str(),"qty":long.zip(short).map(|(l,s)|l-s),
+    json!({"longOnly":short==Some(0.0) && long.is_some_and(|q|q>0.) && p["instrument"]["assetType"]=="OPTION",
+        "symbol":p["instrument"]["symbol"].as_str(),"qty":long.zip(short).map(|(l,s)|l-s),
         "value":p["marketValue"].as_f64(),"pnl":pnl})
+}
+
+// Keep the full account snapshot for risk, restart and recovery. Only remove
+// independently matched outright longs from spread grouping.
+pub(super) fn spread_actions(rows:&[V], positions:&[V], day:&str, daily:Option<&V>)->V {
+    if let Some(open)=daily.and_then(|d|d["external"]["open"].as_object()).filter(|o|!o.is_empty()) {
+        let verified=open.iter().all(|(symbol,q)|{
+            let mut matches=positions.iter().filter(|p|p["symbol"]==*symbol);
+            matches.next().is_some_and(|p|p["longOnly"]==true && p["qty"].as_f64()==q.as_f64())
+                && matches.next().is_none()
+        });
+        if verified {
+            let spreads=positions.iter().filter(|p|!p["symbol"].as_str().is_some_and(|s|open.contains_key(s))).cloned().collect::<Vec<_>>();
+            return super::manage::actions(rows,&spreads,day)
+        }
+    }
+    super::manage::actions(rows,positions,day)
 }
 
 fn orders(rows: &[V], out: &mut Vec<V>) -> bool {
@@ -187,25 +205,10 @@ async fn load(token: &str, with_funding: bool, tracked: Option<u64>) -> Result<(
     let to = now.to_rfc3339_opts(SecondsFormat::Millis, true);
     let url = format!("{base}/orders?fromEnteredTime={from}&toEnteredTime={to}&maxResults=3000");
     let raw = account_get(&url, token).await;
-    let management = super::manage::actions(
-        raw.as_ref()
-            .ok()
-            .and_then(V::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or_default(),
-        &positions,
-        &now.with_timezone(&chrono_tz::America::New_York)
-            .format("%y%m%d")
-            .to_string(),
-    );
-    let daily = raw.as_ref().ok().and_then(V::as_array).and_then(|rows| {
-        super::limits::summarize(
-            rows,
-            &now.with_timezone(&chrono_tz::America::New_York)
-                .format("%y%m%d")
-                .to_string(),
-        )
-    });
+    let day=now.with_timezone(&chrono_tz::America::New_York).format("%y%m%d").to_string();
+    let rows=raw.as_ref().ok().and_then(V::as_array);
+    let daily=rows.and_then(|rows| super::limits::summarize(rows,&day));
+    let management=spread_actions(rows.map(Vec::as_slice).unwrap_or_default(),&positions,&day,daily.as_ref());
     let summarized = daily.is_some();
     let daily=daily.and_then(|mut d|{
         super::limits::reconcile(&mut d,&positions,&management)?;

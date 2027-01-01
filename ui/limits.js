@@ -11,8 +11,15 @@
     status.textContent=value?'Entries paused · Working orders and exits remain active.':'';
   }
   window.showLimits=({limits,daily,complete,power,equity,entryRestricted,dailyIssue})=>{
+    const outside=daily?.external;
+    const losses=outside?daily.lossUsed:Math.max(0,-daily?.pnl);
     const valid=complete===true&&Number.isSafeInteger(daily?.trades)&&daily.trades>=0&&
       typeof daily.flat==='boolean'&&Number.isSafeInteger(daily.pnl)&&
+      Number.isSafeInteger(losses)&&losses>=Math.max(0,-daily.pnl)&&
+      (!outside||(daily.reconciled===true&&Number.isSafeInteger(outside.entries)&&outside.entries>0&&
+        outside.entries<=daily.trades&&Number.isSafeInteger(outside.pnl)&&Number.isSafeInteger(outside.reserve)&&
+        outside.reserve>=0&&outside.reserve<=daily.reserved&&
+        losses===Math.max(0,-outside.pnl)+Math.max(0,outside.pnl-daily.pnl)))&&
       Number.isSafeInteger(daily.reserved??0)&&(daily.reserved??0)>=0;
     window.budgetIssue=!complete?'Order history incomplete. Check Schwab and refresh account.':
       !valid?'Today’s fills and positions could not be reconciled. Check Schwab and refresh account.':
@@ -23,13 +30,18 @@
       !daily.flat&&daily.reconciled!==true?'Open exposure not reconciled. Check positions at Schwab.':
       !Number.isFinite(power)||power<0?'Buying power unavailable. Refresh account and check funding settings.':
       !Number.isFinite(equity)||equity<0?'Account equity unavailable. Refresh account.':'';
-    window.ticketBudget=valid&&!window.budgetIssue?{daily:Math.max(0,limits.loss+Math.min(0,daily.pnl)-(daily.reserved??0)),power:Math.floor(power*100),equity:Math.floor(equity*100),trades:limits.trades-daily.trades}:null;
+    window.ticketBudget=valid&&!window.budgetIssue?{daily:Math.max(0,limits.loss-losses-(daily.reserved??0)),power:Math.floor(power*100),equity:Math.floor(equity*100),trades:limits.trades-daily.trades}:null;
     loss.value=limits?.loss?String(limits.loss/100):'';
     trades.value=limits?.trades?String(limits.trades):'';
     displayPause(!!limits?.paused);
     const entries=el('brokerEntries'),bar=el('brokerBudgetBar'),label=el('brokerBudgetStatus');
     const configured=limits?.loss>0&&limits?.trades>0;
-    const known=complete===true&&Number.isSafeInteger(daily?.trades)&&daily.trades>=0;
+    const known=valid;
+    const detail=el('outsideLongs');
+    detail.hidden=!valid||!outside;
+    detail.textContent=detail.hidden?'':'External SPXW longs · Entries '+outside.entries+
+      ' · Gross realized P&L '+dollars(outside.pnl)+' (FIFO) · Open cost '+dollars(outside.reserve)+
+      ' · Manage at Schwab. No local exits. Spread and single-leg losses count separately.';
     entries.textContent=known?daily.trades+(configured?' / '+limits.trades:' used'):'—';
     entries.className=known&&configured&&daily.trades>=limits.trades?'loss':'';
     bar.hidden=true;
@@ -43,7 +55,7 @@
     }else if(!daily.flat&&!daily.reconciled){
       label.textContent='Open exposure · Refresh account when flat';
     }else{
-      const used=Math.max(0,-daily.pnl)+(daily.reserved??0),remaining=Math.max(0,limits.loss-used);
+      const used=losses+(daily.reserved??0),remaining=Math.max(0,limits.loss-used);
       label.textContent=(daily.reserved?dollars(daily.reserved)+' open risk included · ':'')+dollars(used)+' used of '+dollars(limits.loss)+' · '+dollars(remaining)+' remaining';
       if(!remaining)label.className=bar.className='loss';
       bar.max=limits.loss;

@@ -61,3 +61,22 @@ test('Live risk display follows saved limits and confirmed snapshots only',()=>{
   assert.equal(count.textContent,'—');
   assert.equal(bar.hidden,true);
 });
+
+test('outside longs use separate loss and reserve, clear stale detail and never enable incomplete entries',()=>{
+  const fields={},el=id=>fields[id]??={value:''},window={};
+  runInNewContext(readFileSync('ui/limits.js','utf8'),{window,el,dollars:String});
+  const daily={pnl:5000,trades:2,flat:false,reconciled:true,reserved:12000,lossUsed:3000,
+    external:{entries:1,pnl:-3000,reserve:12000}};
+  const show=(d,complete=true)=>window.showLimits({limits:{loss:25000,trades:4},daily:d,complete,power:500,equity:500});
+  show(daily);
+  assert.equal(window.ticketBudget.daily,10000);
+  assert.equal(window.ticketBudget.trades,2);
+  assert.match(el('brokerBudgetStatus').textContent,/15000 used/);
+  assert.match(el('outsideLongs').textContent,/External SPXW longs.*-3000.*12000.*No local exits/);
+  for(const bad of [{...daily,lossUsed:undefined},{...daily,lossUsed:0},{...daily,reconciled:false},{...daily,reserved:100}]){
+    show(bad);assert.equal(window.ticketBudget,null);
+  }
+  show(daily,false);assert.equal(window.ticketBudget,null);
+  assert.equal(el('outsideLongs').textContent,'');
+  show({pnl:0,trades:0,flat:true});assert.equal(el('outsideLongs').hidden,true);
+});

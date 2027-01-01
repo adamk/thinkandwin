@@ -167,6 +167,12 @@ Each filled opening order consumes one daily entry. The budget reserves the full
 
 Working orders still block entries and can prevent protective exits. Avoid relying on local protection while a conflicting order is outstanding. Missing execution times, ambiguous fills, short sales, linked child fills, shared spread legs and unexplained positions can still block reconciliation. The ledger does not add support for SPY, other expirations or carried positions.
 
+### Local account verification in managed macOS builds
+
+In 5.63 the managed app writes one owner-only snapshot on a Schwab Live dashboard refresh, including a normal post-close refresh. It replaces `account-verification-v1/latest.json` inside the app's Application Support directory. Sign-in, forgetting the account and the start of another accepted refresh request invalidate the previous file on a best-effort basis. Readers must check the account binding, Eastern session date, timestamp and ledger completeness even if a file remains. A null ledger means reconciliation or export was unavailable. A valid empty ledger has an empty fill list.
+
+The snapshot includes a daily account digest, counts, gross P&L, reserves, loss usage and ordered external fills with temporary contract and order numbers, signed quantities and costs in cents per contract. It omits credentials, balances, broker IDs and symbols. A local verifier can check saved estimates separately. Actual commissions charged require independent evidence. The app never reads the file for trading, adds no provider requests and grants no new control over orders or monitoring. Public builds do not write this file.
+
 ### Live quote priority and account refresh
 
 In 5.59, active Schwab monitoring pauses automatic entry quotes, background premium scans and replacement reference polling. For protected verticals the position panel shows the monitor’s validated mark while the close form is shut. Opening the form requires an independent fresh quote. A displayed mark cannot authorize an exit.

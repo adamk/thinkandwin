@@ -122,9 +122,11 @@ pub async fn account_dashboard(background: Option<bool>) -> Result<V, String> {
     if let Some(wait) = DASHBOARD_RETRY.lock().unwrap().and_then(|t| t.checked_duration_since(Instant::now())) {
         return Err(format!("Account cooldown. Retry in {} seconds.", wait.as_secs()+1));
     }
+    #[cfg(all(target_os = "macos", feature = "managed-mac"))]
+    super::verification::invalidate();
     super::funding::invalidate_replacement();
     let token = account_token().await?;
-    let (mut a, base, funds, _) = load(&token, true, None).await?;
+    let (mut a, base, funds, _) = load::<true>(&token, true, None).await?;
     super::manage::recovery::decorate(&mut a, &base);
     a["limits"] = super::limits::settings();
     super::funding::display_replacement(&mut a);
@@ -151,12 +153,12 @@ pub(super) fn identity(linked: &V) -> Result<(&str, &str), String> {
 }
 
 pub(super) async fn snapshot(token: &str) -> Result<(V, String), String> {
-    let (view, base, _, _) = load(token, false, None).await?;
+    let (view, base, _, _) = load::<false>(token, false, None).await?;
     Ok((view, base))
 }
 
 pub(super) async fn entry_snapshot(token: &str) -> Result<(V, String), String> {
-    let (view, base, _, _) = load(token, true, None).await?;
+    let (view, base, _, _) = load::<false>(token, true, None).await?;
     Ok((view, base))
 }
 
@@ -175,7 +177,7 @@ fn reference_funds(account: &V) -> V {
 
 // Keep raw order evidence native-only. The dashboard projection discards activity.
 pub(super) async fn recovery_snapshot(token: &str, id: Option<u64>) -> Result<(V, String, Option<V>), String> {
-    let (view, base, _, row) = load(token, false, id).await?;
+    let (view, base, _, row) = load::<false>(token, false, id).await?;
     Ok((view, base, row))
 }
 
@@ -185,7 +187,9 @@ fn unique_history_row(raw: &V, id: u64) -> Option<V> {
     rows.next().is_none().then(|| row.clone())
 }
 
-async fn load(token: &str, with_funding: bool, tracked: Option<u64>) -> Result<(V, String, V, Option<V>), String> {
+// Capture only explicit dashboard refreshes. Internal risk, recovery and exit
+// snapshots never publish anything or consume verification data.
+async fn load<const DASHBOARD: bool>(token: &str, with_funding: bool, tracked: Option<u64>) -> Result<(V, String, V, Option<V>), String> {
     let linked = account_get(LINKED, token).await?;
     let (number, hash) = identity(&linked)?;
     let base = format!("https://api.schwabapi.com/trader/v1/accounts/{hash}");
@@ -218,6 +222,8 @@ async fn load(token: &str, with_funding: bool, tracked: Option<u64>) -> Result<(
         .filter(|o|!super::manage::positions::terminal(o) && super::manage::recovery::owned(o,&base))
         .filter_map(|o|o["orderId"].as_u64()).collect();
     let evidence = tracked.and_then(|id| unique_history_row(raw.as_ref().ok()?, id));
+    #[cfg(all(target_os = "macos", feature = "managed-mac"))]
+    let audit = DASHBOARD.then(|| super::verification::events(rows?, daily.as_ref()?));
     let (mut list, issue) = project_orders(raw);
     for row in &mut list {
         if local.iter().any(|id|row["id"]==id.to_string()){row["local"]=json!(true)}
@@ -231,6 +237,10 @@ async fn load(token: &str, with_funding: bool, tracked: Option<u64>) -> Result<(
     // Monitoring, cancels and closing actions never need the funding preference.
     if with_funding {
         super::funding::attach(&mut view, a, &super::funding::account_key(number, hash));
+    }
+    #[cfg(all(target_os = "macos", feature = "managed-mac"))]
+    if let Some(events) = audit {
+        super::verification::publish(&view, events);
     }
     Ok((view, base, reference_funds(a), evidence))
 }

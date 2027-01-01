@@ -245,6 +245,8 @@ fn delete_account_item(name: &str) -> Result<(), String> {
 #[tauri::command]
 pub async fn account_begin(client: String, secret: String) -> Result<(), String> {
     let mut pending = ACCOUNT_SESSION.lock().await;
+    #[cfg(all(target_os = "macos", feature = "managed-mac"))]
+    verification::invalidate();
     ticket::reset_arm().await;
     let _=manage::disarm_locked();
     *pending = None;
@@ -331,6 +333,8 @@ async fn account_get(url:&str,token:&str)->Result<serde_json::Value,String>{
 #[tauri::command]
 pub async fn account_forget() -> Result<(),String> {
     let mut guard=ACCOUNT_SESSION.lock().await;
+    #[cfg(all(target_os = "macos", feature = "managed-mac"))]
+    verification::invalidate();
     ticket::reset_arm().await;
     *guard=None;
     let _=manage::disarm_locked();
@@ -349,6 +353,8 @@ fn account_projection() {
 }
 
 pub mod portfolio;
+#[cfg(all(target_os = "macos", feature = "managed-mac"))]
+mod verification;
 pub mod funding;
 pub mod ticket;
 mod condor;

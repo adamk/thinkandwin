@@ -6,7 +6,7 @@ const read=file=>readFileSync('ui/'+file+'.js','utf8');
 for(const side of ['P','C'])test(side+' live review guards, edit, departure and one explicit send with mock IPC',async()=>{
   const fields={},el=id=>fields[id]??={value:''};
   const now=Date.now(),calls=[];
-  let reason='Insufficient buying power';
+  let reason='Insufficient buying power',expectedFee=65;
   const quote=(strike,bid)=>({symbol:'SPXW  261216'+side+String(strike*1000).padStart(8,'0'),side,strike,bid,ask:bid+.05,time:now,delta:side==='P'?-.1:.1});
   const quotes=[quote(6900,1),quote(side==='P'?6880:6920,.25)];
   async function invoke(cmd,args){
@@ -14,6 +14,7 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
     if(cmd==='schwab_snapshot')return {date:'2026-12-16',received:now,quotes};
     if(cmd==='review_vertical'){
       assert.equal(args.fundingId,'mock-binding');
+      assert.equal(args.fee,expectedFee);
       assert.equal(args.short,quotes[0].symbol);
       assert.equal(args.long,quotes[1].symbol);
       assert.equal(args.limit,70);assert.equal(args.quantity,side==='P'?1:2);
@@ -103,6 +104,20 @@ for(const side of ['P','C'])test(side+' live review guards, edit, departure and 
   assert.equal(el('ltConfirm').hidden,false);
   assert.match(el('ltSummary').textContent,/Schwab non-marginable/);
   assert.equal(el('ltSend').disabled,false);
+  if(side==='P'){
+    el('ltFee').value='0.45';el('ltFee').oninput();
+    assert.equal(el('ltConfirm').hidden,true);
+    assert.match(el('ltCosts').textContent,/round trip 180 /);
+    el('ltExtraFee').value='0.12';el('ltExtraFee').oninput();
+    assert.match(el('ltCosts').textContent,/round trip 228 /);
+    expectedFee=57;
+    await el('ltReview').onclick();
+    assert.equal(el('ltConfirm').hidden,false);
+    el('ltExtraFee').value='0.00';el('ltExtraFee').oninput();
+    assert.equal(el('ltConfirm').hidden,true);
+    expectedFee=65;
+    await start();
+  }
   el('ltPricing').value='Custom';el('ltPricing').oninput();await el('ltSend').onclick();
   assert.equal(el('ltConfirm').hidden,true);
   await start();window.resetTicket();await el('ltSend').onclick();
@@ -227,4 +242,49 @@ test('vertical presets step from rounded midpoint, respect natural and reset for
   assert.ok(fields.Pricing.options.every(o=>o.hidden&&o.disabled));
   fields.Side.value='C';ctx.setEntryMode(field);
   assert.ok(fields.Pricing.options.every(o=>!o.hidden&&!o.disabled));
+});
+
+function costDesk(localStorage,account='a'.repeat(64)){
+  const fields={},el=id=>fields[id]??={value:''},window={};
+  runInNewContext([read('costs'),read('book'),read('paper').split('(() => {')[0],read('ticket')].join('\n'),
+    {el,window,localStorage,dollars:String,setTimeout(){},clearTimeout(){}});
+  window.resetTicket('1234','binding',account);
+  return {el,window};
+}
+test('Schwab Live remembers commission and other fees by account through refresh and reload',()=>{
+  const rows=new Map(),storage={getItem:k=>rows.get(k)??null,setItem:(k,v)=>rows.set(k,v)};
+  const {el,window}=costDesk(storage);
+  assert.equal(el('ltFee').value,'0.65');
+  el('ltFee').value='0.45';el('ltFee').oninput();
+  assert.equal(rows.size,0);
+  el('ltSaveFees').onclick();
+  assert.equal(rows.size,1);
+  assert.deepEqual(JSON.parse([...rows.values()][0]),{commission:45,extra:0});
+  assert.equal(costDesk(storage).el('ltFee').value,'0.45');
+  el('ltExtraFee').value='0.12';el('ltExtraFee').oninput();el('ltSaveFees').onclick();
+  assert.match(el('ltFeeStatus').textContent,/\$0\.57/);
+  window.resetTicket('1234','other','b'.repeat(64));
+  assert.equal(el('ltFee').value,'0.65');
+  assert.equal(el('ltExtraFee').value,'0.00');
+  window.resetTicket('1234','renewed','a'.repeat(64));
+  assert.equal(el('ltFee').value,'0.45');
+  assert.equal(el('ltExtraFee').value,'0.12');
+  window.resetTicket('1234');
+  assert.equal(el('ltSaveFees').disabled,true);
+  assert.equal(el('ltFee').value,'0.65');
+});
+test('invalid Live costs cannot overwrite a preference and storage failures are visible',()=>{
+  const {el}=costDesk({getItem:()=> '{"commission":45,"extra":-1}',setItem:()=>assert.fail()});
+  assert.equal(el('ltFee').value,'');
+  assert.match(el('ltFeeStatus').textContent,/unavailable/);
+  el('ltExtraFee').value='0.01';
+  for(const bad of ['','-1','0.455','99.99','1e2']){
+    el('ltFee').value=bad;el('ltSaveFees').onclick();
+    assert.match(el('ltFeeStatus').textContent,/99.99/);
+  }
+  for(const setItem of [()=>{},()=>{throw Error('storage full');}]){
+    const {el}=costDesk({getItem:()=>null,setItem});
+    el('ltSaveFees').onclick();
+    assert.match(el('ltFeeStatus').textContent,/Could not verify/);
+  }
 });

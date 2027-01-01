@@ -175,7 +175,7 @@
       showOrders('brokerHistory',recent);
       showFunding(data);
       window.entryArm?.bind(data.fundingAccount,data.suffix);
-      window.resetTicket?.(data.suffix,data.fundingId);
+      window.resetTicket?.(data.suffix,data.fundingId,data.fundingAccount);
       window.showLimits?.(data);
       window.manageOrders?.(data,options?.replacement);
       status.textContent='Snapshot · '+time(data.asOf)+(job?' · Post-close check':' · Manual refresh');

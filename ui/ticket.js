@@ -30,7 +30,7 @@
   }
   function packagePreview(){
     if(!chain)throw Error('Fetch same-day SPXW quotes.');
-    const qty=count(),fee=contractCost(field('Fee').value);
+    const qty=count(),fee=liveCost();
     const {o,p}=condorView.read(field,chain,Date.now(),{qty},true);
     refresh.mark(p.shortTime);
     note(condorView.summary(o,p));
@@ -85,7 +85,51 @@
     field('Goal').value=field('Barrier').value=field('WingStop').value='';
     field('Timer').value='20';
   }
-  window.resetTicket=(id,binding)=>{
+  // Use the stable opaque account binding, never the suffix or a quote/review ID.
+  let feeKey;
+  const feeStatus=text=>field('FeeStatus').textContent=text;
+  const feeText=cents=>'$'+(cents/100).toFixed(2)+' per contract per side';
+  function liveCost(){
+    const total=contractCost(field('Fee').value)+contractCost(field('ExtraFee').value);
+    if(total>9999)throw Error('Combined cost must be $99.99 or less.');
+    return total;
+  }
+  function restoreFees(account){
+    feeKey=typeof account==='string'&&/^[a-f0-9]{64}$/.test(account)
+      ?'thinkandwin.schwab.live.costs.v1.'+account:null;
+    field('SaveFees').disabled=!feeKey;
+    field('Fee').value='0.65';
+    field('ExtraFee').value='0.00';
+    feeStatus(feeKey?'Illustrative defaults · Other fees excluded until entered.':'Refresh account to save Live costs.');
+    if(!feeKey)return;
+    try{
+      const raw=localStorage.getItem(feeKey);
+      if(raw===null)return;
+      const {commission,extra}=JSON.parse(raw);
+      if(![commission,extra].every(n=>Number.isInteger(n)&&n>=0)||commission+extra>9999)
+        throw Error('Invalid saved costs');
+      field('Fee').value=(commission/100).toFixed(2);
+      field('ExtraFee').value=(extra/100).toFixed(2);
+      feeStatus('Saved on this device · '+feeText(commission+extra));
+    }catch{
+      field('Fee').value=field('ExtraFee').value='';
+      feeStatus('Saved costs unavailable. Enter both amounts before review.');
+    }
+  }
+  field('SaveFees').onclick=()=>{
+    if(!feeKey)return;
+    let total;
+    try{total=liveCost();}catch(e){feeStatus(e.message);return;}
+    const commission=contractCost(field('Fee').value);
+    const raw=JSON.stringify({commission,extra:total-commission});
+    try{
+      localStorage.setItem(feeKey,raw);
+      if(localStorage.getItem(feeKey)!==raw)throw Error('Readback failed');
+      feeStatus('Saved on this device · '+feeText(total));
+    }catch{feeStatus('Could not verify saved costs. Check both amounts after refresh.');}
+  };
+  window.resetTicket=(id,binding,account)=>{
+    restoreFees(account);
     additionId=null;
     resetPackage();
     if(four())field('Side').value='P';
@@ -193,10 +237,10 @@
         ' · At limit, close ≤ '+(target/100).toFixed(2)+' pts ('+((credit-target)*100/credit).toFixed(1)+'% captured)':
         ' · No profitable 0.05 buyback fits. Use manual exits or change the credit.';
       if(profit>0&&risk>0)
-        field('Costs').textContent=costPreview(pair,credit*100,qty,pct===100?0:pct,contractCost(field('Fee').value));
+        field('Costs').textContent=costPreview(pair,credit*100,qty,pct===100?0:pct,liveCost());
       if(!window.ticketBudget)throw Error(window.budgetIssue||'Refresh account to verify daily risk and buying power.');
       riskView(field,ticketRisk({...window.ticketBudget,...exit,fullWidth:true,qty,width:pair.width,limit,
-        fees:4*contractCost(field('Fee').value),cap:Math.round(Number(field('Cap').value)*100),
+        fees:4*liveCost(),cap:Math.round(Number(field('Cap').value)*100),
         trigger:pct?Math.ceil(limit*Number(field('Stop').value)/5000)*500:0}));
       if(isOffset(field('Pricing').value)){
         const midLimit=Math.ceil((pair.credit+pair.debit)/1000)*500;
@@ -207,10 +251,13 @@
       timer=setTimeout(()=>{invalidate();note('Quotes expired. Fetch again.');},Math.max(0,Math.min(pair.shortTime,pair.longTime)+15000-Date.now()));
     }catch(e){if(chain)field('Violation').textContent=e.message;note(e.message.replace('Paper fills require','Use'));}
   }
-  for(const key of ['After','Goal','Barrier','WingStop','Timer','Rule','Put','Call','PW','CW','Side','Width','Delta','Strike','Pricing','Price','Cap','Qty','Take','Stop','Fee','Execution','Buffer','Schedule','TimeCap'])field(key).oninput=()=>{
+  for(const key of ['After','Goal','Barrier','WingStop','Timer','Rule','Put','Call','PW','CW','Side','Width','Delta','Strike','Pricing','Price','Cap','Qty','Take','Stop','Fee','ExtraFee','Execution','Buffer','Schedule','TimeCap'])field(key).oninput=()=>{
     refresh.freeze(false);
     if(['Side','Width','Delta','Strike','Put','Call','Rule','PW','CW'].includes(key))additionId=null;
     if(['Side','Width','Delta','Strike'].includes(key))locked=false;
+    if(key==='Fee'||key==='ExtraFee'){
+      try{feeStatus('Unsaved · '+feeText(liveCost()));}catch(e){feeStatus(e.message);}
+    }
     if(key==='Side')resetPackage();
     if(key==='Rule')field('Put').value=field('Call').value='';
     if(key==='Strike')field('Delta').value='';
@@ -272,7 +319,7 @@
       };
       const take=Number(field('Take').value);
       const exits=take?{take,schedule:readSchedule(field,take,pair.width/100),multiple:Number(field('Stop').value),buffer:stopOptions(field).buffer/100}:null;
-      args={short,long,suffix,quantity:count(),limit,cap:amount('Cap'),fee:contractCost(field('Fee').value),exits};
+      args={short,long,suffix,quantity:count(),limit,cap:amount('Cap'),fee:liveCost(),exits};
       }
     }catch(e){note(e.message);return;}
     const snapshot=field('EstimateNote').textContent;
